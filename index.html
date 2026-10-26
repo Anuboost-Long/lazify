@@ -1,19 +1,220 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/devicon.min.css"
-      media="print"
-      onload="this.media='all'"
-    />
-    <title>Lazify</title>
-  </head>
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<link
+			rel="stylesheet"
+			href="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/devicon.min.css"
+			media="print"
+			onload="this.media = 'all'"
+		/>
+		<title>Lazify</title>
+		<!--
+			Only transform and opacity animate here, each on its own element: WebKit
+			runs those on the GPU, so the intro stays smooth while the app boots on
+			the main thread underneath it.
+		-->
+		<style>
+			#launch-screen {
+				position: fixed;
+				inset: 0;
+				z-index: 100;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				justify-content: center;
+				gap: 18px;
+				padding-bottom: 6vh;
+				background: radial-gradient(120% 120% at 50% 0%, #16233b 0%, #0b1220 62%);
+				font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+				-webkit-font-smoothing: antialiased;
+				cursor: default;
+				user-select: none;
+			}
+			#launch-screen::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				z-index: -1;
+				pointer-events: none;
+				background-image:
+					linear-gradient(rgb(16 185 129 / 0.07) 1px, transparent 1px),
+					linear-gradient(90deg, rgb(16 185 129 / 0.07) 1px, transparent 1px);
+				background-size: 28px 28px;
+				background-position: center;
+				mask-image: radial-gradient(ellipse 55% 55% at 50% 46%, #000 0%, transparent 100%);
+			}
+			#launch-screen .mark {
+				position: relative;
+				width: 96px;
+				height: 96px;
+				will-change: transform, opacity;
+				animation: launch-rise 520ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+			}
+			#launch-screen .mark > * {
+				position: absolute;
+			}
+			#launch-screen svg {
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				overflow: visible;
+			}
+			#launch-screen .glow {
+				inset: -200px;
+				background: radial-gradient(closest-side, rgb(16 185 129 / 0.16), transparent);
+				will-change: opacity;
+				transform: translateZ(0);
+				animation: launch-fade 880ms ease-out 1750ms both;
+			}
+			#launch-screen .point {
+				left: 36px;
+				top: 50.25px;
+				width: 6px;
+				height: 6px;
+				border-radius: 50%;
+				background: #5eead4;
+				will-change: transform, opacity;
+				animation: launch-enter 730ms cubic-bezier(0.33, 1, 0.68, 1) 980ms both;
+			}
+			#launch-screen .point:nth-of-type(2) {
+				background: #10b981;
+				animation-delay: 1120ms;
+			}
+			#launch-screen .point:nth-of-type(3) {
+				background: #34d399;
+				animation-delay: 1260ms;
+			}
+			#launch-screen .ribbon-fill {
+				animation: launch-fade 440ms ease-out 1750ms both;
+			}
+			#launch-screen .sheen {
+				inset: 0;
+				overflow: hidden;
+				-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M78 50L206 114C218 120 218 136 206 142L78 206C70 210 60 204 60 195V132L92 148V163L160 128L92 93V124L60 108V61C60 52 70 46 78 50Z'/%3E%3C/svg%3E")
+					0 0 / 100% 100%;
+				mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M78 50L206 114C218 120 218 136 206 142L78 206C70 210 60 204 60 195V132L92 148V163L160 128L92 93V124L60 108V61C60 52 70 46 78 50Z'/%3E%3C/svg%3E")
+					0 0 / 100% 100%;
+			}
+			#launch-screen .sheen span {
+				position: absolute;
+				top: 0;
+				bottom: 0;
+				width: 17px;
+				background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+				will-change: transform;
+				animation: launch-sweep 660ms cubic-bezier(0.45, 0, 0.55, 1) 1930ms both;
+			}
+			#launch-screen p {
+				margin: 0;
+				color: #e5e7eb;
+				font-size: 15px;
+				font-weight: 600;
+				letter-spacing: 0.34em;
+				text-indent: 0.34em;
+				text-transform: uppercase;
+				will-change: transform, opacity;
+				animation: launch-word 530ms ease-out 2100ms both;
+			}
+			#launch-screen:not([data-shown]) * {
+				animation-play-state: paused;
+			}
+			@keyframes launch-fade {
+				from {
+					opacity: 0;
+				}
+			}
+			@keyframes launch-rise {
+				from {
+					opacity: 0;
+					transform: scale(0.9);
+				}
+			}
+			@keyframes launch-enter {
+				from {
+					opacity: 0;
+					transform: translate(-60px, -30px);
+				}
+				25% {
+					opacity: 1;
+				}
+				80% {
+					opacity: 1;
+					transform: translate(0, 0) scale(1);
+				}
+				to {
+					opacity: 0;
+					transform: translate(2px, 1px) scale(0);
+				}
+			}
+			@keyframes launch-sweep {
+				from {
+					transform: translateX(-40px) skewX(-20deg);
+				}
+				to {
+					transform: translateX(100px) skewX(-20deg);
+				}
+			}
+			@keyframes launch-word {
+				from {
+					opacity: 0;
+					transform: translateY(4px);
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				#launch-screen .mark,
+				#launch-screen .glow,
+				#launch-screen .ribbon-fill,
+				#launch-screen p {
+					animation: none;
+				}
+				#launch-screen .point,
+				#launch-screen .sheen {
+					display: none;
+				}
+			}
+		</style>
+	</head>
 
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+	<body>
+		<div id="launch-screen" data-chain-drag-region>
+			<div class="mark" aria-hidden="true">
+				<div class="glow"></div>
+				<svg class="plate" viewBox="0 0 256 256" fill="none">
+					<rect x="8" y="8" width="240" height="240" rx="52" fill="#0B1220" />
+				</svg>
+				<span class="point"></span>
+				<span class="point"></span>
+				<span class="point"></span>
+				<!--
+					A single path, not two sharing one svg root: an svg root promoted
+					to its own layer (or sharing one with another animated path)
+					rendered a faint white border/lines in WebKit. One animated path
+					alone, in its own svg, never did — confirmed against the real
+					running app.
+				-->
+				<svg class="ribbon" viewBox="0 0 256 256" fill="none">
+					<defs>
+						<linearGradient id="launch-emerald" x1="60" y1="50" x2="192" y2="206" gradientUnits="userSpaceOnUse">
+							<stop stop-color="#5EEAD4" />
+							<stop offset="0.5" stop-color="#10B981" />
+							<stop offset="1" stop-color="#059669" />
+						</linearGradient>
+					</defs>
+					<path
+						class="ribbon-fill"
+						d="M78 50L206 114C218 120 218 136 206 142L78 206C70 210 60 204 60 195V132L92 148V163L160 128L92 93V124L60 108V61C60 52 70 46 78 50Z"
+						fill="url(#launch-emerald)"
+					/>
+				</svg>
+				<div class="sheen"><span></span></div>
+			</div>
+			<p>Lazify</p>
+		</div>
+		<div id="root"></div>
+		<!-- Its own entry, ahead of the app's, so the intro starts without waiting for the whole app to load. -->
+		<script type="module" src="/src/app/launch-screen.ts"></script>
+		<script type="module" src="/src/main.tsx"></script>
+	</body>
 </html>
