@@ -72,6 +72,7 @@ export function AppShell() {
 	useShortcut("go-browser", () => goTo(appRoute.browser));
 	useShortcut("go-templates", () => goTo(appRoute.templates));
 	useShortcut("go-tools", () => goTo(appRoute.tools));
+	useShortcut("go-atlas", () => goTo(appRoute.atlas));
 	useShortcut("zoom-in", zoomIn);
 	useShortcut("zoom-out", zoomOut);
 	useShortcut("reset-zoom", resetZoom);
@@ -179,6 +180,8 @@ export function AppShell() {
 		// The home desktop places its windows against the pane itself, so it needs
 		// the whole height and no max-width to place them in.
 		location.pathname === appRoute.home ||
+		// Code Atlas is one 3D world that fills the pane, with its own side panels.
+		location.pathname === appRoute.atlas ||
 		// Tools are workbenches: they fill the window and scroll their own panes,
 		// rather than sitting as a card in a scrolling page.
 		location.pathname.startsWith(`${appRoute.tools}/`);

@@ -7,6 +7,7 @@ import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import { AttentionDetector } from "@/shared/lib/agents/attention-detector";
 import { Autopilot } from "@/shared/lib/agents/autopilot";
 import type { AutopilotHold } from "@/shared/lib/agents/autopilot-policy";
+import { launchExtrasFor } from "@/shared/lib/agents/launch-extras";
 import { prepareSessionLint } from "@/shared/lib/agents/session-lint";
 
 import { autopilotSettings, isAutopilotActive } from "./autopilot";
@@ -70,7 +71,11 @@ const emitAttention = (runId: string, waiting: boolean, hold: AutopilotHold | nu
 	for (const listener of attentionListeners) listener({ ...run, waiting, hold });
 
 	if (waiting) {
-		void alertWhenAway(`agent-waiting:${runId}`, `${run.agentLabel} needs you`, `${run.projectName} is waiting for a response.`);
+		void alertWhenAway(
+			`agent-waiting:${runId}`,
+			`${run.agentLabel} needs you`,
+			`${run.projectName} is waiting for a response.`,
+		);
 	}
 };
 
@@ -189,14 +194,16 @@ export async function openAgentTerminal(
 	// Findings from the app's own analysis, wired into this session only.
 	const lint = await prepareSessionLint(agentId, projectPath);
 
+	const extras = launchExtrasFor(agentId);
+
 	const runId = await startPty({
 		command: definition.binary,
-		args: [...definition.args, ...(resume ?? []), ...lint.args],
+		args: [...definition.args, ...extras.args, ...(resume ?? []), ...lint.args],
 		cwd: projectPath,
 		scriptName: definition.label,
 		cols,
 		rows,
-		env: lint.env,
+		env: { ...lint.env, ...extras.env },
 		tags: { kind: AGENT_TAG, agentId, hidden: String(hidden) },
 	});
 

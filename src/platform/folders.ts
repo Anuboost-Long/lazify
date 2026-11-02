@@ -136,14 +136,18 @@ export interface FolderTreeEntry {
 	path: string;
 	kind: "file" | "folder" | "symlink" | "other";
 	size: number;
+	modifiedMs: number;
 }
 
 export async function listFolderTree(path: string, skipFolders?: string[]): Promise<FolderTreeEntry[]> {
-	return (await desktop.folders.list(path, { recursive: true, skipFolders })).map(({ path: entryPath, kind, size }) => ({
-		path: entryPath,
-		kind,
-		size,
-	}));
+	return (await desktop.folders.list(path, { recursive: true, skipFolders })).map(
+		({ path: entryPath, kind, size, modifiedMs }) => ({
+			path: entryPath,
+			kind,
+			size,
+			modifiedMs,
+		}),
+	);
 }
 
 export async function grantedFolderPaths(): Promise<string[]> {

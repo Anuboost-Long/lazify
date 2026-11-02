@@ -100,6 +100,13 @@ This is the scaffold produced by `chain init`:
   ported `Logo`), and `asset/icons/` is the desktop set generated from it.
   `chain dev`/`chain build` copy them into the generated
   `.chain/native/icons/`, where Tauri's bundler reads them.
+- `website/` is the standalone Next.js product site, copied from Electron
+  Lazify's `website/`. It has its own `package.json`; run it with
+  `npm run dev:website`. For changes limited to it, run only its own
+  `npm run typecheck` and `npm run build`, not the app's.
+- Code Atlas (Tools → Code Atlas) has its own feature-scoped rules and
+  roadmap in `src/features/code-atlas/AGENTS.md`. Read it before working on
+  that feature. Its 3D models and their generator live in `asset/code-atlas/`.
 
 ## Tests and parity
 

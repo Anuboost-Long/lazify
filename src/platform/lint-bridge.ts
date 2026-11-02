@@ -1,5 +1,5 @@
 import { desktop } from "@chain/sdk";
-import type { AgentServerRequest, AgentServerResponse } from "@chain/sdk";
+import type { AgentServerHandler, AgentServerRequest, AgentServerResponse } from "@chain/sdk";
 
 import {
 	LINT_PATH,
@@ -34,6 +34,11 @@ const SAVED_KEY = "lazify.lintBridge";
 const ABANDONED_JOB_MS = 5 * 60_000;
 
 const jobs = new Map<string, { report: string | null }>();
+
+/** The app has one local server; other features answer their own paths on it, with their own authentication. */
+const routes = new Map<string, AgentServerHandler>();
+
+const routeFor = (request: AgentServerRequest) => routes.get(new URL(request.path, "http://localhost").pathname);
 
 const reply = (status: number, answer?: LintBridgeResponse): AgentServerResponse => ({
 	status,
@@ -110,7 +115,7 @@ function savedBridge(): { port: number; token: string } | null {
 async function open(): Promise<LintBridge | null> {
 	const saved = savedBridge();
 	const token = saved?.token ?? crypto.randomUUID();
-	const handler = async (request: AgentServerRequest) => answerFor(request, token);
+	const handler: AgentServerHandler = async (request) => routeFor(request)?.(request) ?? answerFor(request, token);
 
 	try {
 		// One left from before a reload is still bound, with no window behind it.
@@ -143,4 +148,19 @@ export async function ensureLintBridge(): Promise<LintBridge | null> {
 	if (!bridge) opening = null;
 
 	return bridge;
+}
+
+/** Answers `path` on the bridge's server. Null when the server could not be bound. */
+export async function mountBridgeRoute(path: string, handler: AgentServerHandler): Promise<number | null> {
+	const bridge = await ensureLintBridge();
+
+	if (!bridge) return null;
+
+	routes.set(path, handler);
+
+	return Number(new URL(bridge.url).port);
+}
+
+export function unmountBridgeRoute(path: string) {
+	routes.delete(path);
 }

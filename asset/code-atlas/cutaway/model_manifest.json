@@ -1,0 +1,77 @@
+{
+	"format": "glTF 2.0 binary GLB",
+	"asset": "Lazify Code Atlas / Modular Cutaway Office Building",
+	"modelFile": "lazify_cutaway_office.glb",
+	"zUp": true,
+	"theme": "dark slate / graphite / muted violet / warm interiors",
+	"units": "meters-like arbitrary scene units",
+	"selectionContract": "Meshes belonging to a floor are prefixed FNN_FloorName__; map floor number to group via that prefix.",
+	"floorCount": 7,
+	"floors": [
+		{
+			"index": 1,
+			"id": "F01_Monitoring",
+			"label": "Monitoring & Activity",
+			"demoFileCount": 35,
+			"glb": "floor_01_monitoring.glb",
+			"meshNamePrefix": "F01_Monitoring__",
+			"baseElevation": 2.15
+		},
+		{
+			"index": 2,
+			"id": "F02_Panels",
+			"label": "UI Panels",
+			"demoFileCount": 42,
+			"glb": "floor_02_panels.glb",
+			"meshNamePrefix": "F02_Panels__",
+			"baseElevation": 3.84
+		},
+		{
+			"index": 3,
+			"id": "F03_Modals",
+			"label": "Modal Components",
+			"demoFileCount": 32,
+			"glb": "floor_03_modals.glb",
+			"meshNamePrefix": "F03_Modals__",
+			"baseElevation": 5.53
+		},
+		{
+			"index": 4,
+			"id": "F04_Hooks",
+			"label": "State & Hooks",
+			"demoFileCount": 26,
+			"glb": "floor_04_hooks.glb",
+			"meshNamePrefix": "F04_Hooks__",
+			"baseElevation": 7.22
+		},
+		{
+			"index": 5,
+			"id": "F05_Previews",
+			"label": "Preview Components",
+			"demoFileCount": 24,
+			"glb": "floor_05_previews.glb",
+			"meshNamePrefix": "F05_Previews__",
+			"baseElevation": 8.91
+		},
+		{
+			"index": 6,
+			"id": "F06_Utilities",
+			"label": "Shared Utilities",
+			"demoFileCount": 21,
+			"glb": "floor_06_utilities.glb",
+			"meshNamePrefix": "F06_Utilities__",
+			"baseElevation": 10.6
+		},
+		{
+			"index": 7,
+			"id": "F07_Tests",
+			"label": "Tests & Validation",
+			"demoFileCount": 20,
+			"glb": "floor_07_tests.glb",
+			"meshNamePrefix": "F07_Tests__",
+			"baseElevation": 12.29
+		}
+	],
+	"rootParts": ["BASE_Foundation", "ROOF_Hvac"],
+	"metadataWarning": "Demo file counts in the manifest are illustrative and must be replaced by the actual project graph."
+}
