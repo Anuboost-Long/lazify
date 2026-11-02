@@ -8,7 +8,7 @@ export interface ManifestFile {
 	text: string;
 }
 
-export const ANALYSIS_VERSION = 8;
+export const ANALYSIS_VERSION = 9;
 
 const NODE_FRAMEWORKS: { dependency: string; framework: string; kind: ProjectKind }[] = [
 	{ dependency: "next", framework: "Next.js", kind: "frontend" },

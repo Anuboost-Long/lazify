@@ -138,6 +138,14 @@ Checked on `Portal_MobileApp_API` (1,438 files): unchanged endpoints (584; 487 r
 
 Not done: a repository that binds its parameter through a base class (`OrderRepository : Repository<Order>`), more than one type parameter, `MapGroup` prefixes passed between methods, endpoint filters, `[Authorize(Policy=...)]` evaluation (any policy reads as "required"), `MapFallback`, Razor Pages and SignalR hubs. `ANALYSIS_VERSION` is 7.
 
+### 4d — Services a controller builds itself (done 2026-11-03)
+
+A call is now followed when its receiver names its class in the same expression, not only when the receiver is a typed field, parameter or local: `new OrderService(ctx).Run()` (also with `await`, an object initializer, or in an expression-bodied action), `((OrderService)x).Run()`, and `provider.GetRequiredService<OrderService>().Run()` (also `GetService`, keyed variants and `ActivatorUtilities.CreateInstance<T>`). Other gaps closed on the way: `_svc?.Run()` (null-conditional) calls were dropped; **every call in an expression-bodied method (`=> ...`) was dropped**; and `var s = Factory.Make(new Options())` typed `s` as `Options` because any `new` inside the initializer counted. A local now takes its type from its own initializer only, and `IFoo s = new Foo()` is typed `Foo`, the class actually built. An interface or locator type still resolves through its DI registration or single implementer, as before.
+
+Checked: `csharp-forms.test.ts` (each form above, and the `Options` case). `Portal_MobileApp_API` uses dependency injection throughout and none of these forms, so its numbers are unchanged (584 endpoints, 4,567 calls, 949 reads, 186 writes): this is fixture-only until a project that builds its services by hand is scanned. `ANALYSIS_VERSION` is 9.
+
+Not done: `x as Foo` casts, a service returned by a factory method (`Factory.Create().Run()`), reflection (`Activator.CreateInstance`, `Type.GetType`), `new()` assigned to an already-declared variable, and a class chosen by a condition.
+
 ## Step 5 — Python adapter (Django / DRF)
 
 Parser: Tree-sitter Python from the same pinned `@vscode/tree-sitter-wasm` package (0.46 MB, loaded only when a Python project is scanned).

@@ -160,7 +160,10 @@ function followCall(walk: Walk, call: CallUse) {
 	const known = walk.names.has(call.name);
 	let resolution: TypeResolution = { kind: "found", cls, confidence: "verified" };
 	let bindings = walk.bindings;
-	if (call.receiver !== null) {
+	if (call.constructed) {
+		resolution = resolveType(context, call.constructed.type);
+		if (resolution.kind === "found") bindings = bindingsFor(resolution.cls, call.constructed.typeArg, walk.bindings);
+	} else if (call.receiver !== null) {
 		const typed = receiverType(context, cls, method, call.receiver);
 		if (!typed) return !known;
 		resolution = resolveType(context, typed.type);

@@ -150,3 +150,64 @@ describe("analyzeCSharp minimal APIs, conventional routes, global auth and gener
 		expect(result.nodes).toEqual([]);
 	});
 });
+
+describe("analyzeCSharp services that controllers construct themselves", () => {
+	const FILES_NEW: Record<string, string> = {
+		"Program.cs": "app.MapControllers();",
+		"Data/AppDbContext.cs": "public class AppDbContext : DbContext { public DbSet<Order> Orders { get; set; } }",
+		"Services/OrderService.cs": [
+			"public class OrderService : IOrderService",
+			"{",
+			"    private readonly AppDbContext context;",
+			"    public OrderService(AppDbContext context) { this.context = context; }",
+			"    public async Task<int> Count() { return await context.Orders.CountAsync(); }",
+			"    public void Save() { context.Orders.Add(null); }",
+			"}",
+			"public interface IOrderService { }",
+		].join("\n"),
+		"Controllers/OrderController.cs": [
+			"[ApiController] [Route(\"orders\")]",
+			"public class OrderController : ControllerBase",
+			"{",
+			"    private readonly AppDbContext context;",
+			"    private readonly IOrderService injected;",
+			"    [HttpGet(\"a\")] public async Task<int> A() { return await new OrderService(context).Count(); }",
+			"    [HttpGet(\"b\")] public async Task<int> B() { var svc = new OrderService(context); return await svc.Count(); }",
+			"    [HttpGet(\"c\")] public Task<int> C() => new OrderService(context).Count();",
+			"    [HttpPost(\"d\")] public void D() { new OrderService(context) { }.Save(); }",
+			"    [HttpGet(\"e\")] public async Task<int> E() { return await ((OrderService)injected).Count(); }",
+			"    [HttpGet(\"f\")] public async Task<int> F() { return await HttpContext.RequestServices.GetRequiredService<OrderService>().Count(); }",
+			"    [HttpGet(\"g\")] public async Task<int> G() { IOrderService s = new OrderService(context); return await (s as OrderService).Count(); }",
+			"    [HttpGet(\"h\")] public async Task<int> H() { var o = Factory.Make(new Options()); return await o.Count(); }",
+			"}",
+		].join("\n"),
+	};
+
+	it("follows a service built in the same expression, with await, in an expression body, or through a cast or locator", async () => {
+		const result = analyzeCSharp(await csharpParser(), {
+			project,
+			sources: asSources(FILES_NEW),
+			packageJson: "",
+			configs: new Map(),
+		});
+		const edge = (kind: string, from: string, to: string) =>
+			result.edges.find((e) => e.kind === kind && e.from.endsWith(from) && e.to.endsWith(to));
+		for (const action of ["A", "B", "C", "E", "F"])
+			expect(edge("calls", `OrderController.${action}`, "OrderService.Count"), action).toMatchObject({
+				confidence: "verified",
+			});
+		expect(edge("writes", "OrderService.Save", ":Orders")).toBeDefined();
+		expect(edge("calls", "OrderController.D", "OrderService.Save")).toBeDefined();
+		expect(edge("reads", "OrderService.Count", ":Orders")).toBeDefined();
+	});
+
+	it("does not type a local from an object that is only an argument", async () => {
+		const result = analyzeCSharp(await csharpParser(), {
+			project,
+			sources: asSources(FILES_NEW),
+			packageJson: "",
+			configs: new Map(),
+		});
+		expect(result.edges.some((e) => e.kind === "calls" && e.from.endsWith("OrderController.H"))).toBe(false);
+	});
+});

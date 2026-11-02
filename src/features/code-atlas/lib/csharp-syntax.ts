@@ -27,6 +27,12 @@ export interface CallUse {
 	name: string;
 	/** `Set<Order>()` gives `Order`. */
 	typeArg?: string;
+	/**
+	 * The class the receiver is when the code builds or names it in the same expression:
+	 * `new Foo(ctx).Run()`, `((Foo)x).Run()`, `provider.GetRequiredService<IFoo>().Run()`.
+	 * Then `receiver` is null and this is what the call is made on.
+	 */
+	constructed?: { type: string; typeArg?: string };
 	args: number;
 	line: number;
 }
@@ -226,14 +232,41 @@ function calleeName(node: Node | null | undefined): { name: string; typeArg?: st
 	return { name: simpleName(named(node)[0]?.text ?? ""), typeArg: typeArg ? simpleName(typeArg.text) : undefined };
 }
 
+const SERVICE_LOCATORS = new Set(["GetService", "GetRequiredService", "GetKeyedService", "GetRequiredKeyedService", "CreateInstance"]);
+
+/** What class an expression is, when the expression itself says so: `new T(...)`, `(T)x`, `GetRequiredService<T>()`. */
+function constructedOf(node: Node | null | undefined): CallUse["constructed"] | null {
+	if (!node) return null;
+	if (node.type === "parenthesized_expression") return constructedOf(named(node)[0]);
+	if (node.type === "object_creation_expression") return typeOf(node.childForFieldName("type"));
+	if (node.type === "cast_expression") return typeOf(node.childForFieldName("type"));
+	if (node.type !== "invocation_expression") return null;
+	const callee = node.childForFieldName("function");
+	const name = callee?.type === "member_access_expression" ? callee.childForFieldName("name") : callee;
+	const located = calleeName(name);
+	return located?.typeArg && SERVICE_LOCATORS.has(located.name) ? { type: located.typeArg } : null;
+}
+
+/** The expression a call is made on: left of the dot, or of `?.` when the call sits in a null-conditional. */
+function receiverNodeOf(call: Node, callee: Node | null) {
+	if (callee?.type === "member_access_expression") return callee.childForFieldName("expression");
+	if (callee?.type !== "member_binding_expression") return undefined;
+	const access = call.parent;
+	return access?.type === "conditional_access_expression" ? access.childForFieldName("condition") : undefined;
+}
+
 function callOf(call: Node): CallUse | null {
 	const callee = call.childForFieldName("function");
 	const args = named(call.childForFieldName("arguments")).filter((argument) => argument.type === "argument").length;
-	const target = callee?.type === "member_access_expression" ? callee.childForFieldName("name") : callee;
+	const dotted = callee?.type === "member_access_expression" || callee?.type === "member_binding_expression";
+	const target = dotted ? callee.childForFieldName("name") : callee;
 	const called = calleeName(target);
 	if (!called) return null;
-	if (callee?.type !== "member_access_expression") return { receiver: null, ...called, args, line: lineOf(call) };
-	const receiver = chainOf(callee.childForFieldName("expression"));
+	if (!dotted) return { receiver: null, ...called, args, line: lineOf(call) };
+	const receiverNode = receiverNodeOf(call, callee);
+	const constructed = constructedOf(receiverNode);
+	if (constructed) return { receiver: null, constructed, ...called, args, line: lineOf(call) };
+	const receiver = chainOf(receiverNode);
 	if (receiver === null) return null;
 	return { receiver: withoutThis(receiver), ...called, args, line: lineOf(call) };
 }
@@ -246,9 +279,11 @@ function localsOf(body: Node | null): Typed[] {
 		return descendants(declaration, "variable_declarator").flatMap((declarator) => {
 			const name = nameOf(declarator);
 			if (!name) return [];
-			if (written) return [{ name: name.text, ...written }];
-			const created = descendants(declarator, "object_creation_expression")[0];
-			return created ? typedOf(name.text, created.childForFieldName("type")) : [];
+			const initializer = named(declarator).filter((child) => child.id !== name.id).at(-1);
+			const created = initializer ? constructedOf(initializer) : null;
+			const explicit = initializer?.type === "object_creation_expression" ? created : null;
+			const found = explicit ?? written ?? (created?.type ? created : null);
+			return found ? [{ name: name.text, ...found }] : [];
 		});
 	});
 }
@@ -271,7 +306,7 @@ function methodsOf(classNode: Node): MethodFacts[] {
 		.flatMap((method) => {
 			const name = nameOf(method);
 			if (!name) return [];
-			const body = method.childForFieldName("body");
+			const body = method.childForFieldName("body") ?? named(method).find((child) => child.type === "arrow_expression_clause") ?? null;
 			return [
 				{
 					name: name.text,
