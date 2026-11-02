@@ -47,8 +47,8 @@ function BuildingMap({ sceneId, name, building, activeFloorId, onSelect }: Reado
 	);
 	return (
 		<>
-			<p className="max-w-40 truncate pb-0.5 text-xs font-semibold text-slate-100">{name}</p>
-			<p className="pb-2 text-[10px] text-slate-400">
+			<p className="max-w-40 truncate pb-0.5 text-xs font-semibold text-text">{name}</p>
+			<p className="pb-2 text-[10px] text-muted">
 				{t(T.FloorsCount, { count: building.floors.length })} · {t(T.FilesCount, { count: building.fileCount })}
 			</p>
 			<div className="flex h-32 w-40 flex-col-reverse gap-px">
@@ -87,15 +87,15 @@ export function AtlasMinimap({
 	const tile = `${(DISTRICT_SIZE / extent) * 100}%`;
 
 	return (
-		<div className="pointer-events-auto rounded-lg border border-white/10 bg-slate-950/80 p-3">
-			<p className="pb-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t(T.Map)}</p>
+		<div className="pointer-events-auto rounded-lg border border-border bg-bg/80 p-3">
+			<p className="pb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">{t(T.Map)}</p>
 			{building ? (
 				<BuildingMap {...building} />
 			) : (
 				<>
 					{/* A 96px square turned 45° spans 136px corner to corner; the frame reserves that. */}
 					<div className="flex h-34 w-34 items-center justify-center">
-						<div className="relative h-24 w-24 rotate-45 overflow-hidden border border-slate-600/60 bg-slate-900/70">
+						<div className="relative h-24 w-24 rotate-45 overflow-hidden border border-border bg-soft">
 							{index.graph.districts.map((district) => {
 								const center = layout.districts.get(district.nodeId);
 								const name = index.node(district.nodeId)?.name ?? "";
@@ -127,7 +127,7 @@ export function AtlasMinimap({
 							{viewport ? (
 								<span
 									aria-hidden
-									className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 border border-white/80"
+									className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 border border-text/80"
 									style={{
 										left: percent(viewport.x),
 										top: percent(viewport.z),

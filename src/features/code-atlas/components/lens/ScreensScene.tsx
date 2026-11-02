@@ -1,14 +1,13 @@
 import { QuadraticBezierLine } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas } from "@react-three/fiber";
 import clsx from "clsx";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Color, Fog } from "three";
 
 import { translation } from "@/i18n/translation";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
-import { useAppTheme, type AppTheme } from "../../hooks/use-app-theme";
+import { useAppTheme } from "../../hooks/use-app-theme";
 import { useReducedMotion } from "../../hooks/use-reduced-motion";
 import type { Vec3 } from "../../lib/atlas-layout";
 import { BLUEPRINT_SPAN, type CameraCommand } from "../../lib/atlas-navigation";
@@ -23,6 +22,7 @@ import { Pad } from "../world/blueprint/Pad";
 import { TONES } from "../world/blueprint/tones";
 import { CameraRig } from "../world/CameraRig";
 import { RenderBudget } from "../world/RenderBudget";
+import { SceneSky } from "../world/SceneSky";
 import { LabelProjector, registerLabel } from "../world/SceneLabels";
 import { Three } from "../world/three-elements";
 import { hostLabel } from "./host-label";
@@ -32,10 +32,6 @@ const T = translation.CodeAtlas;
 /** How far the camera may pan from the centre of the board. */
 const BOARD_BOUNDS = 24;
 const LABEL_HEIGHT = 3.6;
-const SKY = {
-	dark: { background: "#07101e", fog: "#08111f" },
-	light: { background: "#eef2f9", fog: "#eef2f9" },
-} as const;
 const CAMERA: CameraCommand = { nonce: 0, kind: "fly", target: [0, 0, 0], span: BLUEPRINT_SPAN };
 
 interface ScreensSceneProps {
@@ -61,18 +57,6 @@ function centerIdOf(stage: SceneStage) {
 /** Choosing a call opens its source; choosing a group or a screen goes one level in. */
 function useChoose({ onPick, onOpenSource }: Readonly<Pick<ScreensSceneProps, "onPick" | "onOpenSource">>) {
 	return (item: SceneItem) => (item.kind === "call" ? onOpenSource(item.at.path, item.at.line) : onPick(item));
-}
-
-/** The scene's backdrop and fog follow the app's theme, which the canvas can't read from CSS. */
-function SceneSky({ theme }: Readonly<{ theme: AppTheme }>) {
-	const scene = useThree((state) => state.scene);
-	const invalidate = useThree((state) => state.invalidate);
-	useEffect(() => {
-		scene.background = new Color(SKY[theme].background);
-		scene.fog = new Fog(SKY[theme].fog, 120, 270);
-		invalidate();
-	}, [scene, theme, invalidate]);
-	return null;
 }
 
 /**

@@ -72,8 +72,8 @@ type AtlasMode = "world" | "list";
 const supportsWebGL = () => Boolean(document.createElement("canvas").getContext("webgl2"));
 
 const hudButtonClass = clsx(
-	"flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-slate-950/80 text-sm text-slate-100",
-	"hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-300",
+	"flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg/80 text-sm text-text",
+	"hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
 );
 
 function LoadingVeil() {
@@ -81,7 +81,7 @@ function LoadingVeil() {
 	const { active } = useProgress();
 	if (!active) return null;
 	return (
-		<div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-slate-950/80 text-xs text-slate-300">
+		<div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-bg/80 text-xs text-muted">
 			{t(T.LoadingWorld)}
 		</div>
 	);
@@ -118,8 +118,8 @@ function BackButton({
 			type="button"
 			onClick={() => dispatch({ type: view.studio ? "back" : "up" })}
 			className={clsx(
-				"absolute left-3 top-3 z-20 flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-slate-950/80 px-2.5 text-xs font-medium text-slate-100",
-				"hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-300",
+				"absolute left-3 top-3 z-20 flex h-8 items-center gap-1.5 rounded-md border border-border bg-bg/80 px-2.5 text-xs font-medium text-text",
+				"hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
 			)}
 		>
 			<UiIcon name="arrow-left" className="h-3.5 w-3.5" />
@@ -139,19 +139,19 @@ function HoverCard({ index, id, lowered }: Readonly<{ index: AtlasIndex; id: str
 	return (
 		<div
 			className={clsx(
-				"pointer-events-none absolute left-3 z-20 w-64 rounded-lg border border-white/10 bg-slate-950/85 px-3 py-2.5 text-slate-100 shadow-lg",
+				"pointer-events-none absolute left-3 z-20 w-64 rounded-lg border border-border bg-bg/90 px-3 py-2.5 text-text shadow-lg",
 				lowered ? "top-14" : "top-3",
 			)}
 		>
 			<p className="truncate text-xs font-semibold">{node.name}</p>
-			<p className="truncate font-mono text-[11px] text-slate-400">{node.path}</p>
-			{node.summary ? <p className="mt-1 text-[11px] text-slate-300">{node.summary}</p> : null}
-			<p className="mt-1.5 text-[11px] text-slate-400">
+			<p className="truncate font-mono text-[11px] text-muted">{node.path}</p>
+			{node.summary ? <p className="mt-1 text-[11px] text-muted">{node.summary}</p> : null}
+			<p className="mt-1.5 text-[11px] text-muted">
 				{isDistrict
 					? t(T.FilesCount, { count: fileCount })
 					: `${t(T.SymbolsCount, { count: index.children(id).length })} · ${t(T.LinksCount, { count: incoming.length + outgoing.length })}`}
 			</p>
-			<p className="mt-1 text-[10px] text-teal-300">{t(isDistrict ? T.HoverEnterDistrict : T.HoverInspectFile)}</p>
+			<p className="mt-1 text-[10px] text-accent">{t(isDistrict ? T.HoverEnterDistrict : T.HoverInspectFile)}</p>
 		</div>
 	);
 }
@@ -353,7 +353,7 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 				<section
 					aria-label={t(T.WorldRegion)}
 					className={clsx(
-						"relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-slate-950",
+						"relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-bg",
 						hoveredId && "cursor-pointer",
 					)}
 				>
@@ -406,7 +406,7 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 								<HoverCard index={index} id={hoveredId} lowered={Boolean(view.sceneId)} />
 							) : null}
 							{graph.project.simulated ? (
-								<span className="pointer-events-none absolute right-3 top-3 z-20 rounded-md border border-amber-300/40 bg-slate-950/80 px-2 py-1 text-[11px] font-semibold text-amber-200">
+								<span className="pointer-events-none absolute right-3 top-3 z-20 rounded-md border border-warning/40 bg-bg/80 px-2 py-1 text-[11px] font-semibold text-warning">
 									{t(T.SampleData)}
 								</span>
 							) : null}

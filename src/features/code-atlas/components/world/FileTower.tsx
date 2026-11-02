@@ -2,13 +2,12 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { useMemo } from "react";
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from "three";
 
+import { useAppTheme } from "../../hooks/use-app-theme";
 import type { TowerPlacement } from "../../lib/atlas-layout";
+import { SURFACE } from "./surfaces";
 import { Three } from "./three-elements";
 
 export const PLATE_TOP = 0.36;
-const FACADE = "#1d304c";
-const ROOF = "#172843";
-const STEEL = "#42617a";
 
 /** One storey of lit and dark windows, tiled up the tower's height. */
 function windowTexture(color: string) {
@@ -43,6 +42,7 @@ interface FileTowerProps {
 
 export function FileTower({ tower, color, selected, hovered, onPress, onOpen, onHover }: Readonly<FileTowerProps>) {
 	const [x, , z] = tower.position;
+	const surface = SURFACE[useAppTheme()];
 	const { footprint, height } = tower;
 	const windows = useMemo(() => {
 		const texture = windowTexture(color);
@@ -64,12 +64,12 @@ export function FileTower({ tower, color, selected, hovered, onPress, onOpen, on
 		>
 			<Three.Mesh position={[0, 0.09, 0]} receiveShadow castShadow>
 				<Three.BoxGeometry args={[footprint + 0.35, 0.18, footprint + 0.35]} />
-				<Three.MeshStandardMaterial color={STEEL} metalness={0.7} roughness={0.35} />
+				<Three.MeshStandardMaterial color={surface.steel} metalness={0.7} roughness={0.35} />
 			</Three.Mesh>
 			<Three.Mesh position={[0, 0.18 + height / 2, 0]} castShadow receiveShadow>
 				<Three.BoxGeometry args={[footprint, height, footprint]} />
 				<Three.MeshStandardMaterial
-					color={FACADE}
+					color={surface.facade}
 					metalness={0.45}
 					roughness={0.35}
 					emissive={color}
@@ -79,7 +79,7 @@ export function FileTower({ tower, color, selected, hovered, onPress, onOpen, on
 			</Three.Mesh>
 			<Three.Mesh position={[0, 0.18 + height + 0.11, 0]} castShadow>
 				<Three.BoxGeometry args={[footprint + 0.3, 0.22, footprint + 0.3]} />
-				<Three.MeshStandardMaterial color={ROOF} metalness={0.6} roughness={0.4} />
+				<Three.MeshStandardMaterial color={surface.roof} metalness={0.6} roughness={0.4} />
 			</Three.Mesh>
 			<Three.Mesh position={[0, 0.18 + height + 0.11, 0]}>
 				<Three.BoxGeometry args={[footprint + 0.36, 0.07, footprint + 0.36]} />

@@ -1,6 +1,7 @@
 import { QuadraticBezierLine } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 
+import { useAppTheme } from "../../hooks/use-app-theme";
 import type { BlueprintItem, BlueprintScene as Scene } from "../../lib/blueprint-model";
 import { Artifact, BLUEPRINT_ACCENT } from "./blueprint/Artifacts";
 import { Board } from "./blueprint/Board";
@@ -33,10 +34,12 @@ export function BlueprintScene({
 	onGround,
 }: Readonly<BlueprintSceneProps>) {
 	const positions = ringPositions(scene.items.length);
+	const theme = useAppTheme();
 	return (
 		<Three.Group>
-			<Board onGround={onGround} />
+			<Board onGround={onGround} theme={theme} />
 			<Pad
+				theme={theme}
 				assetKey="core"
 				position={[0, 0, 0]}
 				lit={selectedId === null}
@@ -64,6 +67,7 @@ export function BlueprintScene({
 							/>
 						) : null}
 						<Pad
+				theme={theme}
 							assetKey={item.assetKey}
 							position={[x, 0, z]}
 							lit={lit}

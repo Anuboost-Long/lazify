@@ -425,3 +425,8 @@ The colours now follow the §2 palette (decided 2026-11-03): the kit was regener
 ### V2 Step 9 — built (2026-11-03)
 
 - Spec palette on the district models and code (Services mint, API cyan, Data coral); an adaptive glow pass and a few lit survey stakes on the Screens board. Checked running in the native app; never looked at, since a hidden window can't be screenshotted.
+
+### Light theme for the 3D world — built (2026-11-03)
+
+- The Files-lens world and the district and file scenes follow the app theme like the Screens board already did: sky, fog and lights (`world/SceneSky.tsx`, shared), board, pads, backdrop, and the district and tower materials (`world/surfaces.ts`). Labels, chips, the minimap and the page controls now use the app's theme tokens (`bg-bg`, `text-text`, `text-muted`, `border-border`) instead of fixed dark colours. The superseded city and cut-away building stay night scenes.
+- Checked in headless Chrome with software GL on the sample project (world and a district's files, light and dark; dark unchanged); the district-tower interior (`DistrictBlueprint`) and a real project in the native window were not looked at.

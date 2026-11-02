@@ -1,7 +1,6 @@
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import clsx from "clsx";
 import { Suspense, useMemo, useRef, useState, type CSSProperties, type Dispatch } from "react";
-import { Color, Fog } from "three";
 
 import {
 	buildingOf,
@@ -13,6 +12,7 @@ import {
 	floorTemplatesOf,
 	type Floor,
 } from "../../lib/atlas-building";
+import { useAppTheme } from "../../hooks/use-app-theme";
 import { blueprintFirst } from "../../lib/atlas-flags";
 import type { AtlasIndex } from "../../lib/atlas-graph";
 import { DISTRICT_STYLES, positionOf, type Vec3, type WorldLayout } from "../../lib/atlas-layout";
@@ -20,6 +20,7 @@ import type { AtlasAction, AtlasView } from "../../lib/atlas-navigation";
 import { blueprintOf, itemIdOf, type BlueprintItem } from "../../lib/blueprint-model";
 import type { StructureId } from "../../lib/file-structure";
 import { Backdrop } from "./blueprint/Backdrop";
+import { SceneSky } from "./SceneSky";
 import { ringPositions } from "./blueprint/layout";
 import { TONES } from "./blueprint/tones";
 import { BlueprintScene } from "./BlueprintScene";
@@ -302,6 +303,9 @@ export function AtlasWorld({
 				onHover: (hovering) => onHover(hovering ? item.id : null),
 			}));
 	const hasBoard = Boolean(studio || scope);
+	const appTheme = useAppTheme();
+	/** Only the blueprint boards have a light look; the city and the cut-away building stay night scenes. */
+	const sceneTheme = hasBoard || blueprint ? appTheme : "dark";
 	const anchors = [
 		...boardChips.map((chip) => ({ id: chip.id, position: chip.position })),
 		...(hasBoard ? [{ id: "board:core", position: [0, 4.9, 0] as Vec3 }] : []),
@@ -317,9 +321,7 @@ export function AtlasWorld({
 				dpr={hasBoard ? [1, 2] : 1}
 				frameloop="demand"
 				gl={{ antialias: true, powerPreference: "high-performance" }}
-				onCreated={({ gl, scene }) => {
-					scene.background = new Color("#07101e");
-					scene.fog = new Fog("#08111f", 120, 270);
+				onCreated={({ gl }) => {
 					gl.toneMappingExposure = 1.05;
 				}}
 				onPointerDown={(event) => {
@@ -340,7 +342,14 @@ export function AtlasWorld({
 					onViewport={onViewport}
 				/>
 
-				<Three.HemisphereLight args={[building || hasBoard ? "#dfe3ee" : "#a0ceff", "#141222", 2.2]} />
+				<SceneSky theme={sceneTheme} />
+				<Three.HemisphereLight
+					args={
+						sceneTheme === "light"
+							? ["#ffffff", "#a9b6cf", 2.6]
+							: [building || hasBoard ? "#dfe3ee" : "#a0ceff", "#141222", 2.2]
+					}
+				/>
 				<Three.AmbientLight color="#34455c" intensity={0.55} />
 				<Three.DirectionalLight
 					color="#c2d9ff"
@@ -355,7 +364,7 @@ export function AtlasWorld({
 					shadow-normalBias={0.03}
 				/>
 
-				{hasBoard ? <Backdrop animate={!reducedMotion} /> : null}
+				{hasBoard ? <Backdrop animate={!reducedMotion} theme={sceneTheme} /> : null}
 				{hasBoard || building ? null : <NightCity reach={reach} busyness={busyness} animate={!reducedMotion} />}
 
 				{blueprint && view.sceneId ? (
@@ -455,16 +464,16 @@ export function AtlasWorld({
 						ref={registerLabel(labelElements, label.id)}
 						style={{ "--label": label.color, visibility: "hidden" } as CSSProperties}
 						className={clsx(
-							"absolute left-0 top-0 whitespace-nowrap rounded-md border bg-slate-950/85 text-slate-100 shadow-lg",
+							"absolute left-0 top-0 whitespace-nowrap rounded-md border bg-bg/90 text-text shadow-lg",
 							label.icon ? "px-2.5 py-1.5 text-xs font-semibold" : "px-1.5 py-0.5 text-[11px] font-medium",
 							!label.icon && !label.selected && "max-w-40 truncate",
-							label.selected ? "border-(--label) bg-slate-900 ring-1 ring-(--label)" : "border-(--label)/60",
+							label.selected ? "border-(--label) bg-bg ring-1 ring-(--label)" : "border-(--label)/60",
 						)}
 					>
 						{label.icon ? <span className="mr-1.5 text-(--label)">{label.icon}</span> : null}
 						{label.title}
 						{label.caption ? (
-							<span className="mt-0.5 block text-[10px] font-normal text-slate-400">{label.caption}</span>
+							<span className="mt-0.5 block text-[10px] font-normal text-muted">{label.caption}</span>
 						) : null}
 					</div>
 				))}
@@ -489,19 +498,19 @@ export function AtlasWorld({
 									onPointerLeave={() => onHover(null)}
 									aria-pressed={active}
 									className={clsx(
-										"pointer-events-auto flex -translate-x-full items-center gap-2 whitespace-nowrap rounded-md border px-2 text-left text-slate-100 shadow-lg",
+										"pointer-events-auto flex -translate-x-full items-center gap-2 whitespace-nowrap rounded-md border px-2 text-left text-text shadow-lg",
 										"focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--label)",
 										"py-1 text-[11px]",
 										active
-											? "border-(--label) bg-slate-900 ring-1 ring-(--label)"
-											: "border-(--label)/45 bg-slate-950/85 hover:border-(--label)",
+											? "border-(--label) bg-bg ring-1 ring-(--label)"
+											: "border-(--label)/45 bg-bg/90 hover:border-(--label)",
 									)}
 								>
 									<span className="font-mono text-[10px] font-semibold text-(--label)">
 										{chip.level === 0 ? "G" : `F${chip.level}`}
 									</span>
 									<span className="max-w-32 truncate font-medium">{chip.title}</span>
-									<span className="text-[10px] text-slate-400">{chip.caption}</span>
+									<span className="text-[10px] text-muted">{chip.caption}</span>
 								</button>
 							</li>
 						);
@@ -514,7 +523,7 @@ export function AtlasWorld({
 					<div
 						ref={registerLabel(labelElements, "board:core")}
 						style={{ visibility: "hidden", "--label": FLOOR_ACCENT } as CSSProperties}
-						className="pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-md border border-(--label) bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-100 shadow-lg"
+						className="pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-md border border-(--label) bg-bg px-3 py-1.5 text-xs font-semibold text-text shadow-lg"
 					>
 						{studio ? studio.fileName : coreLabel}
 					</div>
@@ -534,15 +543,15 @@ export function AtlasWorld({
 									onPointerLeave={() => chip.onHover(false)}
 									aria-pressed={chip.selected}
 									className={clsx(
-										"pointer-events-auto flex -translate-y-full flex-col items-start whitespace-nowrap rounded-md border px-2.5 py-1 text-left text-slate-100 shadow-lg",
+										"pointer-events-auto flex -translate-y-full flex-col items-start whitespace-nowrap rounded-md border px-2.5 py-1 text-left text-text shadow-lg",
 										"focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--label)",
 										chip.selected
-											? "border-(--label) bg-slate-900 ring-1 ring-(--label)"
-											: "border-(--label)/45 bg-slate-950/85 hover:border-(--label)",
+											? "border-(--label) bg-bg ring-1 ring-(--label)"
+											: "border-(--label)/45 bg-bg/90 hover:border-(--label)",
 									)}
 								>
 									<span className="text-xs font-semibold">{chip.title}</span>
-									<span className="text-[10px] text-slate-400">{chip.caption}</span>
+									<span className="text-[10px] text-muted">{chip.caption}</span>
 								</button>
 							</li>
 						))}
@@ -569,7 +578,7 @@ export function AtlasWorld({
 									"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-300",
 									at === view.step
 										? "border-fuchsia-300 bg-fuchsia-500 text-white"
-										: "border-teal-300/70 bg-slate-950/90 text-teal-200 hover:bg-slate-800",
+										: "border-accent/70 bg-bg/90 text-accent hover:bg-soft",
 								)}
 							>
 								{at + 1}

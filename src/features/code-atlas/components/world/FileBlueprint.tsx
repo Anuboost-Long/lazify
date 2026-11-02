@@ -2,6 +2,7 @@ import { QuadraticBezierLine } from "@react-three/drei";
 
 import type { AssetKey } from "../../lib/blueprint-model";
 import type { StructureId } from "../../lib/file-structure";
+import { useAppTheme } from "../../hooks/use-app-theme";
 import { Artifact, BLUEPRINT_ACCENT } from "./blueprint/Artifacts";
 import { Board } from "./blueprint/Board";
 import { ringPositions } from "./blueprint/layout";
@@ -35,10 +36,12 @@ interface FileBlueprintProps {
  */
 export function FileBlueprint({ stations, selected, hovered, onSelect, onHover }: Readonly<FileBlueprintProps>) {
 	const positions = ringPositions(stations.length);
+	const theme = useAppTheme();
 	return (
 		<Three.Group>
-			<Board onGround={() => undefined} />
+			<Board onGround={() => undefined} theme={theme} />
 			<Pad
+				theme={theme}
 				assetKey="slab"
 				position={[0, 0, 0]}
 				lit
@@ -65,6 +68,7 @@ export function FileBlueprint({ stations, selected, hovered, onSelect, onHover }
 							/>
 						) : null}
 						<Pad
+				theme={theme}
 							assetKey={STRUCTURE_ASSETS[station.id]}
 							position={[x, 0, z]}
 							lit={lit}

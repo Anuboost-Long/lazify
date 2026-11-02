@@ -2,10 +2,12 @@ import { Grid, QuadraticBezierLine } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import { Suspense } from "react";
 
+import { useAppTheme } from "../../hooks/use-app-theme";
 import type { AtlasLink } from "../../lib/atlas-graph";
 import type { BlueprintLayout, DistrictStyle, TowerPlacement, Vec3 } from "../../lib/atlas-layout";
 import { DistrictModel } from "./DistrictSite";
 import { FileTower } from "./FileTower";
+import { SURFACE } from "./surfaces";
 import { Three } from "./three-elements";
 
 const LINK_HEIGHT = 0.6;
@@ -47,6 +49,7 @@ function Gate({
 	onHover: (hovering: boolean) => void;
 }>) {
 	const glow = lit ? 2.8 : 1.2;
+	const surface = SURFACE[useAppTheme()];
 	return (
 		<Three.Group
 			position={position}
@@ -59,12 +62,12 @@ function Gate({
 		>
 			<Three.Mesh position={[0, 0.15, 0]} receiveShadow>
 				<Three.BoxGeometry args={[3, 0.3, 3]} />
-				<Three.MeshStandardMaterial color="#13243a" metalness={0.5} roughness={0.5} />
+				<Three.MeshStandardMaterial color={surface.gate} metalness={0.5} roughness={0.5} />
 			</Three.Mesh>
 			{[-1, 1].map((side) => (
 				<Three.Mesh key={side} position={[side * 1.1, 1.5, side * 1.1]} castShadow>
 					<Three.BoxGeometry args={[0.35, 2.6, 0.35]} />
-					<Three.MeshStandardMaterial color="#42617a" metalness={0.7} roughness={0.35} />
+					<Three.MeshStandardMaterial color={surface.post} metalness={0.7} roughness={0.35} />
 				</Three.Mesh>
 			))}
 			<Three.Mesh position={[0, 2.9, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
@@ -98,6 +101,7 @@ function FolderHall({
 	onHover: (hovering: boolean) => void;
 }>) {
 	const lit = selected || hovered;
+	const surface = SURFACE[useAppTheme()];
 	return (
 		<Three.Group
 			position={tower.position}
@@ -111,7 +115,7 @@ function FolderHall({
 		>
 			<Three.Mesh position={[0, 0.12, 0]} receiveShadow>
 				<Three.BoxGeometry args={[tower.footprint, 0.24, tower.footprint]} />
-				<Three.MeshStandardMaterial color="#0f1d30" metalness={0.35} roughness={0.68} />
+				<Three.MeshStandardMaterial color={surface.hall} metalness={0.35} roughness={0.68} />
 			</Three.Mesh>
 			<Three.Mesh position={[0, 0.26, 0]}>
 				<Three.BoxGeometry args={[tower.footprint + 0.1, 0.04, tower.footprint + 0.1]} />
@@ -156,6 +160,7 @@ export function DistrictBlueprint({
 	onGround,
 }: Readonly<DistrictBlueprintProps>) {
 	const size = blueprint.bounds * 2;
+	const surface = SURFACE[useAppTheme()];
 	const endOf = (id: string): Vec3 | undefined => {
 		const at = blueprint.positions.get(id) ?? blueprint.gates.get(id);
 		return at && [at[0], LINK_HEIGHT, at[2]];
@@ -166,21 +171,21 @@ export function DistrictBlueprint({
 			<Three.Group onClick={onGround}>
 				<Three.Mesh position={[0, -0.5, 0]} receiveShadow>
 					<Three.BoxGeometry args={[size, 1, size]} />
-					<Three.MeshStandardMaterial color="#0b1a2e" metalness={0.35} roughness={0.8} />
+					<Three.MeshStandardMaterial color={surface.slab} metalness={0.35} roughness={0.8} />
 				</Three.Mesh>
 				<Three.Mesh position={[0, -1.4, 0]}>
 					<Three.BoxGeometry args={[size - 1.6, 0.8, size - 1.6]} />
-					<Three.MeshStandardMaterial color="#08111f" metalness={0.3} roughness={0.9} />
+					<Three.MeshStandardMaterial color={surface.slabBase} metalness={0.3} roughness={0.9} />
 				</Three.Mesh>
 				<Grid
 					args={[size - 0.4, size - 0.4]}
 					position={[0, 0.02, 0]}
 					cellSize={1}
 					cellThickness={0.5}
-					cellColor="#10283f"
+					cellColor={surface.cell}
 					sectionSize={5}
 					sectionThickness={1}
-					sectionColor="#1b3f5f"
+					sectionColor={surface.section}
 					fadeDistance={500}
 				/>
 				{[
