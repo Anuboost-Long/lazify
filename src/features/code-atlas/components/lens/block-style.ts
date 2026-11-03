@@ -13,6 +13,9 @@ export const BLOCK_LABELS: Record<BlockKind, string> = {
 	save: T.BlockSave,
 	call_out: T.BlockCallOut,
 	notify: T.BlockNotify,
+	navigate: T.BlockNavigate,
+	update_state: T.BlockUpdateState,
+	store_local: T.BlockStoreLocal,
 	answer: T.BlockAnswer,
 };
 
@@ -26,5 +29,8 @@ export const BLOCK_TONES: Record<BlockKind, string> = {
 	save: "#fb7185",
 	call_out: "#fb923c",
 	notify: "#f472b6",
+	navigate: "#2dd4bf",
+	update_state: "#e879f9",
+	store_local: "#a3e635",
 	answer: "#4ade80",
 };

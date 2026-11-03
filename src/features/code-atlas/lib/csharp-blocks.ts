@@ -1,8 +1,7 @@
 import type { Node } from "@vscode/tree-sitter-wasm";
 
-import type { BlockKind, BodyBlock, Confidence } from "./atlas-graph";
-
-const MAX_BLOCKS = 8;
+import type { BodyBlock } from "./atlas-graph";
+import { addFound, MAX_BLOCKS, type Found } from "./body-blocks";
 
 const descendants = (node: Node, type: string): Node[] =>
 	node.descendantsOfType(type).filter((child): child is Node => child !== null);
@@ -51,12 +50,6 @@ const AUTH_TEXT =
 	/\bUser\.(Identity|Claims|IsInRole|FindFirst)|IsInRole\(|HasClaim\(|HasPermission\(|CheckPermission\(/;
 const VALIDATE_TEXT = /ModelState\.IsValid|\bValidate\w*\(|\.IsValid\b|IsNullOrEmpty|IsNullOrWhiteSpace/;
 const VALIDATE_CALL_TEXT = /ModelState\.IsValid|\bValidate\w*\(/;
-
-interface Found {
-	kind: BlockKind;
-	confidence: Confidence;
-	subject?: string;
-}
 
 interface CallPart {
 	name: string;
@@ -187,22 +180,7 @@ export function blocksOf(body: Node | null): BodyBlock[] {
 	for (const statement of statementsOf(body)) {
 		const startLine = statement.startPosition.row + 1;
 		const endLine = statement.endPosition.row + 1;
-		for (const found of classify(statement)) {
-			const last = blocks.at(-1);
-			if (last?.kind === found.kind) {
-				last.endLine = endLine;
-				last.subject ??= found.subject;
-				if (found.confidence === "verified") last.confidence = "verified";
-			} else {
-				blocks.push({
-					kind: found.kind,
-					startLine,
-					endLine,
-					confidence: found.confidence,
-					...(found.subject ? { subject: found.subject } : {}),
-				});
-			}
-		}
+		for (const found of classify(statement)) addFound(blocks, found, startLine, endLine);
 	}
 	return blocks.slice(0, MAX_BLOCKS);
 }

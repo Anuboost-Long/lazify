@@ -54,7 +54,13 @@ export interface SourceLocation {
 }
 
 /** What a stretch of a function's body does, from a closed list; each is read from the syntax or a well-known name. */
-export type BlockKind = "auth" | "validate" | "guard" | "load" | "build" | "save" | "call_out" | "notify" | "answer";
+export type BlockKind = "auth" | "validate" | "guard" | "load" | "build" | "save"
+	| "call_out"
+	| "notify"
+	| "navigate"
+	| "update_state"
+	| "store_local"
+	| "answer";
 
 /** A run of statements in a function that does one job. `subject` is what it acts on, when the code names it. */
 export interface BodyBlock {

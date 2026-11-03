@@ -1,6 +1,7 @@
 import type * as TS from "typescript";
 
 import type { AtlasNode, HttpRequestInfo } from "./atlas-graph";
+import { blocksOf } from "./ts-blocks";
 import {
 	methodFrom,
 	findWrappers,
@@ -32,6 +33,8 @@ interface Unit {
 	name: string;
 	facts: FileFacts;
 	line: number;
+	/** The function the unit is, read for what its body does. */
+	root: TS.Node;
 	/** A component or screen: already a node, so it gets edges but no symbol of its own. */
 	isOwner: boolean;
 	/** The shared client itself: its own `fetch`/axios call is not a request. */
@@ -60,11 +63,11 @@ function uniqueId(session: Session, base: string) {
 
 function newUnit(
 	session: Session,
-	unit: Omit<Unit, "requests" | "calls" | "triggers">,
+	unit: Omit<Unit, "root" | "requests" | "calls" | "triggers">,
 	root: TS.Node,
 	handlers = new Map<TS.Node, Unit>(),
 ) {
-	const created: Unit = { ...unit, requests: [], calls: [], triggers: [] };
+	const created: Unit = { ...unit, root, requests: [], calls: [], triggers: [] };
 	session.units.set(created.key, created);
 	session.pending.push({ unit: created, root, handlers });
 	return created;
@@ -279,8 +282,20 @@ function emitUnit(session: Session, unit: Unit, reaching: Set<string>) {
 		node: Omit<AtlasNode, "id" | "projectId" | "language" | "framework" | "confidence" | "parentId">,
 	) => context.nodes.set(id, { id, parentId: `file:${node.path}`, ...node, ...common });
 
-	if (!unit.isOwner)
-		place(unit.nodeId, { kind: "symbol", name: unit.name, path: unit.facts.path, startLine: unit.line });
+	if (!unit.isOwner) {
+		const requestLines = new Set([
+			...unit.requests.map((found) => found.line),
+			...[...unit.calls, ...unit.triggers].filter((link) => reaching.has(link.key)).map((link) => link.line),
+		]);
+		const blocks = blocksOf(context.ts, unit.facts.source, unit.root, requestLines);
+		place(unit.nodeId, {
+			kind: "symbol",
+			name: unit.name,
+			path: unit.facts.path,
+			startLine: unit.line,
+			...(blocks.length > 0 ? { blocks } : {}),
+		});
+	}
 	for (const [index, found] of unit.requests.entries()) {
 		const id = `call:${unit.nodeId}#${index + 1}`;
 		const { method, path } = found.request;
