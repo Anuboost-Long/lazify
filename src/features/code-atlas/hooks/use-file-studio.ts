@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import type { AtlasIndex, AtlasNode } from "../lib/atlas-graph";
 import type { AtlasView } from "../lib/atlas-navigation";
+import { createChainIndex, type EndpointChain } from "../lib/endpoint-chain";
 import { presentCategories, structureOf, type FileStructure, type StructureId } from "../lib/file-structure";
 import { useFileText, type FileText } from "./use-file-text";
 
@@ -16,6 +17,9 @@ export interface FileStudio {
 	lines: number;
 	dependencies: number;
 	usedBy: AtlasNode[];
+	/** Functions of this file the analyzer reached, in source order. */
+	functions: AtlasNode[];
+	flowOf: (functionId: string) => EndpointChain;
 }
 
 /**
@@ -38,6 +42,15 @@ export function useFileStudio(index: AtlasIndex, view: AtlasView, projectRoot: s
 		return [...owners.values()];
 	}, [index, file]);
 
+	const flowOf = useMemo(() => createChainIndex(index.graph.records), [index]);
+	const functions = useMemo(
+		() =>
+			(index.graph.records?.nodes ?? [])
+				.filter((node) => node.kind === "symbol" && node.parentId === file?.id)
+				.sort((a, b) => (a.startLine ?? 0) - (b.startLine ?? 0)),
+		[index, file],
+	);
+
 	if (!file || !structure) return null;
 	const present = presentCategories(structure);
 	const category =
@@ -52,5 +65,7 @@ export function useFileStudio(index: AtlasIndex, view: AtlasView, projectRoot: s
 		lines: body === null ? (file.lines ?? 0) : body.split("\n").length,
 		dependencies: index.edgesOf(file.id).outgoing.filter((edge) => edge.kind === "imports").length,
 		usedBy,
+		functions,
+		flowOf,
 	};
 }

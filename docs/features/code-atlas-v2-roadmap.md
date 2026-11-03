@@ -289,3 +289,9 @@ Java/Kotlin, Go, PHP/Laravel, Flutter and Swift adapters; optional AI explanatio
 | 7c New agent sessions get the atlas tools | Done (2026-11-03); checked against the real CLIs, not through the app's terminal launcher |
 | 8 Native-app check | Done (2026-11-03); found and fixed two bugs. No screenshot, no mid-range-laptop benchmark |
 | 9 Palette, glow, props (Screens board) | Done (2026-11-03); never seen visually |
+
+### 10 — C# file uses and function flow in the Files lens (done 2026-11-03)
+
+- **File uses.** C# has no per-file imports, so Usage said "No other file imports this one" for every service. `addFileUses` in `analyze-csharp.ts` now adds an `imports` edge from a file to the file declaring a type it holds (field, property, constructor parameter), takes (parameter, typed local), builds (`new T(...)`) or registers (`AddScoped<T>()`); `scan-project.ts` moves them into the folder graph. `ANALYSIS_VERSION` 10. Checked on Portal_MobileApp_API: `TravelBookingService.cs` is used by `TravelBookingController.cs` and `ServiceExtention.cs`.
+- **Function flow.** The file panel's Details tab lists the file's functions the analyzer reached and, for the selected one, the calls it goes on to make and the tables it reads or writes (the endpoint chain, rooted at a function). Checked on `HandlePublicPreviewTravelBooking`: 37 steps down to `System_Masters`, `Producers`, `Travel_Destination`, `Risk_Class`, `Promo_Codes` and others, each with its source line.
+- **Limits.** Only functions reachable from an endpoint have a flow; a function nothing routes to isn't listed. Reads and writes are per table, not per query. A "what it does" sentence isn't generated: the name, the call line and the table are shown, never invented. Dynamic and unresolved calls are still left out.

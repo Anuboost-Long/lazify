@@ -166,19 +166,19 @@ describe("analyzeCSharp services that controllers construct themselves", () => {
 			"public interface IOrderService { }",
 		].join("\n"),
 		"Controllers/OrderController.cs": [
-			"[ApiController] [Route(\"orders\")]",
+			'[ApiController] [Route("orders")]',
 			"public class OrderController : ControllerBase",
 			"{",
 			"    private readonly AppDbContext context;",
 			"    private readonly IOrderService injected;",
-			"    [HttpGet(\"a\")] public async Task<int> A() { return await new OrderService(context).Count(); }",
-			"    [HttpGet(\"b\")] public async Task<int> B() { var svc = new OrderService(context); return await svc.Count(); }",
-			"    [HttpGet(\"c\")] public Task<int> C() => new OrderService(context).Count();",
-			"    [HttpPost(\"d\")] public void D() { new OrderService(context) { }.Save(); }",
-			"    [HttpGet(\"e\")] public async Task<int> E() { return await ((OrderService)injected).Count(); }",
-			"    [HttpGet(\"f\")] public async Task<int> F() { return await HttpContext.RequestServices.GetRequiredService<OrderService>().Count(); }",
-			"    [HttpGet(\"g\")] public async Task<int> G() { IOrderService s = new OrderService(context); return await (s as OrderService).Count(); }",
-			"    [HttpGet(\"h\")] public async Task<int> H() { var o = Factory.Make(new Options()); return await o.Count(); }",
+			'    [HttpGet("a")] public async Task<int> A() { return await new OrderService(context).Count(); }',
+			'    [HttpGet("b")] public async Task<int> B() { var svc = new OrderService(context); return await svc.Count(); }',
+			'    [HttpGet("c")] public Task<int> C() => new OrderService(context).Count();',
+			'    [HttpPost("d")] public void D() { new OrderService(context) { }.Save(); }',
+			'    [HttpGet("e")] public async Task<int> E() { return await ((OrderService)injected).Count(); }',
+			'    [HttpGet("f")] public async Task<int> F() { return await HttpContext.RequestServices.GetRequiredService<OrderService>().Count(); }',
+			'    [HttpGet("g")] public async Task<int> G() { IOrderService s = new OrderService(context); return await (s as OrderService).Count(); }',
+			'    [HttpGet("h")] public async Task<int> H() { var o = Factory.Make(new Options()); return await o.Count(); }',
 			"}",
 		].join("\n"),
 	};
@@ -209,5 +209,31 @@ describe("analyzeCSharp services that controllers construct themselves", () => {
 			configs: new Map(),
 		});
 		expect(result.edges.some((e) => e.kind === "calls" && e.from.endsWith("OrderController.H"))).toBe(false);
+	});
+});
+
+describe("analyzeCSharp file uses", () => {
+	it("links a controller to the service it holds and to the file that registers it", async () => {
+		const result = analyzeCSharp(await csharpParser(), {
+			project,
+			sources: asSources({
+				"Booking/BookingService.cs": "public class BookingService { public int Count() { return 1; } }",
+				"Booking/BookingController.cs": [
+					"public class BookingController : ControllerBase",
+					"{",
+					"    private readonly BookingService service;",
+					"    public BookingController(BookingService Service) { service = Service; }",
+					"}",
+				].join("\n"),
+				"Contexts/Services.cs":
+					"public static class Services { static void Add(IServiceCollection s) { s.AddScoped<BookingService>(); } }",
+			}),
+			packageJson: "",
+			configs: new Map(),
+		});
+		const uses = result.edges.filter((e) => e.kind === "imports" && e.to === "file:Booking/BookingService.cs");
+		expect(uses.map((e) => e.from).sort()).toEqual(["file:Booking/BookingController.cs", "file:Contexts/Services.cs"]);
+		expect(uses.every((e) => e.confidence === "verified")).toBe(true);
+		expect(result.edges.some((e) => e.kind === "imports" && e.from === e.to)).toBe(false);
 	});
 });

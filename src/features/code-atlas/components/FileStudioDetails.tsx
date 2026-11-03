@@ -11,6 +11,7 @@ import type { FileStudio } from "../hooks/use-file-studio";
 import type { AtlasAction } from "../lib/atlas-navigation";
 import type { StructureId } from "../lib/file-structure";
 import { STRUCTURE_TITLES } from "./FileStudioSidebar";
+import { EndpointChain } from "./lens/EndpointChain";
 
 const T = translation.CodeAtlas;
 
@@ -75,6 +76,8 @@ export function FileStudioDetails({ studio, dispatch, onOpenSource }: Readonly<F
 	const [tab, setTab] = useState<DetailsTab>("details");
 	const [pickedLine, setPickedLine] = useState<{ category: StructureId; line: number } | null>(null);
 	const [showAll, setShowAll] = useState(false);
+	const [flowId, setFlowId] = useState<string | null>(null);
+	const flowFunction = studio.functions.find((fn) => fn.id === flowId) ?? studio.functions[0];
 	const items = category ? structure.categories[category] : [];
 	const focusLine = pickedLine?.category === category ? pickedLine.line : (items[0]?.line ?? 1);
 	const shownItems = showAll ? items : items.slice(0, VISIBLE_ITEMS);
@@ -145,6 +148,34 @@ export function FileStudioDetails({ studio, dispatch, onOpenSource }: Readonly<F
 					) : (
 						<p className="text-xs text-muted">{t(T.NoItems)}</p>
 					)}
+
+					{flowFunction ? (
+						<section className="flex flex-col gap-1.5">
+							<h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+								{t(STRUCTURE_TITLES.functions)} · {t(T.ItemsCount, { count: studio.functions.length })}
+							</h4>
+							<ul className="flex flex-col gap-0.5">
+								{studio.functions.map((fn) => (
+									<li key={fn.id}>
+										<button
+											type="button"
+											onClick={() => setFlowId(fn.id)}
+											aria-pressed={fn.id === flowFunction.id}
+											className={clsx(
+												"flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs",
+												"focus-visible:outline-2 focus-visible:outline-accent",
+												fn.id === flowFunction.id ? "bg-accent/12 text-text" : "text-text hover:bg-text/5",
+											)}
+										>
+											<span className="min-w-0 flex-1 truncate font-mono">{fn.name}</span>
+											{fn.startLine ? <span className="shrink-0 tabular-nums text-muted">:{fn.startLine}</span> : null}
+										</button>
+									</li>
+								))}
+							</ul>
+							<EndpointChain chain={studio.flowOf(flowFunction.id)} firstDepth={1} onOpenSource={onOpenSource} />
+						</section>
+					) : null}
 
 					<section className="flex flex-col gap-1.5">
 						<h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{t(T.CodePreview)}</h4>

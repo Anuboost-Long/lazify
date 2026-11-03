@@ -2,7 +2,7 @@ import type { Parser } from "@vscode/tree-sitter-wasm";
 
 import type { AnalysisInput, AnalysisOutput } from "./analyze-typescript";
 import type { AtlasEdge, AtlasNode, AtlasProject, EndpointInfo, SourceLocation } from "./atlas-graph";
-import { followChains } from "./csharp-chains";
+import { followChains, resolveType } from "./csharp-chains";
 import { indexClasses, lineage, type ClassIndex, type Member, type Merged } from "./csharp-classes";
 import { classRoutes, joinRoute, methodRoutes, withTokens } from "./csharp-routes";
 import {
@@ -13,6 +13,7 @@ import {
 	type MapUse,
 	type MethodFacts,
 	type Registration,
+	type Typed,
 } from "./csharp-syntax";
 
 /** Generated code is not the project's own: designer files, source generators, EF migration snapshots. */
@@ -373,6 +374,39 @@ function addJob(context: Context, cls: Merged) {
 	});
 }
 
+/** A file uses another when it holds, takes, builds or registers a type the other declares: C# has no per-file imports. */
+function addFileUses(context: Context) {
+	const use = (from: string, type: string | undefined, line: number, how: string) => {
+		if (!type) return;
+		const resolved = resolveType(context, type);
+		if (resolved.kind !== "found" || resolved.cls.path === from) return;
+		const id = `imports:file:${from}->file:${resolved.cls.path}`;
+		if (context.edges.has(id)) return;
+		context.edges.set(id, {
+			id,
+			from: `file:${from}`,
+			to: `file:${resolved.cls.path}`,
+			kind: "imports",
+			confidence: resolved.confidence,
+			evidence: at(from, line),
+			note: `${how} ${type}.`,
+		});
+	};
+	const useTyped = (from: string, typed: Typed, line: number, how: string) => {
+		use(from, typed.type, line, how);
+		use(from, typed.typeArg, line, how);
+	};
+	for (const cls of context.index.all) {
+		for (const member of cls.members) useTyped(cls.path, member, cls.line, "Holds");
+		for (const method of cls.methods) {
+			for (const typed of [...method.parameters, ...method.locals]) useTyped(method.path, typed, method.line, "Takes");
+			for (const call of method.calls) use(method.path, call.constructed?.type, call.line, "Builds");
+		}
+	}
+	for (const registration of context.services)
+		use(registration.at.path, registration.type, registration.at.line, "Registers");
+}
+
 /**
  * ASP.NET Core endpoints and background jobs of one C# project, from a syntax
  * tree per file. A route needs a controller, a public method and an attribute that
@@ -435,6 +469,7 @@ export function analyzeCSharp(parser: Parser, input: AnalysisInput): AnalysisOut
 	}
 	for (const file of minimal) addMinimalEndpoints(context, file);
 	const unfollowedCalls = followChains(context, context.handlers);
+	addFileUses(context);
 	return {
 		nodes: [...context.nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
 		edges: [...context.edges.values()].sort((a, b) => a.id.localeCompare(b.id)),

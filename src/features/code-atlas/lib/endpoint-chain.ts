@@ -7,6 +7,8 @@ const MAX_STEPS = 80;
 /** One hop below an endpoint: what is reached, how, and the source line that says so. */
 export interface ChainStep {
 	depth: number;
+	/** The node this hop was reached from: the endpoint, or the step above. */
+	parentId: string;
 	node: AtlasNode;
 	via: EdgeKind;
 	confidence: Confidence;
@@ -16,6 +18,8 @@ export interface ChainStep {
 }
 
 export interface EndpointChain {
+	/** What the first hops leave from. */
+	rootId: string;
 	steps: ChainStep[];
 	/** True when the depth or row limit cut the walk short; what's shown is still all verified source. */
 	truncated: boolean;
@@ -51,6 +55,7 @@ export function createChainIndex(records: AtlasGraph["records"]) {
 				const fromNode = nodes.get(id);
 				steps.push({
 					depth,
+					parentId: id,
 					node,
 					via: edge.kind,
 					confidence: edge.confidence,
@@ -61,6 +66,6 @@ export function createChainIndex(records: AtlasGraph["records"]) {
 			}
 		};
 		visit(endpointId, 1);
-		return { steps, truncated };
+		return { rootId: endpointId, steps, truncated };
 	};
 }

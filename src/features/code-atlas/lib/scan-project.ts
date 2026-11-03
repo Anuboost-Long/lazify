@@ -214,6 +214,12 @@ export async function scanProject(
 	const analysis = await analyzeWorkspace(detectProjects(manifests, name), sources, manifests, signal);
 	scan.graph.projects = analysis.projects;
 	scan.graph.records = analysis.records;
+	const fileIds = new Set(scan.graph.nodes.filter((node) => node.kind === "file").map((node) => node.id));
+	scan.graph.edges.push(
+		...analysis.records.edges.filter(
+			(edge) => edge.kind === "imports" && fileIds.has(edge.from) && fileIds.has(edge.to),
+		),
+	);
 	scan.warnings.push(...analysis.warnings);
 	if (listed.tooBig)
 		scan.warnings.push(`${listed.tooBig} source files are over 400 KB, likely generated, and are left out.`);

@@ -13,22 +13,26 @@ const INDENT_REM = 0.875;
 
 interface EndpointChainProps {
 	chain: Chain;
+	/** Depth of the first hop: 2 below an endpoint (its handler is the first), 1 below a function. */
+	firstDepth?: number;
+	/** Starts closed, when the same chain is drawn above. */
+	folded?: boolean;
 	onOpenSource: (path: string, line: number) => void;
 }
 
 /** What the handler goes on to call and the data it touches, indented by how far from the handler. */
-export function EndpointChain({ chain, onOpenSource }: Readonly<EndpointChainProps>) {
+export function EndpointChain({ chain, firstDepth = 2, folded = false, onOpenSource }: Readonly<EndpointChainProps>) {
 	const { t } = useTranslation();
 	const steps = chain.steps.filter((step) => step.via !== "handles");
 	return (
-		<DetailSection title={t(T.SectionChain)} count={steps.length} empty={t(T.NoneChain)}>
+		<DetailSection title={t(T.SectionChain)} count={steps.length} empty={t(T.NoneChain)} folded={folded}>
 			<ul className="flex flex-col">
 				{steps.map((step) => {
 					const isData = step.via === "reads" || step.via === "writes";
 					return (
 						<li
 							key={`${step.node.id}:${step.depth}`}
-							style={{ paddingLeft: `${(step.depth - 2) * INDENT_REM}rem` }}
+							style={{ paddingLeft: `${(step.depth - firstDepth) * INDENT_REM}rem` }}
 							className="flex items-baseline gap-2 py-1"
 						>
 							<span

@@ -65,7 +65,7 @@ function receiverType(context: ChainContext, cls: Merged, method: Member, receiv
 	return current;
 }
 
-function resolveType(context: ChainContext, type: string): TypeResolution {
+export function resolveType(context: ChainContext, type: string): TypeResolution {
 	const direct = context.index.byName.get(type);
 	if (direct)
 		return direct.length === 1 ? { kind: "found", cls: direct[0], confidence: "verified" } : { kind: "ambiguous" };
