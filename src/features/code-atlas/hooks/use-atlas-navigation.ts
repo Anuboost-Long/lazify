@@ -37,11 +37,34 @@ function currentSibling(index: AtlasIndex, view: AtlasView) {
 	return view.selectedId;
 }
 
-export function useAtlasNavigation(index: AtlasIndex, layout: WorldLayout, world: RefObject<WorldViewpoint | null>) {
+/** Where the user was in each project when they left the page. */
+const remembered = new Map<string, AtlasView>();
+
+function restoredView(index: AtlasIndex, key: string) {
+	const saved = remembered.get(key);
+	const ids = saved ? [saved.sceneId, saved.selectedId, saved.journeyId, saved.via] : [];
+	const stillThere = (id: string | null) =>
+		id === null || index.node(id) !== undefined || index.journeySteps(id).length > 0;
+	return saved && ids.every(stillThere) ? saved : null;
+}
+
+export function useAtlasNavigation(
+	index: AtlasIndex,
+	layout: WorldLayout,
+	world: RefObject<WorldViewpoint | null>,
+	projectKey: string,
+) {
 	// The reducer closes over the graph, so it must stay the same function while the graph does.
 	const blueprint = blueprintFirst();
 	const reducer = useMemo(() => createAtlasReducer(index, layout, { blueprint }), [index, layout, blueprint]);
-	const [view, dispatchRaw] = useReducer(reducer, layout, (initial: WorldLayout) => initialView(initial, blueprint));
+	const [view, dispatchRaw] = useReducer(
+		reducer,
+		layout,
+		(initial: WorldLayout) => restoredView(index, projectKey) ?? initialView(initial, blueprint),
+	);
+	useEffect(() => {
+		remembered.set(projectKey, view);
+	}, [projectKey, view]);
 	const dispatch = useCallback(
 		(action: AtlasAction) =>
 			dispatchRaw(

@@ -5,6 +5,7 @@ import { translation } from "@/i18n/translation";
 import type { ApiDetail as Detail } from "../../lib/lens-model";
 import { DetailHeader, DetailSection } from "./DetailSection";
 import { EndpointChain } from "./EndpointChain";
+import { EndpointFlow } from "./EndpointFlow";
 import { hostLabel } from "./host-label";
 import { ServerRoute } from "./ServerRoute";
 import { ConfidenceTag, SourceLink } from "./SourceLink";
@@ -15,13 +16,21 @@ const AUTH_LABELS = { required: T.AuthRequired, anonymous: T.AuthAnonymous, none
 
 interface ApiDetailProps {
 	detail: Detail;
+	/** False when the flow is drawn elsewhere, as the hologram behind the panel. */
+	showFlow?: boolean;
 	onOpenSource: (path: string, line: number) => void;
 	onConfirmLink: (from: string, to: string) => void;
 	onRemoveLink: (from: string, to: string) => void;
 }
 
 /** One API call or endpoint: where it is written, who makes it, which screens reach it. */
-export function ApiDetail({ detail, onOpenSource, onConfirmLink, onRemoveLink }: Readonly<ApiDetailProps>) {
+export function ApiDetail({
+	detail,
+	showFlow = true,
+	onOpenSource,
+	onConfirmLink,
+	onRemoveLink,
+}: Readonly<ApiDetailProps>) {
 	const { t } = useTranslation();
 
 	if (detail.kind === "job")
@@ -53,7 +62,8 @@ export function ApiDetail({ detail, onOpenSource, onConfirmLink, onRemoveLink }:
 					{handlerAt ? <SourceLink at={handlerAt} onOpen={onOpenSource} /> : null}
 				</p>
 				<p className="border-b border-border py-3 text-xs text-text">{t(AUTH_LABELS[endpoint.auth ?? "none"])}</p>
-				<EndpointChain chain={detail.chain} onOpenSource={onOpenSource} />
+				{showFlow ? <EndpointFlow chain={detail.chain} root={endpoint} onOpenSource={onOpenSource} /> : null}
+				<EndpointChain chain={detail.chain} folded onOpenSource={onOpenSource} />
 				<DetailSection title={t(T.SectionCallers)} count={detail.callers.length} empty={t(T.CallersNone)}>
 					<ul className="flex flex-col">
 						{detail.callers.map((caller) => (

@@ -19,8 +19,8 @@ interface SidePanelProps {
 }
 
 /**
- * A side panel that folds into a slim rail on its own edge instead of vanishing,
- * so the map gets the room and the panel stays one click from coming back.
+ * A side panel that floats over the map and folds into a slim rail on its own edge
+ * instead of vanishing, so the map gets the room and the panel stays one click from coming back.
  */
 export function SidePanel({
 	side,
@@ -54,9 +54,10 @@ export function SidePanel({
 	return (
 		<div
 			className={clsx(
-				"flex shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-soft",
-				"transition-[width] duration-200 ease-out motion-reduce:transition-none",
-				open ? width : "w-11",
+				"absolute z-20 flex flex-col overflow-hidden rounded-xl border border-accent/25 bg-bg/70 backdrop-blur-md",
+				"shadow-[0_0_32px_-12px_var(--color-accent)] transition-[width] duration-200 ease-out motion-reduce:transition-none",
+				side === "left" ? "left-3" : "right-3",
+				open ? clsx("inset-y-3", width) : "top-3 w-11",
 			)}
 		>
 			{open ? (

@@ -10,6 +10,7 @@ import {
 	useRef,
 	useState,
 	useSyncExternalStore,
+	type CSSProperties,
 	type Dispatch,
 	type ReactNode,
 } from "react";
@@ -36,6 +37,7 @@ import { LensSwitch } from "../components/lens/LensSwitch";
 import { LensWorkspace } from "../components/lens/LensWorkspace";
 import { ProjectSwitcher } from "../components/ProjectSwitcher";
 import { RailButton, SidePanel } from "../components/SidePanel";
+import { ToolsWindow } from "../components/ToolsWindow";
 import type { CameraViewport } from "../components/world/CameraRig";
 import { useAtlasLens } from "../hooks/use-atlas-lens";
 import { useAtlasNavigation } from "../hooks/use-atlas-navigation";
@@ -118,7 +120,7 @@ function BackButton({
 			type="button"
 			onClick={() => dispatch({ type: view.studio ? "back" : "up" })}
 			className={clsx(
-				"absolute left-3 top-3 z-20 flex h-8 items-center gap-1.5 rounded-md border border-border bg-bg/80 px-2.5 text-xs font-medium text-text",
+				"absolute left-(--stage-left) top-3 z-20 flex h-8 items-center gap-1.5 rounded-md border border-border bg-bg/80 px-2.5 text-xs font-medium text-text",
 				"hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
 			)}
 		>
@@ -139,7 +141,7 @@ function HoverCard({ index, id, lowered }: Readonly<{ index: AtlasIndex; id: str
 	return (
 		<div
 			className={clsx(
-				"pointer-events-none absolute left-3 z-20 w-64 rounded-lg border border-border bg-bg/90 px-3 py-2.5 text-text shadow-lg",
+				"pointer-events-none absolute left-(--stage-left) z-20 w-64 rounded-lg border border-border bg-bg/90 px-3 py-2.5 text-text shadow-lg",
 				lowered ? "top-14" : "top-3",
 			)}
 		>
@@ -207,7 +209,7 @@ function MapControls({
 	const { t } = useTranslation();
 	const focusLabel = `${t(focused ? T.ShowPanels : T.FocusMap)} (F)`;
 	return (
-		<div className="absolute bottom-3 right-3 z-20 flex flex-col gap-1">
+		<div className="absolute bottom-3 right-(--stage-right) z-20 flex flex-col gap-1">
 			<button
 				type="button"
 				aria-label={focusLabel}
@@ -257,6 +259,9 @@ interface AtlasWorkspaceProps {
 	onOpenSource: (path: string, line?: number) => void;
 }
 
+/** World or list, per project, kept while the user is on another page. */
+const modes = new Map<string, AtlasMode>();
+
 /** One project's world: explorer, the 3D city or its list, the evidence dock and the breadcrumbs. */
 function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<AtlasWorkspaceProps>) {
 	const { t } = useTranslation();
@@ -267,7 +272,8 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 	const index = useMemo(() => indexGraph(shown), [shown]);
 	const layout = useMemo(() => layoutWorld(index), [index]);
 	const worldViewpoint = useRef<CameraViewport | null>(null);
-	const { view, dispatch, zoomStep } = useAtlasNavigation(index, layout, worldViewpoint);
+	const projectKey = graph.project.root ?? graph.project.name;
+	const { view, dispatch, zoomStep } = useAtlasNavigation(index, layout, worldViewpoint, projectKey);
 	const sceneOpen = useRef(false);
 	sceneOpen.current = view.sceneId !== null;
 	// The camera rig re-binds its controls whenever this changes, which drops a drag, so it must stay the same function.
@@ -279,7 +285,10 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 	}, []);
 	const reducedMotion = useReducedMotion();
 	const [webGL] = useState(supportsWebGL);
-	const [mode, setMode] = useState<AtlasMode>(webGL ? "world" : "list");
+	const [mode, setMode] = useState<AtlasMode>(() => modes.get(projectKey) ?? (webGL ? "world" : "list"));
+	useEffect(() => {
+		modes.set(projectKey, mode);
+	}, [projectKey, mode]);
 	const [hoveredId, setHoveredId] = useState<string | null>(null);
 	const [showAllLinks, setShowAllLinks] = useState(false);
 	const [viewport, setViewport] = useState<CameraViewport | null>(null);
@@ -303,6 +312,11 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 			toggle("explorer");
 		wasInBuilding.current = inBuilding;
 	}, [inBuilding]);
+	const rightPanel = inBuilding ? 24 : 20;
+	const stageInsets = {
+		"--stage-left": `${0.75 + (panels.explorer ? 15 : 2.75) + 0.75}rem`,
+		"--stage-right": `${0.75 + (panels.dock ? rightPanel : 2.75) + 0.75}rem`,
+	} as CSSProperties;
 	const selected = view.selectedId ? index.node(view.selectedId) : undefined;
 	const selectedDistrict = view.selectedId ? index.districtOf(view.selectedId) : undefined;
 	const selectionIcon = () => {
@@ -313,21 +327,23 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 
 	return (
 		<>
-			<PageActions>
-				{switcher}
+			<PageActions>{switcher}</PageActions>
+
+			<ToolsWindow>
 				<AtlasSearch index={index} onOpen={(id) => dispatch({ type: "open", id })} />
 				<SegmentedTabs
 					size="compact"
 					active={mode}
 					onSelect={setMode}
 					tabs={[
-						{ id: "world", label: T.ViewWorld, icon: "radar" },
-						{ id: "list", label: T.ViewList, icon: "journal-page" },
+						{ id: "world", label: T.ViewWorld },
+						{ id: "list", label: T.ViewList },
 					]}
 				/>
-			</PageActions>
+				<AgentAccess />
+			</ToolsWindow>
 
-			<div className="flex min-h-0 flex-1 gap-3">
+			<div className="relative flex min-h-0 flex-1">
 				<SidePanel
 					side="left"
 					width="w-60"
@@ -352,9 +368,11 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 
 				<section
 					aria-label={t(T.WorldRegion)}
+					style={stageInsets}
 					className={clsx(
 						"relative min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-bg",
 						hoveredId && "cursor-pointer",
+						!(mode === "world" && webGL) && "pl-(--stage-left) pr-(--stage-right)",
 					)}
 				>
 					{mode === "world" && webGL ? (
@@ -406,11 +424,16 @@ function AtlasWorkspace({ graph, warnings, switcher, onOpenSource }: Readonly<At
 								<HoverCard index={index} id={hoveredId} lowered={Boolean(view.sceneId)} />
 							) : null}
 							{graph.project.simulated ? (
-								<span className="pointer-events-none absolute right-3 top-3 z-20 rounded-md border border-warning/40 bg-bg/80 px-2 py-1 text-[11px] font-semibold text-warning">
+								<span className="pointer-events-none absolute right-(--stage-right) top-3 z-20 rounded-md border border-warning/40 bg-bg/80 px-2 py-1 text-[11px] font-semibold text-warning">
 									{t(T.SampleData)}
 								</span>
 							) : null}
-							<div className={clsx("pointer-events-none absolute bottom-3 left-3 z-20", blueprintFirst() && "hidden")}>
+							<div
+								className={clsx(
+									"pointer-events-none absolute bottom-3 left-(--stage-left) z-20",
+									blueprintFirst() && "hidden",
+								)}
+							>
 								<AtlasMinimap
 									index={index}
 									layout={layout}
@@ -563,12 +586,7 @@ interface CodeAtlasPageProps {
 export function CodeAtlasPage({ projects, activeProjectPath, onOpenSource }: Readonly<CodeAtlasPageProps>) {
 	const { t } = useTranslation();
 	const { source, name, state, choose, rescan } = useAtlasSource(projects, activeProjectPath);
-	const switcher = (
-		<>
-			<ProjectSwitcher projects={projects} source={source} onChoose={choose} />
-			<AgentAccess />
-		</>
-	);
+	const switcher = <ProjectSwitcher projects={projects} source={source} onChoose={choose} />;
 
 	const body = () => {
 		switch (state.status) {
@@ -630,5 +648,5 @@ export function CodeAtlasPage({ projects, activeProjectPath, onOpenSource }: Rea
 		}
 	};
 
-	return <div className="flex h-full min-h-0 flex-col gap-3 pb-3">{body()}</div>;
+	return <div className="relative flex h-full min-h-0 flex-col gap-3 pb-3">{body()}</div>;
 }

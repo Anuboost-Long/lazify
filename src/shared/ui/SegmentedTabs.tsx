@@ -9,7 +9,8 @@ export interface SegmentedTab<TId extends string> {
 	id: TId;
 	/** Translation key — the control calls t() itself. */
 	label: string;
-	icon: UiIconName;
+	/** Omit it where the label says it all. */
+	icon?: UiIconName;
 	/** Shown as a count beside the label, when there is one worth showing. */
 	badge?: number;
 	/** Already translated; shown on hover, for a segment whose label alone does not explain it. */
@@ -65,7 +66,7 @@ export function SegmentedTabs<TId extends string>({
 							tab.disabled && "cursor-not-allowed opacity-50 hover:bg-transparent! hover:text-muted!",
 						)}
 					>
-						<UiIcon name={tab.icon} filled={selected} className="h-3.5 w-3.5" />
+						{tab.icon ? <UiIcon name={tab.icon} filled={selected} className="h-3.5 w-3.5" /> : null}
 						<SmallText className={clsx(selected ? "text-accent!" : "text-inherit!")}>{t(tab.label)}</SmallText>
 
 						{tab.badge ? (

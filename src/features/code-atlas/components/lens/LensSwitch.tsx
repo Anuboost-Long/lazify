@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import type { UiIconName } from "@/shared/ui/icons/UiIcon";
 import { SegmentedTabs, type SegmentedTab } from "@/shared/ui/SegmentedTabs";
 
 import type { LensAvailability, LensGap, LensId } from "../../lib/lens-model";
@@ -13,13 +12,6 @@ const LENS_LABELS: Record<LensId, string> = {
 	apis: T.LensApis,
 	journeys: T.LensJourneys,
 	files: T.LensFiles,
-};
-
-const LENS_ICONS: Record<LensId, UiIconName> = {
-	screens: "multi-window",
-	apis: "globe",
-	journeys: "activity",
-	files: "folder",
 };
 
 const GAP_LABELS: Record<LensGap, string> = {
@@ -41,7 +33,6 @@ export function LensSwitch({ lenses, active, onSelect }: Readonly<LensSwitchProp
 	const tabs = lenses.map((lens): SegmentedTab<LensId> => ({
 		id: lens.id,
 		label: LENS_LABELS[lens.id],
-		icon: LENS_ICONS[lens.id],
 		badge: lens.count || undefined,
 		disabled: Boolean(lens.gap),
 		hint: lens.gap ? t(GAP_LABELS[lens.gap]) : undefined,
