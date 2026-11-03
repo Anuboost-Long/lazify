@@ -16,6 +16,7 @@ import { CameraRig } from "../world/CameraRig";
 import { LabelProjector, registerLabel } from "../world/SceneLabels";
 import { SceneSky } from "../world/SceneSky";
 import { Three } from "../world/three-elements";
+import { BLOCK_LABELS, BLOCK_TONES } from "./block-style";
 import { LAYER_LABELS } from "./FlowShapes";
 import { HoloNode } from "./HoloNode";
 
@@ -111,6 +112,7 @@ export function FlowScene3D({ flow, onOpenSource }: Readonly<FlowScene3DProps>) 
 		: [];
 	const sceneKey = scene.pads.map((pad) => pad.node.id).join("|");
 	const layers = [...new Set(scene.pads.map((pad) => pad.node.layer))];
+	const jobs = [...new Set(scene.pads.flatMap((pad) => pad.node.blocks.map((block) => block.kind)))];
 
 	const open = (id: string) => {
 		const at = scene.pads.find((pad) => pad.node.id === id)?.node.at;
@@ -161,6 +163,7 @@ export function FlowScene3D({ flow, onOpenSource }: Readonly<FlowScene3DProps>) 
 						assetKey={FLOW_ASSETS[node.layer]}
 						position={position}
 						lit={hoveredId === node.id}
+						blocks={node.blocks}
 						animate={!reducedMotion}
 						onSelect={() => open(node.id)}
 						onHover={(hovering) => setHoveredId(hovering ? node.id : null)}
@@ -183,6 +186,35 @@ export function FlowScene3D({ flow, onOpenSource }: Readonly<FlowScene3DProps>) 
 						<p className="mt-1 break-all font-mono text-[11px] text-slate-300">
 							{hovered.node.at.path}:{hovered.node.at.line}
 						</p>
+					) : null}
+					{hovered.node.blocks.length > 0 ? (
+						<div className="mt-2 border-t border-cyan-200/15 pt-2">
+							<p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+								{t(T.BlockTitle)}
+							</p>
+							<ol className="space-y-0.5 text-[11px]">
+								{hovered.node.blocks.map((block) => (
+									<li key={`${block.kind}-${block.startLine}`} className="flex items-baseline gap-2">
+										<span
+											aria-hidden
+											className="h-2 w-2 shrink-0 rounded-sm"
+											style={{
+												backgroundColor: BLOCK_TONES[block.kind],
+												opacity: block.confidence === "verified" ? 1 : 0.5,
+											}}
+										/>
+										<span>
+											{t(BLOCK_LABELS[block.kind])}
+											{block.subject ? ` ${block.subject}` : ""}
+											{block.confidence === "inferred" ? " ?" : ""}
+										</span>
+										<span className="ml-auto font-mono text-slate-400">
+											{block.startLine === block.endLine ? block.startLine : `${block.startLine}–${block.endLine}`}
+										</span>
+									</li>
+								))}
+							</ol>
+						</div>
 					) : null}
 					{hovered.node.confidence === "inferred" ? (
 						<p className="mt-1 text-[11px] text-amber-200">{t(T.Inferred)}</p>
@@ -219,6 +251,12 @@ export function FlowScene3D({ flow, onOpenSource }: Readonly<FlowScene3DProps>) 
 							}
 						/>
 						{t(LAYER_LABELS[layer])}
+					</li>
+				))}
+				{jobs.map((kind) => (
+					<li key={kind} className="flex items-center gap-1.5 text-slate-300">
+						<span aria-hidden className="h-2 w-3 rounded-sm" style={{ backgroundColor: BLOCK_TONES[kind] }} />
+						{t(BLOCK_LABELS[kind])}
 					</li>
 				))}
 			</ul>

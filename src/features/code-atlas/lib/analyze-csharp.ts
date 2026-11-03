@@ -93,6 +93,7 @@ function addHandler(context: Context, cls: Merged, method: Member) {
 		path: method.path,
 		parentId: `file:${method.path}`,
 		startLine: method.line,
+		...(method.blocks.length > 0 ? { blocks: method.blocks } : {}),
 		confidence: "verified",
 		...nodeFields(context),
 	});

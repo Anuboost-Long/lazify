@@ -53,6 +53,19 @@ export interface SourceLocation {
 	line: number;
 }
 
+/** What a stretch of a function's body does, from a closed list; each is read from the syntax or a well-known name. */
+export type BlockKind = "auth" | "validate" | "guard" | "load" | "build" | "save" | "call_out" | "notify" | "answer";
+
+/** A run of statements in a function that does one job. `subject` is what it acts on, when the code names it. */
+export interface BodyBlock {
+	kind: BlockKind;
+	startLine: number;
+	endLine: number;
+	subject?: string;
+	/** `inferred` when only a name pattern (such as `Get*`) says so. */
+	confidence: Confidence;
+}
+
 export interface AtlasNode {
 	/** Stable across refreshes; positions are derived from it, never the other way round. */
 	id: string;
@@ -75,6 +88,8 @@ export interface AtlasNode {
 	confidence?: Confidence;
 	/** On `api_client_call` nodes: the request the call site makes. */
 	request?: HttpRequestInfo;
+	/** On functions: the jobs its body does, in order. */
+	blocks?: BodyBlock[];
 	/** On `http_endpoint` nodes: the handler and the auth the code declares. */
 	endpoint?: EndpointInfo;
 }

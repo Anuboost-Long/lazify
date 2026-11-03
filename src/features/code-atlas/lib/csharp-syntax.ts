@@ -1,6 +1,7 @@
 import type { Node, Parser } from "@vscode/tree-sitter-wasm";
 
-import type { SourceLocation } from "./atlas-graph";
+import type { BodyBlock, SourceLocation } from "./atlas-graph";
+import { blocksOf } from "./csharp-blocks";
 
 export interface AttributeUse {
 	/** `HttpGet`, without a namespace or the `Attribute` suffix. */
@@ -55,6 +56,7 @@ export interface MethodFacts {
 	locals: Typed[];
 	calls: CallUse[];
 	accesses: AccessUse[];
+	blocks: BodyBlock[];
 }
 
 export interface DbSetUse {
@@ -232,7 +234,13 @@ function calleeName(node: Node | null | undefined): { name: string; typeArg?: st
 	return { name: simpleName(named(node)[0]?.text ?? ""), typeArg: typeArg ? simpleName(typeArg.text) : undefined };
 }
 
-const SERVICE_LOCATORS = new Set(["GetService", "GetRequiredService", "GetKeyedService", "GetRequiredKeyedService", "CreateInstance"]);
+const SERVICE_LOCATORS = new Set([
+	"GetService",
+	"GetRequiredService",
+	"GetKeyedService",
+	"GetRequiredKeyedService",
+	"CreateInstance",
+]);
 
 /** What class an expression is, when the expression itself says so: `new T(...)`, `(T)x`, `GetRequiredService<T>()`. */
 function constructedOf(node: Node | null | undefined): CallUse["constructed"] | null {
@@ -279,7 +287,9 @@ function localsOf(body: Node | null): Typed[] {
 		return descendants(declaration, "variable_declarator").flatMap((declarator) => {
 			const name = nameOf(declarator);
 			if (!name) return [];
-			const initializer = named(declarator).filter((child) => child.id !== name.id).at(-1);
+			const initializer = named(declarator)
+				.filter((child) => child.id !== name.id)
+				.at(-1);
 			const created = initializer ? constructedOf(initializer) : null;
 			const explicit = initializer?.type === "object_creation_expression" ? created : null;
 			const found = explicit ?? written ?? (created?.type ? created : null);
@@ -306,7 +316,10 @@ function methodsOf(classNode: Node): MethodFacts[] {
 		.flatMap((method) => {
 			const name = nameOf(method);
 			if (!name) return [];
-			const body = method.childForFieldName("body") ?? named(method).find((child) => child.type === "arrow_expression_clause") ?? null;
+			const body =
+				method.childForFieldName("body") ??
+				named(method).find((child) => child.type === "arrow_expression_clause") ??
+				null;
 			return [
 				{
 					name: name.text,
@@ -317,6 +330,7 @@ function methodsOf(classNode: Node): MethodFacts[] {
 					locals: localsOf(body),
 					calls: body ? descendants(body, "invocation_expression").flatMap((call) => callOf(call) ?? []) : [],
 					accesses: accessesOf(body),
+					blocks: blocksOf(body),
 				},
 			];
 		});
@@ -516,6 +530,7 @@ function handlerOf(argument: Node | undefined, call: Node): MapUse["handler"] {
 				locals: localsOf(value),
 				calls: descendants(value, "invocation_expression").flatMap((inner) => callOf(inner) ?? []),
 				accesses: accessesOf(value),
+				blocks: blocksOf(value.childForFieldName("body")),
 			},
 		};
 	}

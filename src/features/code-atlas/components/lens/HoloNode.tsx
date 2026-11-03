@@ -2,26 +2,56 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { AdditiveBlending, type Group } from "three";
 
+import type { BodyBlock } from "../../lib/atlas-graph";
 import type { AssetKey } from "../../lib/blueprint-model";
 import { Artifact } from "../world/blueprint/Artifacts";
 import { TONES } from "../world/blueprint/tones";
 import { Three } from "../world/three-elements";
+import { BLOCK_TONES } from "./block-style";
 
 const BASE_RADIUS = 2.1;
 const FLOAT_HEIGHT = 1.15;
 const BEAM_HEIGHT = 4.6;
 
+const SLAB_GAP = 0.08;
+
+/** The function's blocks stacked in order, each slab as thick as the lines it covers and coloured by its job. */
+function BlockStack({ blocks }: Readonly<{ blocks: BodyBlock[] }>) {
+	let height = 0.1;
+	return (
+		<Three.Group position={[0, 0, -2.9]}>
+			{blocks.map((block, at) => {
+				const thickness = 0.16 + Math.min(block.endLine - block.startLine + 1, 12) * 0.035;
+				const y = height + thickness / 2;
+				height += thickness + SLAB_GAP;
+				return (
+					<Three.Mesh key={`${block.kind}-${block.startLine}-${at}`} position={[0, y, 0]}>
+						<Three.BoxGeometry args={[1.9, thickness, 0.9]} />
+						<Three.MeshBasicMaterial
+							color={BLOCK_TONES[block.kind]}
+							toneMapped={false}
+							transparent
+							opacity={block.confidence === "verified" ? 0.95 : 0.5}
+						/>
+					</Three.Mesh>
+				);
+			})}
+		</Three.Group>
+	);
+}
+
 interface HoloNodeProps {
 	assetKey: AssetKey;
 	position: [number, number, number];
 	lit: boolean;
+	blocks: BodyBlock[];
 	animate: boolean;
 	onSelect: () => void;
 	onHover: (hovering: boolean) => void;
 }
 
 /** A hologram on a projector ring: the layer's model floats and turns in a faint beam of light. Its whole volume is the click target. */
-export function HoloNode({ assetKey, position, lit, animate, onSelect, onHover }: Readonly<HoloNodeProps>) {
+export function HoloNode({ assetKey, position, lit, blocks, animate, onSelect, onHover }: Readonly<HoloNodeProps>) {
 	const tone = TONES[assetKey];
 	const model = useRef<Group>(null);
 
@@ -80,6 +110,7 @@ export function HoloNode({ assetKey, position, lit, animate, onSelect, onHover }
 					<Three.MeshBasicMaterial color={tone} toneMapped={false} />
 				</Three.Mesh>
 			))}
+			<BlockStack blocks={blocks} />
 			<Three.Group ref={model} position={[0, FLOAT_HEIGHT, 0]} scale={0.95}>
 				<Artifact assetKey={assetKey} lit />
 			</Three.Group>

@@ -118,6 +118,7 @@ function addSymbol(context: ChainContext, member: Member) {
 		path: member.path,
 		parentId: `file:${member.path}`,
 		startLine: member.line,
+		...(member.blocks.length > 0 ? { blocks: member.blocks } : {}),
 		summary: registration ? `Registered with the DI container at ${where(registration.at)}.` : undefined,
 		confidence: "verified",
 		...nodeFields(context),

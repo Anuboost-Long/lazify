@@ -1,4 +1,4 @@
-import type { Confidence, EdgeKind } from "./atlas-graph";
+import type { BodyBlock, Confidence, EdgeKind } from "./atlas-graph";
 import type { EndpointChain } from "./endpoint-chain";
 
 export type FlowLayer =
@@ -23,6 +23,8 @@ export interface FlowNode {
 	confidence: Confidence;
 	/** Where the node itself is declared. */
 	at: { path: string; line: number } | null;
+	/** What its body does, in order; empty when the analyzer read none. */
+	blocks: BodyBlock[];
 }
 
 export interface FlowEdge {
@@ -99,13 +101,14 @@ export function flowLayout(
 				layer: layerOf(step.node.name, step.node.kind),
 				confidence: step.confidence,
 				at: { path: step.node.path, line: step.node.startLine ?? 1 },
+				blocks: step.node.blocks ?? [],
 			},
 			column,
 			children.get(step.node.id) ?? [],
 		);
 
 	place(
-		{ id: chain.rootId, name: root.name, layer: rootLayer, confidence: "verified", at: root.at ?? null },
+		{ id: chain.rootId, name: root.name, layer: rootLayer, confidence: "verified", at: root.at ?? null, blocks: [] },
 		0,
 		children.get(chain.rootId) ?? [],
 	);
