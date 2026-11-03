@@ -1,7 +1,17 @@
 import type { Confidence, EdgeKind } from "./atlas-graph";
 import type { EndpointChain } from "./endpoint-chain";
 
-export type FlowLayer = "endpoint" | "controller" | "service" | "repository" | "helper" | "function" | "table";
+export type FlowLayer =
+	| "screen"
+	| "component"
+	| "request"
+	| "endpoint"
+	| "controller"
+	| "service"
+	| "repository"
+	| "helper"
+	| "function"
+	| "table";
 
 export interface FlowNode {
 	id: string;
@@ -36,6 +46,10 @@ export const FLOW_ROW_GAP = 10;
 
 function layerOf(name: string, kind: string): FlowLayer {
 	if (kind === "data_access") return "table";
+	if (kind === "screen") return "screen";
+	if (kind === "component") return "component";
+	if (kind === "api_client_call") return "request";
+	if (kind === "http_endpoint") return "endpoint";
 	const owner = name.split(".")[0];
 	if (owner.endsWith("Controller")) return "controller";
 	if (owner.endsWith("Service")) return "service";
@@ -48,7 +62,11 @@ function layerOf(name: string, kind: string): FlowLayer {
  * Lays an endpoint's chain out left to right: one column per hop away from the
  * root, each node centred on the nodes it leads to. Pure; positions are pixels.
  */
-export function flowLayout(chain: EndpointChain, root: { name: string }, rootLayer: FlowLayer = "endpoint"): Flow {
+export function flowLayout(
+	chain: EndpointChain,
+	root: { name: string; at?: { path: string; line: number } },
+	rootLayer: FlowLayer = "endpoint",
+): Flow {
 	const children = new Map<string, typeof chain.steps>();
 	for (const step of chain.steps) children.set(step.parentId, [...(children.get(step.parentId) ?? []), step]);
 
@@ -87,7 +105,7 @@ export function flowLayout(chain: EndpointChain, root: { name: string }, rootLay
 		);
 
 	place(
-		{ id: chain.rootId, name: root.name, layer: rootLayer, confidence: "verified", at: null },
+		{ id: chain.rootId, name: root.name, layer: rootLayer, confidence: "verified", at: root.at ?? null },
 		0,
 		children.get(chain.rootId) ?? [],
 	);
@@ -97,4 +115,11 @@ export function flowLayout(chain: EndpointChain, root: { name: string }, rootLay
 		width: columns * columnStep - FLOW_COLUMN_GAP,
 		height: Math.max(nextRow, 1) * rowStep - FLOW_ROW_GAP,
 	};
+}
+
+const WHOLE_NAME_LAYERS: ReadonlySet<FlowLayer> = new Set(["screen", "request", "endpoint", "table"]);
+
+/** What a node is called on screen: routes, requests and tables whole, `Class.Method` as the method. */
+export function displayName(node: Pick<FlowNode, "name" | "layer">) {
+	return WHOLE_NAME_LAYERS.has(node.layer) ? node.name : node.name.slice(node.name.lastIndexOf(".") + 1);
 }

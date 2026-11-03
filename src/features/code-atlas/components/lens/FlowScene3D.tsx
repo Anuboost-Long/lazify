@@ -27,6 +27,8 @@ const GLASS = "border border-cyan-200/20 bg-slate-950/60 text-slate-100 backdrop
 
 type Point = [number, number, number];
 
+const ignoreViewport = () => undefined;
+
 const endpointsOf = ({ from, to }: FlowLink): { start: Point; end: Point; mid: Point } => {
 	const start: Point = [from[0] + PAD_REACH, LINK_HEIGHT, from[2]];
 	const end: Point = [to[0] - PAD_REACH, LINK_HEIGHT, to[2]];
@@ -130,7 +132,7 @@ export function FlowScene3D({ flow, onOpenSource }: Readonly<FlowScene3DProps>) 
 					reducedMotion={reducedMotion}
 					lowAngle={false}
 					fitOnResize
-					onViewport={() => undefined}
+					onViewport={ignoreViewport}
 				/>
 				<SceneSky theme="dark" />
 				<Three.AmbientLight color="#5aa9c8" intensity={0.9} />

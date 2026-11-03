@@ -5,6 +5,9 @@ import { FLOW_NODE_HEIGHT, FLOW_NODE_WIDTH, type FlowLayer } from "../../lib/flo
 const T = translation.CodeAtlas;
 
 export const LAYER_LABELS: Record<FlowLayer, string> = {
+	screen: T.FlowScreen,
+	component: T.FlowComponent,
+	request: T.FlowRequest,
 	endpoint: T.FlowEndpoint,
 	controller: T.FlowController,
 	service: T.FlowService,
@@ -20,6 +23,9 @@ const RY = 7;
 
 /** Colour of each layer's asset: `tone` colours the outline, `fill` the body, `label` the caption. */
 export const FLOW_TONES: Record<FlowLayer, { tone: string; fill: string; label: string }> = {
+	screen: { tone: "text-accent", fill: "fill-accent/10", label: "text-accent" },
+	component: { tone: "text-violet-400", fill: "fill-violet-400/10", label: "text-violet-400" },
+	request: { tone: "text-warning", fill: "fill-warning/10", label: "text-warning" },
 	endpoint: { tone: "text-accent", fill: "fill-accent/10", label: "text-accent" },
 	controller: { tone: "text-muted", fill: "fill-soft", label: "text-muted" },
 	service: { tone: "text-success", fill: "fill-success/10", label: "text-success" },
@@ -31,6 +37,9 @@ export const FLOW_TONES: Record<FlowLayer, { tone: string; fill: string; label: 
 
 /** Where the name sits inside each asset, clear of its corners, badges and bands. */
 export const FLOW_TEXT_INSET: Record<FlowLayer, string> = {
+	screen: "px-4 pt-2",
+	component: "pl-6 pr-4",
+	request: "pl-4 pr-6",
 	endpoint: "pl-4 pr-6",
 	controller: "px-4 pt-1.5",
 	service: "pl-5 pr-7",
@@ -45,6 +54,24 @@ const OUTLINE = 1.25;
 function Body({ layer }: Readonly<{ layer: FlowLayer }>) {
 	const fill = FLOW_TONES[layer].fill;
 	switch (layer) {
+		case "screen":
+			return (
+				<>
+					<rect x={1} y={1} width={W - 2} height={H - 2} rx={6} className={fill} />
+					<path d={`M1 9 H${W - 1}`} fill="none" strokeWidth={1} opacity={0.5} />
+					<circle cx={9} cy={5} r={1.2} fill="currentColor" stroke="none" />
+					<circle cx={15} cy={5} r={1.2} fill="currentColor" stroke="none" />
+				</>
+			);
+		case "component":
+			return (
+				<>
+					<rect x={9} y={1} width={W - 10} height={H - 8} rx={4} className={fill} />
+					<rect x={1} y={7} width={W - 10} height={H - 8} rx={4} className={fill} />
+				</>
+			);
+		case "request":
+			return <path d={`M1 1 H${W - 18} L${W - 1} ${H / 2} L${W - 18} ${H - 1} H1 L12 ${H / 2} Z`} className={fill} />;
 		case "endpoint":
 			return <path d={`M1 1 H${W - 18} L${W - 1} ${H / 2} L${W - 18} ${H - 1} H1 Z`} className={fill} />;
 		case "controller":

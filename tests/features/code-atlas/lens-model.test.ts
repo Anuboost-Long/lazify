@@ -132,3 +132,22 @@ describe("screen catalog of a flat app", () => {
 		]);
 	});
 });
+
+describe("a screen's flow", () => {
+	const model = createLensModel(graphOf());
+	const flow = model.uiFlow("screen:project:admin:/");
+
+	it("is one tree from the screen to each call, each node once", () => {
+		expect(flow?.rootId).toBe("screen:project:admin:/");
+		const names = flow?.steps.map((step) => step.node.name) ?? [];
+		expect(names).toEqual(expect.arrayContaining(["Form", "saveQuote", "POST Quote/Save"]));
+		expect(new Set(names).size).toBe(names.length);
+		const parents = new Map(flow?.steps.map((step) => [step.node.id, step.parentId]));
+		for (const step of flow?.steps ?? [])
+			expect(parents.has(step.parentId) || step.parentId === flow?.rootId).toBe(true);
+	});
+
+	it("is nothing for what is not a screen", () => {
+		expect(model.uiFlow("nope")).toBeNull();
+	});
+});

@@ -50,6 +50,9 @@ export function CameraRig({
 	const minZoom = side / (bounds * 2.8);
 	const maxZoom = side / 4;
 
+	const latestOnViewport = useRef(onViewport);
+	latestOnViewport.current = onViewport;
+
 	const report = useCallback(() => {
 		const target = controls.current?.target;
 		if (!target) return;
@@ -57,8 +60,8 @@ export function CameraRig({
 		const last = reported.current;
 		if (last && Math.abs(last.x - next.x) + Math.abs(last.z - next.z) + Math.abs(last.span - next.span) < 0.3) return;
 		reported.current = next;
-		onViewport(next);
-	}, [camera, side, onViewport]);
+		latestOnViewport.current(next);
+	}, [camera, side]);
 
 	useEffect(() => {
 		const current = controls.current;

@@ -12,6 +12,9 @@ import {
 
 /** The blueprint-kit artifact that stands for each layer of a flow. */
 export const FLOW_ASSETS: Record<FlowLayer, AssetKey> = {
+	screen: "output",
+	component: "component",
+	request: "hooks",
 	endpoint: "gateway",
 	controller: "constants",
 	service: "service",

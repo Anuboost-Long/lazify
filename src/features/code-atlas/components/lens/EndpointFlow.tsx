@@ -4,7 +4,14 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 
 import type { EndpointChain } from "../../lib/endpoint-chain";
-import { FLOW_COLUMN_GAP, FLOW_NODE_HEIGHT, FLOW_NODE_WIDTH, flowLayout, type FlowNode } from "../../lib/flow-layout";
+import {
+	FLOW_COLUMN_GAP,
+	FLOW_NODE_HEIGHT,
+	FLOW_NODE_WIDTH,
+	displayName,
+	flowLayout,
+	type FlowNode,
+} from "../../lib/flow-layout";
 import { DetailSection } from "./DetailSection";
 import { FLOW_TEXT_INSET, FLOW_TONES, FlowShape, LAYER_LABELS } from "./FlowShapes";
 
@@ -13,7 +20,6 @@ const T = translation.CodeAtlas;
 const HALF_HEIGHT = FLOW_NODE_HEIGHT / 2;
 const PADDING = 12;
 
-const shortName = (name: string) => name.slice(name.lastIndexOf(".") + 1);
 const ownerName = (name: string) => (name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : "");
 
 interface EndpointFlowProps {
@@ -113,9 +119,7 @@ export function EndpointFlow({ chain, root, onOpenSource }: Readonly<EndpointFlo
 											) : null}
 										</span>
 									)}
-									<span className="max-w-full truncate font-mono text-xs text-text">
-										{node.layer === "endpoint" || isTable ? node.name : shortName(node.name)}
-									</span>
+									<span className="max-w-full truncate font-mono text-xs text-text">{displayName(node)}</span>
 								</span>
 							</button>
 						);

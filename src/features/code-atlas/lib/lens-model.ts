@@ -1,5 +1,5 @@
 import type { AtlasGraph, AtlasNode, Confidence, EdgeKind, EndpointInfo, HttpRequestInfo } from "./atlas-graph";
-import { createChainIndex, type EndpointChain } from "./endpoint-chain";
+import { createChainIndex, type ChainStep, type EndpointChain } from "./endpoint-chain";
 import { matchCalls, type MatchBasis, type ProjectLink, type Unmatched } from "./match-calls";
 import { indexRecords, type RecordsIndex, type Step } from "./records-index";
 
@@ -180,6 +180,8 @@ export interface LensModel {
 	journeys: (scope: string | null) => ScreenRow[];
 	foundation: (screenId: string) => ScreenFoundation | null;
 	traces: (screenId: string) => Trace[];
+	/** Everything a screen leads to as one tree: its components, their calls, the server routes they reach and what those run. */
+	uiFlow: (screenId: string) => EndpointChain | null;
 	apis: (scope: string | null) => ApiCatalog;
 	api: (id: string) => ApiDetail | null;
 }
@@ -465,6 +467,59 @@ export function createLensModel(graph: AtlasGraph, links: ProjectLink[] = []): L
 		});
 	};
 
+	const MAX_FLOW_STEPS = 60;
+
+	const uiFlow = (screenId: string): EndpointChain | null => {
+		if (idx.node(screenId)?.kind !== "screen") return null;
+		const reach = idx.reachFrom(screenId);
+		const steps: ChainStep[] = [];
+		const seen = new Set([screenId]);
+		let truncated = false;
+		const add = (step: ChainStep) => {
+			if (seen.has(step.node.id)) return false;
+			if (steps.length >= MAX_FLOW_STEPS) {
+				truncated = true;
+				return false;
+			}
+			seen.add(step.node.id);
+			steps.push(step);
+			return true;
+		};
+		for (const call of callsFrom(screenId)) {
+			const path = pathTo(reach, call.id);
+			path.slice(1).forEach((id, at) => {
+				const node = idx.node(id);
+				const via = reach.get(id)?.via;
+				if (!node) return;
+				add({
+					depth: at + 1,
+					parentId: path[at],
+					node,
+					via: via?.kind ?? "calls",
+					confidence: via?.confidence ?? node.confidence ?? "verified",
+					at: via?.evidence ?? sourceOf(node),
+				});
+			});
+			const match = matches.byCall.get(call.id);
+			if (!match) continue;
+			const entry = path.length;
+			const routed = add({
+				depth: entry,
+				parentId: call.id,
+				node: match.endpoint,
+				via: "routes_to",
+				confidence: match.confidence,
+				at: sourceOf(call),
+				note: match.note,
+			});
+			if (!routed) continue;
+			const chain = chainOf(match.endpoint.id);
+			for (const step of chain.steps.slice(0, MAX_SERVER_STEPS)) add({ ...step, depth: step.depth + entry });
+			if (chain.steps.length > MAX_SERVER_STEPS) truncated = true;
+		}
+		return { rootId: screenId, steps, truncated };
+	};
+
 	const apis = (scope: string | null): ApiCatalog => {
 		const hosts = new Map<string, ApiHostGroup>();
 		for (const node of ofKind("api_client_call", scope)) {
@@ -564,6 +619,7 @@ export function createLensModel(graph: AtlasGraph, links: ProjectLink[] = []): L
 		screens,
 		journeys,
 		foundation,
+		uiFlow,
 		traces,
 		apis,
 		api,

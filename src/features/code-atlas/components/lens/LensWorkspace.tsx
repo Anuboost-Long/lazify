@@ -13,7 +13,7 @@ import { ToolsWindow } from "../ToolsWindow";
 import { ApiCatalog } from "./ApiCatalog";
 import { ApiDetail } from "./ApiDetail";
 import { CoveragePanel } from "./CoveragePanel";
-import { EndpointHologram } from "./EndpointHologram";
+import { FlowHologram } from "./FlowHologram";
 import { HoloPanel } from "./HoloPanel";
 import { JourneyList, ScreenCatalog } from "./ScreenCatalog";
 import { ScreenFoundation } from "./ScreenFoundation";
@@ -41,6 +41,12 @@ interface LensWorkspaceProps {
 	onConfirmLink: (from: string, to: string) => void;
 	onRemoveLink: (from: string, to: string) => void;
 }
+
+const LENS_TITLES: Record<ListLens, string> = {
+	screens: T.LensScreens,
+	apis: T.LensApis,
+	journeys: T.LensJourneys,
+};
 
 const PROMPTS: Record<ListLens, string> = {
 	screens: T.SelectPromptScreens,
@@ -97,11 +103,19 @@ export function LensWorkspace(props: Readonly<LensWorkspaceProps>) {
 	const screens = useMemo(() => model.screens(scope), [model, scope]);
 	const journeys = useMemo(() => model.journeys(scope), [model, scope]);
 	const apis = useMemo(() => model.apis(scope), [model, scope]);
-	const picked = useMemo(
-		() => (lens === "apis" && selectedId ? model.api(selectedId) : null),
-		[model, lens, selectedId],
-	);
-	const holoDetail = picked?.kind === "endpoint" ? picked : null;
+	const hologram = useMemo(() => {
+		if (!selectedId) return null;
+		if (lens === "apis") {
+			const detail = model.api(selectedId);
+			if (detail?.kind !== "endpoint") return null;
+			const { endpoint } = detail;
+			return { chain: detail.chain, root: { name: endpoint.name, at: endpoint.at }, rootLayer: "endpoint" as const };
+		}
+		const chain = model.uiFlow(selectedId);
+		const screen = model.foundation(selectedId)?.screen;
+		if (!chain || !screen || chain.steps.length === 0) return null;
+		return { chain, root: { name: screen.name, at: screen.at }, rootLayer: "screen" as const };
+	}, [model, lens, selectedId]);
 	const [panels, setPanels] = useState({ list: true, detail: true });
 	const togglePanel = (panel: "list" | "detail") => setPanels((current) => ({ ...current, [panel]: !current[panel] }));
 
@@ -157,12 +171,12 @@ export function LensWorkspace(props: Readonly<LensWorkspaceProps>) {
 			</ToolsWindow>
 			<div className="flex min-h-0 flex-1 flex-col gap-3">
 				<CoveragePanel projects={graph.projects ?? []} warnings={warnings} />
-				{holoDetail ? (
+				{hologram ? (
 					<div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border">
-						<EndpointHologram detail={holoDetail} onOpenSource={onOpenSource} />
+						<FlowHologram {...hologram} onOpenSource={onOpenSource} />
 						<HoloPanel
 							side="left"
-							title={t(T.LensApis)}
+							title={t(LENS_TITLES[lens])}
 							open={panels.list}
 							onToggle={() => togglePanel("list")}
 							width="w-80"
