@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ProjectTree } from "../shared/lib/stack-detection/stack-detection.cases";
 import { memoryReader } from "../shared/lib/stack-detection/memory-reader";
+import type { ProjectTree } from "../shared/lib/stack-detection/stack-detection.cases";
 import { createFakeTerminal } from "./fake-terminal";
 
 let fake = createFakeTerminal();
@@ -19,8 +19,23 @@ vi.mock("@chain/sdk", () => ({
 	},
 }));
 
+const treeAt = (root: string): ProjectTree => {
+	if (projects[root]) return projects[root];
+
+	const owner = Object.keys(projects).find((registered) => root.startsWith(`${registered}/`));
+	if (!owner) return {};
+
+	const prefix = `${root.slice(owner.length + 1)}/`;
+
+	return Object.fromEntries(
+		Object.entries(projects[owner])
+			.filter(([path]) => path.startsWith(prefix))
+			.map(([path, text]) => [path.slice(prefix.length), text]),
+	);
+};
+
 vi.mock("@/platform/folders", () => ({
-	projectReader: (root: string) => memoryReader(projects[root] ?? {}),
+	projectReader: (root: string) => memoryReader(treeAt(root)),
 }));
 
 vi.mock("@/platform/exec", () => ({
@@ -32,7 +47,8 @@ vi.mock("@/platform/exec", () => ({
 		}
 		if (command === "lsof") {
 			return {
-				stdout: "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nnode 5002 dev 23u IPv4 0x1 0t0 TCP *:5173 (LISTEN)\npostgres 77 dev 5u IPv4 0x2 0t0 TCP 127.0.0.1:5432 (LISTEN)\n",
+				stdout:
+					"COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nnode 5002 dev 23u IPv4 0x1 0t0 TCP *:5173 (LISTEN)\npostgres 77 dev 5u IPv4 0x2 0t0 TCP 127.0.0.1:5432 (LISTEN)\n",
 				stderr: "",
 			};
 		}
@@ -93,8 +109,20 @@ describe("platform scripts", () => {
 		await expect(scripts.runScript("/work/web", "dev")).resolves.toEqual({ runId: "pty-t1", ptyAvailable: true });
 		await scripts.runScript("/work/yarn", "dev", 100, 30);
 
-		expect(fake.sessions.get("t1")).toMatchObject({ command: "npm", args: ["run", "dev"], cwd: "/work/web", cols: 220, rows: 50 });
-		expect(fake.sessions.get("t2")).toMatchObject({ command: "yarn", args: ["dev"], cwd: "/work/yarn", cols: 100, rows: 30 });
+		expect(fake.sessions.get("t1")).toMatchObject({
+			command: "npm",
+			args: ["run", "dev"],
+			cwd: "/work/web",
+			cols: 220,
+			rows: 50,
+		});
+		expect(fake.sessions.get("t2")).toMatchObject({
+			command: "yarn",
+			args: ["dev"],
+			cwd: "/work/yarn",
+			cols: 100,
+			rows: 30,
+		});
 	});
 
 	it("falls back to npm without a lock file, and to yarn when npm is missing", async () => {
@@ -178,6 +206,63 @@ describe("platform scripts", () => {
 		expect([...fake.sessions.keys()]).toEqual(["t2"]);
 	});
 
+	describe("with several sub-projects", () => {
+		beforeEach(() => {
+			projects["/work/mono"] = {
+				"package.json": JSON.stringify({ scripts: { lint: "eslint ." } }),
+				"apps/web/package.json": JSON.stringify({ scripts: { dev: "vite" } }),
+				"apps/web/package-lock.json": "{}",
+				"apps/docs/package.json": JSON.stringify({ scripts: { dev: "next dev" } }),
+				"apps/docs/yarn.lock": "",
+				"services/api/Api.csproj": '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>',
+			};
+		});
+
+		it("keys every script by its folder, leaving the root's own unprefixed", async () => {
+			const scripts = await loadScripts();
+			const keys = Object.keys(await scripts.listScripts("/work/mono"));
+
+			expect(keys).toContain("lint");
+			expect(keys).toContain("apps/web::dev");
+			expect(keys).toContain("apps/docs::dev");
+			expect(keys).toContain("services/api::dotnet:run");
+			expect(keys.some((key) => key === "dev" || key.startsWith("dotnet:"))).toBe(false);
+		});
+
+		it("runs a script from its own folder with that folder's package manager", async () => {
+			const scripts = await loadScripts();
+
+			await scripts.runScript("/work/mono", "apps/web::dev");
+			await scripts.runScript("/work/mono", "apps/docs::dev");
+
+			expect(fake.sessions.get("t1")).toMatchObject({
+				command: "npm",
+				args: ["run", "dev"],
+				cwd: "/work/mono/apps/web",
+				metadata: { scriptName: "apps/web::dev", projectPath: "/work/mono" },
+			});
+			expect(fake.sessions.get("t2")).toMatchObject({ command: "yarn", args: ["dev"], cwd: "/work/mono/apps/docs" });
+		});
+
+		it("restarts a dotnet script inside its folder", async () => {
+			const scripts = await loadScripts();
+			const first = await scripts.runScript("/work/mono", "services/api::dotnet:run");
+
+			await scripts.restartScript(first.runId, "/work/mono", "services/api::dotnet:run");
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect([...fake.sessions.keys()]).toEqual(["t2"]);
+			expect(fake.sessions.get("t2")).toMatchObject({ command: "dotnet", args: ["run", "--project", "Api.csproj"] });
+		});
+
+		it("behaves as before when only one project is found", async () => {
+			const scripts = await loadScripts();
+			projects["/work/lone"] = { "web/package.json": JSON.stringify({ scripts: { dev: "vite" } }) };
+
+			expect(Object.keys(await scripts.listScripts("/work/lone"))).toEqual([]);
+		});
+	});
+
 	it("lists sessions with the ports their process tree is listening on", async () => {
 		const scripts = await loadScripts();
 		const { runId } = await scripts.runScript("/work/web", "dev");
@@ -196,4 +281,21 @@ describe("platform scripts", () => {
 			},
 		]);
 	});
+});
+
+it("propagates SDK kill timeout without claiming removal or starting a replacement", async () => {
+	const scripts = await loadScripts();
+	const killed = vi.fn();
+	const unsubscribe = scripts.onSessionKilled(killed);
+	try {
+		const { runId } = await scripts.runScript("/work/web", "dev");
+		fake.makeKillTimeOut();
+		await expect(scripts.stopScript(runId)).rejects.toMatchObject({ code: "TIMEOUT" });
+		await expect(scripts.restartScript(runId, "/work/web", "dev")).rejects.toMatchObject({ code: "TIMEOUT" });
+		expect(killed).not.toHaveBeenCalled();
+		expect(fake.sessions.size).toBe(1);
+		expect(fake.sessions.get("t1")?.exit).toBeNull();
+	} finally {
+		unsubscribe();
+	}
 });

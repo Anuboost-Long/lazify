@@ -1,129 +1,157 @@
-import { environmentVariable } from "@/platform/exec";
-import { fileStat } from "@/platform/folders";
-import type { TokenTotals } from "@/shared/types/agents";
+import { fileStat, readFileSlice } from "@/platform/folders";
 
-import { type FileSlice, readCache } from "./cache";
-import { HOURLY_HISTORY_DAYS, addTotals, emptyTotals, hourKey, pruneHourly } from "./totals";
-import { listFiles, readLines } from "./transcripts";
+import {
+	CLAUDE_PARSER_VERSION,
+	CODEX_PARSER_VERSION,
+	type FileSlice,
+	emptySlice,
+	markCacheChanged,
+	readCache,
+} from "./cache";
+import { claudeAccount } from "./claude-messages";
+import { codexAccount, reconcileCodex } from "./codex-events";
+import { isTranscriptPath } from "./day-store";
+import { HOURLY_HISTORY_DAYS, hourKey, pruneHourly } from "./totals";
+import { parseClaudeLine, parseCodexLine, readLines } from "./transcripts";
 
-/** Re-reads only what changed, then returns every cached slice for the agent. */
-export async function scanAgent(
-	agentId: string,
-	files: string[],
-	parseLine: (line: string, slice: FileSlice) => void,
-): Promise<FileSlice[]> {
+// Preserve the v4 checksum format. The old and new prefixes share every
+// complete 1 MiB block. Only the block crossing the old EOF needs two digests.
+async function checksums(path: string, size: number, previousSize?: number) {
+	const parts: string[] = [];
+	async function finish(last = "") {
+		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.join("") + last));
+		return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+	}
+	async function block(bytes: Uint8Array<ArrayBuffer>) {
+		const digest = await crypto.subtle.digest("SHA-256", bytes);
+		return String.fromCharCode(...new Uint8Array(digest));
+	}
+
+	let previous: string | undefined;
+	for (let start = 0; start < size;) {
+		const length = Math.min(size - start, 1024 * 1024);
+		const bytes = (await readFileSlice(path, start, length)).slice(0, length);
+		if (bytes.length !== length) throw new Error("Usage file changed while reading");
+		if (previousSize !== undefined && previousSize >= start && previousSize < start + length) {
+			previous = await finish(previousSize === start ? "" : await block(bytes.subarray(0, previousSize - start)));
+		}
+		parts.push(await block(bytes));
+		start += length;
+	}
+	return { previous, current: await finish() };
+}
+
+async function readObservation(
+	path: string,
+	cached: FileSlice | undefined,
+	parse: typeof parseClaudeLine,
+	claude: boolean,
+) {
+	const stat = await fileStat(path);
+	// Early parser-2 upgrades could archive an opening balance as a missing day.
+	const needsBaselines = !claude && cached?.removedCodexDays && cached.baselineIndexComplete !== true;
+	if (cached?.size === stat.size && cached.mtimeMs === stat.modifiedMs && cached.prefixHash && !needsBaselines) return;
+
+	const verify = cached && !needsBaselines && stat.size > cached.size && cached.prefixHash;
+	const hashes = await checksums(path, stat.size, verify ? cached.size : undefined);
+	const append = !!cached && !!verify && cached.prefixHash === hashes.previous;
+	const slice = append ? structuredClone(cached) : emptySlice();
+	slice.offset = await readLines(path, slice.offset, (line) => parse(line, slice), stat.size, slice.size);
+	const after = await fileStat(path);
+	if (after.size !== stat.size || after.modifiedMs !== stat.modifiedMs)
+		throw new Error("Usage file changed while reading");
+	slice.prefixHash = hashes.current;
+	slice.size = stat.size;
+	slice.mtimeMs = stat.modifiedMs;
+	return { slice, append };
+}
+
+/** The v4 store is a ledger of per-file contributions. Deleted files retain
+ * history, but only current files can supply sessions, blocks or live limits. */
+export async function scanAgent(agentId: string, key: string, root: string, files: string[], since?: string) {
 	const store = await readCache();
-	const agentCache = (store.agents[agentId] ??= {});
+	const agentCache = (store.agents[key] ??= {});
 	const seen = new Set<string>();
+	const removed = store.removedClaude?.[key] ?? {};
+	const claude = agentId === "claude";
+	const parse = claude ? parseClaudeLine : parseCodexLine;
+	const compatible = (slice: FileSlice) =>
+		claude ? slice.claudeParserVersion === CLAUDE_PARSER_VERSION : slice.codexParserVersion === CODEX_PARSER_VERSION;
+	const cutoffHour = hourKey(new Date(Date.now() - HOURLY_HISTORY_DAYS * 86_400_000).toISOString());
 
-	for (const filePath of files) {
-		seen.add(filePath);
-
-		let stat: { size: number; mtimeMs: number };
-
+	let incomplete = false;
+	for (const path of files) {
+		const prior = agentCache[path];
+		const cached = prior && compatible(prior) ? prior : undefined;
+		let observation;
 		try {
-			const { size, modifiedMs } = await fileStat(filePath);
-			stat = { size, mtimeMs: modifiedMs };
+			observation = await readObservation(path, cached, parse, claude);
 		} catch {
+			// Keep the prior ledger for history only. A later refresh retries
+			// from its original cursor, without exposing a partial live reading.
+			incomplete = true;
 			continue;
 		}
-
-		const cached = agentCache[filePath];
-
-		if (cached?.size === stat.size && cached.mtimeMs === stat.mtimeMs) continue;
-
-		// A file that shrank was rewritten, so its cached totals can't be trusted.
-		const reusable = cached && stat.size >= cached.offset ? cached : null;
-		const slice: FileSlice = reusable ?? {
-			size: 0,
-			mtimeMs: 0,
-			offset: 0,
-			daily: {},
-			hourly: {},
-			hourlyFirst: {},
-			lastActivity: null,
-			rateLimit: null,
-		};
-
-		await readLines(filePath, slice.offset, (line) => parseLine(line, slice));
-
-		slice.size = stat.size;
-		slice.mtimeMs = stat.mtimeMs;
-		slice.offset = stat.size;
-		agentCache[filePath] = slice;
+		if (observation) {
+			const { slice, append } = observation;
+			if (cached?.unresolved && !append) slice.unresolved = { ...cached.unresolved };
+			if (cached && !append && claude) {
+				for (const [id, message] of Object.entries(cached.claudeMessages ?? {})) {
+					if (!id.startsWith("id:") || slice.claudeMessages?.[id]) continue;
+					const old = removed[id];
+					if (
+						!old ||
+						message.timestamp > old.timestamp ||
+						(message.timestamp === old.timestamp && cached.mtimeMs > old.modified)
+					) {
+						removed[id] = { ...message, modified: cached.mtimeMs };
+					}
+				}
+				(store.removedClaude ??= {})[key] = removed;
+			}
+			if (claude && cached && (!append || cached.retiredAnonymous)) {
+				// Older ledgers hid superseded anonymous rows behind the current
+				// day. Discard those rows before retiring the newer observations.
+				const retired = Object.fromEntries(
+					Object.entries(cached.retiredAnonymous ?? {}).filter(
+						([, message]) => !cached.daily[message.timestamp.slice(0, 10)],
+					),
+				);
+				for (const [id, message] of Object.entries(append ? {} : (cached.claudeMessages ?? {}))) {
+					if (id.startsWith("line:")) retired[message.timestamp.slice(0, 10) + ":" + id] = message;
+				}
+				for (const [id, message] of Object.entries(retired)) {
+					const day = message.timestamp.slice(0, 10);
+					if (!slice.daily[day]) continue;
+					// Save an overlapping snapshot for audit only. Never revive it after another shrink.
+					if (cached.daily[day]) (slice.unresolved ??= {})[day] = cached.daily[day];
+					delete retired[id];
+				}
+				if (Object.keys(retired).length) slice.retiredAnonymous = retired;
+				else delete slice.retiredAnonymous;
+			}
+			if (!claude && prior && (cached || prior.codexParserVersion === 1)) reconcileCodex(prior, slice, append);
+			if (claude) slice.claudeParserVersion = CLAUDE_PARSER_VERSION;
+			else {
+				slice.codexParserVersion = CODEX_PARSER_VERSION;
+				if (!append) slice.baselineIndexComplete = true;
+			}
+			agentCache[path] = slice;
+			markCacheChanged();
+		}
+		seen.add(path);
+		pruneHourly(agentCache[path], cutoffHour);
 	}
 
-	const cutoffHour = hourKey(
-		new Date(Date.now() - HOURLY_HISTORY_DAYS * 24 * 3_600_000).toISOString(),
+	const history = Object.fromEntries(
+		Object.entries(agentCache).filter(
+			([path, slice]) =>
+				(compatible(slice) || (!claude && slice.codexParserVersion === 1)) &&
+				(seen.has(path) || isTranscriptPath(root, path)),
+		),
 	);
-
-	for (const filePath of Object.keys(agentCache)) {
-		// Drop transcripts the user deleted so the cache doesn't grow forever.
-		if (!seen.has(filePath)) {
-			delete agentCache[filePath];
-			continue;
-		}
-
-		pruneHourly(agentCache[filePath], cutoffHour);
-	}
-
-	return Object.values(agentCache);
+	const account = claude ? claudeAccount(history, seen, removed, since) : codexAccount(history, seen, since);
+	pruneHourly(account.slices[0], cutoffHour);
+	account.uncertain ||= incomplete;
+	return account;
 }
-
-const homeDir = async () => (await environmentVariable("HOME")) ?? "";
-
-export async function claudeFiles(): Promise<string[]> {
-	return listFiles(`${await homeDir()}/.claude/projects`, 2);
-}
-
-export async function codexFiles(): Promise<string[]> {
-	return listFiles(`${await homeDir()}/.codex/sessions`, 4);
-}
-
-/** Usage recorded after `sinceIso`, read only from transcripts touched since. */
-
-/** Usage recorded after `sinceIso`, read only from transcripts touched since. */
-export async function scanSince(
-	files: string[],
-	sinceIso: string,
-	parseLine: (line: string, slice: FileSlice) => void,
-): Promise<TokenTotals> {
-	const sinceMs = Date.parse(sinceIso);
-	const totals = emptyTotals();
-
-	for (const filePath of files) {
-		try {
-			if ((await fileStat(filePath)).modifiedMs < sinceMs) continue;
-		} catch {
-			continue;
-		}
-
-		// The parsers drop anything stamped before the session started, so what
-		// lands in this throwaway slice is exactly the session's own turns.
-		const slice: FileSlice = {
-			size: 0,
-			mtimeMs: 0,
-			offset: 0,
-			daily: {},
-			hourly: {},
-			hourlyFirst: {},
-			lastActivity: null,
-			rateLimit: null,
-			since: sinceIso,
-		};
-
-		await readLines(filePath, 0, (line) => parseLine(line, slice));
-
-		for (const totalsForDay of Object.values(slice.daily)) {
-			addTotals(totals, totalsForDay);
-		}
-	}
-
-	return totals;
-}
-
-/**
- * Prefers the account's own 5-hour percentage when one is current, keeping the
- * locally derived token counts alongside it; otherwise falls back to the block
- * walked out of the transcripts.
- */

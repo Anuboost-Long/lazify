@@ -116,7 +116,7 @@ function FileList({ index, scope, selectedId, onOpen }: Readonly<FileListProps>)
 	);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3">
+		<div className="flex flex-1 flex-col gap-3">
 			<div className="flex gap-2">
 				<input
 					type="search"
@@ -304,7 +304,7 @@ function FolderTabs({ index, groups, scope, stats, selectedId, dispatch }: Reado
 					{ id: "dependencies", label: T.TabDependencies, icon: "git-branch" },
 				]}
 			/>
-			<div className="flex min-h-0 flex-1 flex-col gap-3">
+			<div className="flex flex-1 flex-col gap-3">
 				{tab === "files" ? (
 					<FileList
 						key={scope.key}

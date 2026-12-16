@@ -25,7 +25,7 @@ export function SetupSteps({ steps, current }: Readonly<SetupStepsProps>) {
 					<CaptionText
 						as="span"
 						className={clsx(
-							"text-[10px]! font-semibold uppercase tracking-[0.14em] transition-colors",
+							"text-[10px]! font-semibold uppercase tracking-[0.14em] transition-colors duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
 							toneOf(index),
 						)}
 					>

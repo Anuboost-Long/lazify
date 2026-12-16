@@ -108,6 +108,10 @@ This is the scaffold produced by `chain init`:
   roadmap in `src/features/code-atlas/AGENTS.md`. Read it before working on
   that feature. Its 3D models and their generator live in `asset/code-atlas/`.
 
+- Agent accounts (several Claude/Codex logins, chosen when a session starts)
+  have their own rules in `src/features/agents/AGENTS.md`. Read it before
+  touching how agent sessions start or where they read history from.
+
 ## Tests and parity
 
 - Vitest (`npm test`), with tests under `tests/` mirroring `src/`. It

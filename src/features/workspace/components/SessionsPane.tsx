@@ -27,28 +27,14 @@ function SessionRow({ session, killing, onKill }: Readonly<SessionRowProps>) {
 	return (
 		<div
 			className={clsx(
-				// animate-fadeIn only plays on mount; keyed by runId so existing rows
-				// are never remounted and never re-animate on data refresh.
-				"animate-fadeIn group relative overflow-hidden rounded-2xl border",
-				"border-black/6 dark:border-white/4 bg-soft",
-				"transition-opacity duration-200",
+				"animate-fadeIn group relative border-b border-border transition-opacity duration-200",
 				killing && "opacity-50",
 			)}
 		>
-			{/* Running pulse line */}
-			<div
-				className="pointer-events-none absolute inset-x-0 top-0 h-px animate-pulseLine"
-				style={{
-					background: "linear-gradient(to right, transparent, var(--lz-accent), transparent)",
-				}}
-			/>
+			<div className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-accent/70" />
 
-			{/* Left accent rail */}
-			<div className="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-r-full bg-accent/70" />
-
-			<div className="flex flex-wrap items-center gap-3 py-3 pl-5 pr-4">
-				{/* Status icon */}
-				<div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-black/6 dark:border-white/4 bg-accent/10 text-accent">
+			<div className="flex flex-wrap items-center gap-3 py-3 pl-4 pr-2">
+				<div className="flex h-7 w-7 shrink-0 items-center justify-center text-accent">
 					<UiIcon name="activity" className="h-3.5 w-3.5" />
 				</div>
 
@@ -64,16 +50,10 @@ function SessionRow({ session, killing, onKill }: Readonly<SessionRowProps>) {
 						</MonoText>
 					</div>
 					<div className="mt-1 flex flex-wrap items-center gap-2">
-						<PillText
-							as="span"
-							className="rounded-full border border-border bg-bg px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.15em] text-muted"
-						>
+						<PillText as="span" className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
 							PID {session.pid}
 						</PillText>
-						<PillText
-							as="span"
-							className="rounded-full border border-border bg-bg px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.15em] text-muted"
-						>
+						<PillText as="span" className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
 							{startedLabel}
 						</PillText>
 					</div>
@@ -86,17 +66,14 @@ function SessionRow({ session, killing, onKill }: Readonly<SessionRowProps>) {
 							<span
 								key={port}
 								title={command}
-								className="inline-flex items-center gap-1 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-1 text-[10px] font-semibold text-accent"
+								className="inline-flex items-center gap-1 border-l border-accent/30 pl-2 text-[10px] font-semibold text-accent"
 							>
 								<span className="h-1.5 w-1.5 rounded-full bg-accent" />:{port}
 							</span>
 						))}
 					</div>
 				) : (
-					<PillText
-						as="span"
-						className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] text-muted/60"
-					>
+					<PillText as="span" className="text-[10px] text-muted/60">
 						{t(translation.SessionsPane.NoPorts)}
 					</PillText>
 				)}
@@ -167,19 +144,14 @@ export function SessionsPane() {
 	const hasActiveSessions = sessions.length > 0;
 
 	return (
-		<div className="overflow-hidden rounded-3xl border border-border bg-bg shadow-panel">
+		<section className="border-y border-border">
 			{/* ── Header ── */}
-			<div className="flex items-center gap-2 border-b border-border bg-soft px-5 py-3.5">
+			<div className="flex items-center gap-2 border-b border-border bg-soft/50 px-5 py-3">
 				<UiIcon name="activity" className="h-4 w-4 text-muted" />
-				<OverlineText className="min-w-0 flex-1 text-muted">
-					{t(translation.SessionsPane.Title)}
-				</OverlineText>
+				<OverlineText className="min-w-0 flex-1 text-muted">{t(translation.SessionsPane.Title)}</OverlineText>
 				<div className="flex items-center gap-2">
 					{hasActiveSessions && (
-						<PillText
-							as="span"
-							className="inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-1 text-[10px] text-accent"
-						>
+						<PillText as="span" className="inline-flex items-center gap-1.5 text-[10px] text-accent">
 							<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
 							{t(translation.SessionsPane.RunningCount, { count: sessions.length })}
 						</PillText>
@@ -193,7 +165,7 @@ export function SessionsPane() {
 				</div>
 			</div>
 
-			<div className="p-4">
+			<div>
 				{/* ── Spinner — only shown before the first response ever arrives ── */}
 				{firstLoad && (
 					<div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
@@ -208,7 +180,7 @@ export function SessionsPane() {
 				{!firstLoad && (
 					<div className={clsx("transition-opacity duration-200", refreshing && "opacity-50")}>
 						{!hasActiveSessions && (
-							<div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-soft/30 py-12 text-center">
+							<div className="flex flex-col items-center justify-center py-12 text-center">
 								<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-soft text-muted">
 									<UiIcon name="terminal" className="h-6 w-6" />
 								</div>
@@ -220,7 +192,7 @@ export function SessionsPane() {
 						)}
 
 						{hasActiveSessions && (
-							<div className="grid gap-1.5">
+							<div>
 								{sessions.map((session) => (
 									<SessionRow
 										key={session.runId}
@@ -234,6 +206,6 @@ export function SessionsPane() {
 					</div>
 				)}
 			</div>
-		</div>
+		</section>
 	);
 }

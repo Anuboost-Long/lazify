@@ -17,27 +17,21 @@ interface SidebarMiniItemProps {
  * One icon in the collapsed rail, where the label is not merely truncated but
  * absent — so the tooltip is the only thing naming it.
  */
-export function SidebarMiniItem({
-	icon,
-	color,
-	label,
-	shortcut,
-	isActive,
-	onClick,
-}: Readonly<SidebarMiniItemProps>) {
+export function SidebarMiniItem({ icon, color, label, shortcut, isActive, onClick }: Readonly<SidebarMiniItemProps>) {
 	return (
 		<Tooltip content={shortcut ? `${label}  ${shortcut}` : label} side="right">
 			<button
 				type="button"
 				onClick={onClick}
 				aria-label={label}
+				aria-current={isActive ? "page" : undefined}
 				style={{ "--page": color } as CSSProperties}
 				className={clsx(
-					"group relative flex w-full items-center justify-center rounded-lg py-2.5",
+					"group relative flex min-w-0 w-full focus-visible:outline-accent items-center justify-center rounded-lg py-2.5",
 					"transition duration-300 ease-spring active:scale-96 active:duration-75 active:ease-out motion-reduce:transition-none motion-reduce:active:scale-100",
 					"text-left text-sm",
 					isActive
-						? "bg-bg/60 text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.75 before:rounded-full before:bg-(--page)"
+						? "bg-bg text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.75 before:rounded-full before:bg-(--page)"
 						: "text-muted hover:bg-bg/40 hover:text-text active:bg-bg/70",
 				)}
 			>

@@ -4,6 +4,9 @@ export interface LaunchExtras {
 	env: Record<string, string>;
 }
 
+/** Extras for one fresh swarm lead. It only applies to the agent it names. */
+export type LeadExtras = (() => LaunchExtras) & { readonly agentId: string };
+
 type Source = (agentId: string) => LaunchExtras | null;
 
 const sources = new Map<string, Source>();

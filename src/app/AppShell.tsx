@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { AgentDoneToast } from "@/features/agents/components/AgentDoneToast";
+import { SwarmBridge } from "@/features/agents/components/swarm/SwarmBridge";
 import { useAgentActivityRecorder } from "@/features/agents/hooks/use-agent-activity";
 import { BrowserSurface } from "@/features/browser/components/BrowserSurface";
 import { useFirstLaunchImport } from "@/features/migration/hooks/useFirstLaunchImport";
@@ -49,7 +50,8 @@ export function AppShell() {
 		const stored = globalThis.localStorage.getItem("lazify-sidebar-open");
 		return stored === null ? true : stored === "true";
 	});
-	const { bootstrap, bindEvents, syncedWorkspaceProjects, activeProjectPath } = useLazifyStore();
+	const { bootstrap, bindEvents, syncedWorkspaceProjects, removeMissingWorkspaceProjects, activeProjectPath } =
+		useLazifyStore();
 	const { recent } = useRecentProjects("agents");
 	const { zoomIn, zoomOut, resetZoom } = useAppZoom();
 	const sidebarCollapsed = compactSidebar || !sidebarOpen;
@@ -90,6 +92,13 @@ export function AppShell() {
 		const cleanup = bindEvents();
 		return cleanup;
 	}, [bindEvents, bootstrap]);
+
+	useEffect(() => {
+		void removeMissingWorkspaceProjects();
+		const onFocus = () => void removeMissingWorkspaceProjects();
+		globalThis.addEventListener("focus", onFocus);
+		return () => globalThis.removeEventListener("focus", onFocus);
+	}, [removeMissingWorkspaceProjects]);
 
 	// Track system preference changes
 	useEffect(() => {
@@ -194,6 +203,7 @@ export function AppShell() {
 	return (
 		<main className="flex h-screen bg-bg text-text">
 			<FailureToastHost />
+			<SwarmBridge projects={syncedWorkspaceProjects} />
 
 			{/* min-w-0 is load-bearing: without it this flex item cannot shrink below
           its content's min-content width, so any page holding one long

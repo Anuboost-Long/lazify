@@ -90,7 +90,7 @@ export function NodeVersionPane({
 	return (
 		<div>
 			{/* ── Header ── */}
-			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-4 py-2">
+			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-2 py-1.5">
 				<LabelButton
 					label={loading ? translation.GlobalTerm.Scanning : translation.GlobalTerm.Refresh}
 					loading={loading}
@@ -99,14 +99,13 @@ export function NodeVersionPane({
 				/>
 			</div>
 
-			<div className="space-y-4 p-4">
+			<div className="space-y-3 p-2">
 				{/* ── Pinned version strip ── */}
-				<div className="flex items-center gap-3 rounded-2xl border border-border bg-soft px-4 py-3">
+				<div className="flex items-center gap-2 border-b border-border px-1 py-2">
 					<div
 						className={clsx(
-							"flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border",
-							"border-black/6 dark:border-white/4",
-							pinnedVersion ? "bg-accent/10 text-accent" : "bg-bg text-muted",
+							"flex h-6 w-6 shrink-0 items-center justify-center",
+							pinnedVersion ? "text-accent" : "text-muted",
 						)}
 					>
 						<UiIcon name="activity" className="h-3.5 w-3.5" />
@@ -115,10 +114,7 @@ export function NodeVersionPane({
 						<OverlineText className="text-muted">{t(translation.NodeVersionPane.Pinned)}</OverlineText>
 						<MonoText
 							as="span"
-							className={clsx(
-								"mt-0.5 block text-[13px] font-semibold",
-								pinnedVersion ? "text-text" : "text-muted",
-							)}
+							className={clsx("mt-0.5 block text-[13px] font-semibold", pinnedVersion ? "text-text" : "text-muted")}
 						>
 							{pinnedVersion ?? t(translation.NodeVersionPane.NonePinned)}
 						</MonoText>
@@ -138,10 +134,8 @@ export function NodeVersionPane({
 				{feedback && (
 					<div
 						className={clsx(
-							"rounded-2xl border px-4 py-3 text-sm",
-							feedback.ok
-								? "border-success/25 bg-success/8 text-success"
-								: "border-error/25 bg-error/8 text-error",
+							"border-l-2 px-3 py-2 text-sm",
+							feedback.ok ? "border-success/25 bg-success/8 text-success" : "border-error/25 bg-error/8 text-error",
 						)}
 					>
 						{feedback.message}
@@ -154,9 +148,7 @@ export function NodeVersionPane({
 						<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-soft text-muted">
 							<UiIcon name="activity" className="h-6 w-6" />
 						</div>
-						<CardTitle className="mt-4 text-base">
-							{t(translation.NodeVersionPane.NvmUnavailable)}
-						</CardTitle>
+						<CardTitle className="mt-4 text-base">{t(translation.NodeVersionPane.NvmUnavailable)}</CardTitle>
 						<BodyText tone="muted" className="mt-2 max-w-xs text-sm">
 							{t(translation.NodeVersionPane.NvmUnavailableDesc)}
 						</BodyText>
@@ -177,31 +169,29 @@ export function NodeVersionPane({
 						<OverlineText className="mb-2 px-1 text-muted">
 							{t(translation.NodeVersionPane.AvailableVersions)}
 						</OverlineText>
-						<div className="grid gap-1.5">
+						<div className="border-y border-border">
 							{versions.map((v) => {
 								const isPinned = pinnedVersion === v.version;
 								return (
 									<div
 										key={v.version}
 										className={clsx(
-											"group relative overflow-hidden rounded-2xl border transition-[border-color,box-shadow] duration-200",
-											"border-black/6 dark:border-white/4",
-											isPinned ? "bg-accent/5" : "bg-soft",
+											"group relative overflow-hidden border-b border-border last:border-b-0 transition-colors",
+											isPinned ? "bg-accent/5" : "hover:bg-text/3",
 										)}
 									>
 										{/* Left accent rail */}
 										<div
 											className={clsx(
-												"pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-r-full transition-colors duration-300",
+												"pointer-events-none absolute inset-y-1.5 left-0 w-0.5 rounded-r-full transition-colors duration-300",
 												railTone(v.current, isPinned),
 											)}
 										/>
 
-										<div className="flex items-center gap-3 py-2.5 pl-5 pr-4">
+										<div className="flex items-center gap-2 py-2 pl-3 pr-2">
 											<div
 												className={clsx(
-													"flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border text-[10px] font-bold",
-													"border-black/6 dark:border-white/4",
+													"flex h-6 w-6 shrink-0 items-center justify-center text-[10px] font-bold",
 													chipTone(v.current, isPinned),
 												)}
 											>
@@ -233,11 +223,7 @@ export function NodeVersionPane({
 											</div>
 
 											<LabelButton
-												label={
-													isPinned
-														? translation.NodeVersionPane.Switch
-														: translation.NodeVersionPane.PinAndSwitch
-												}
+												label={isPinned ? translation.NodeVersionPane.Switch : translation.NodeVersionPane.PinAndSwitch}
 												variant="accent"
 												loading={switching}
 												disabled={switching || isPinned}

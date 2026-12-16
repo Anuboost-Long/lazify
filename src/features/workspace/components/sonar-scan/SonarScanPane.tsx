@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { getWorkspaceFileRoute } from "@/app/app-routes";
+import { translation } from "@/i18n/translation";
 import type { ScanFileFindings, SonarScanReport } from "@/shared/lib/linting";
 import { buildScanReportText } from "@/shared/lib/linting/scan/report-text";
 import type { SonarScanFailure } from "@/shared/lib/linting/scan/types";
-import { getWorkspaceFileRoute } from "@/app/app-routes";
-import { translation } from "@/i18n/translation";
 import { CaptionText } from "@/shared/typography";
 import { useCodeQualityActions } from "@/shared/ui/code/diagnostics/quality-actions";
 import { Toast } from "@/shared/ui/toast/Toast";
@@ -49,7 +49,7 @@ function ScanResults({
 
 	return (
 		<>
-			<div className="flex flex-wrap items-baseline gap-x-2 px-3 py-2">
+			<div className="flex flex-wrap items-baseline gap-x-2 px-2 py-1.5">
 				<CaptionText tone="muted">
 					{t(translation.SonarScan.FoundCount, {
 						count: report.findingCount,
@@ -69,9 +69,7 @@ function ScanResults({
 					</CaptionText>
 				) : null}
 				{report.skippedCount > 0 ? (
-					<CaptionText tone="muted">
-						{t(translation.SonarScan.Skipped, { count: report.skippedCount })}
-					</CaptionText>
+					<CaptionText tone="muted">{t(translation.SonarScan.Skipped, { count: report.skippedCount })}</CaptionText>
 				) : null}
 			</div>
 
@@ -111,7 +109,7 @@ export function SonarScanPane({ projectPath }: Readonly<SonarScanPaneProps>) {
 		: undefined;
 
 	return (
-		<div className="flex flex-col pb-6">
+		<div className="flex flex-col pb-2">
 			<ScanToolbar
 				state={state}
 				reportText={() => (report ? buildScanReportText(report) : "")}

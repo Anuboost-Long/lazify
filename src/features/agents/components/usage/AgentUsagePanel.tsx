@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { usageKey } from "@/shared/lib/agents/usage/key";
 import type { AgentUsageReport, AgentUsageSummary } from "@/shared/types/lazify";
 import { MonoText, SectionTitle, SmallText } from "@/shared/typography";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -9,8 +10,10 @@ import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import { AgentGlyph } from "../AgentGlyph";
 import { railPanelShell, type RailPanelVariant } from "../rail-panel-shell";
+import { LegacyUsage } from "./LegacyUsage";
 import { formatTokens } from "./usage-format";
 import { BlockRow, LimitBar, Sparkline, Stat, UsageHistoryChart } from "./UsageRows";
+import { useUsageProfile } from "./use-usage-profile";
 
 interface AgentUsagePanelProps {
 	report: AgentUsageReport | null;
@@ -32,7 +35,29 @@ export function AgentUsagePanel({
 }: Readonly<AgentUsagePanelProps>) {
 	const { t } = useTranslation();
 	const [expandedAgentId, setExpandedAgentId] = useState<string | null>(null);
-	const expandedAgent = report?.agents.find((agent) => agent.agentId === expandedAgentId) ?? null;
+	const { profiles, profileId, providers, select, pending } = useUsageProfile(
+		report,
+		t(translation.Agents.AccountDefault),
+	);
+	const selectedRows = report?.agents.filter((row) => (row.accountId ?? "default") === profileId) ?? [];
+	const expandedAgent = providers.find((agent) => usageKey(agent) === expandedAgentId) ?? null;
+
+	// Advance countdowns and remove expired readings without polling provider APIs.
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		if (!report) return;
+		const resets = report.agents.flatMap(({ rateLimit, sessionWindow }) => [
+			sessionWindow?.resetsAt,
+			...(rateLimit?.windows.map((window) => window.resetsAt) ?? []),
+		]);
+		const current = Date.now();
+		const next = Math.min(
+			current + 60_000,
+			...resets.map((value) => Date.parse(value ?? "")).filter((ms) => ms > current),
+		);
+		const timer = setTimeout(() => setNow(Date.now()), next - current);
+		return () => clearTimeout(timer);
+	}, [report, now]);
 
 	return (
 		<aside className={railPanelShell(variant)}>
@@ -67,11 +92,6 @@ export function AgentUsagePanel({
 							{expandedAgent?.label ?? t(translation.Agents.Usage)}
 						</SmallText>
 					)}
-					{variant === "modal" && report && !expandedAgent ? (
-						<MonoText as="span" className="text-muted! block text-[11px]">
-							{`${formatTokens(report.agents.reduce((total, agent) => total + agent.week.total, 0))} ${t(translation.Agents.Week)}`}
-						</MonoText>
-					) : null}
 				</div>
 
 				<div className="ml-auto flex items-center">
@@ -91,29 +111,72 @@ export function AgentUsagePanel({
 				</div>
 			</header>
 
-			<div className="min-h-0 flex-1 overflow-auto">
-				{report === null ? (
+			{!pending && profiles.length > 1 ? (
+				<label className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2 text-xs text-muted">
+					{t(translation.Agents.Account)}
+					<select
+						className="min-w-0 flex-1 rounded-lg border border-border bg-soft px-2 py-1.5 text-sm font-medium text-text focus-visible:outline-2 focus-visible:outline-accent sm:max-w-64"
+						value={profileId}
+						onChange={(event) => {
+							select(event.target.value);
+							setExpandedAgentId(null);
+						}}
+					>
+						{profiles.map(({ id, label }) => (
+							<option key={id} value={id}>
+								{label}
+							</option>
+						))}
+					</select>
+				</label>
+			) : null}
+
+			<div key={profileId} className="min-h-0 flex-1 overflow-auto">
+				{!pending &&
+					selectedRows.map((row) =>
+						row.uncertain || row.persistence ? (
+							<p key={usageKey(row)} className="px-4 py-2 text-xs text-warning">
+								{row.label} · {row.uncertain && t(translation.Agents.UsageUncertain)}{" "}
+								{row.persistence &&
+									t(
+										row.persistence === "recovery"
+											? translation.Agents.UsageRecovery
+											: translation.Agents.UsageVolatile,
+									)}
+							</p>
+						) : null,
+					)}
+				{report === null || pending ? (
 					<SmallText className={variant === "modal" ? "text-muted! block px-4 py-6" : "text-muted! px-1 py-2"}>
 						{t(translation.GlobalTerm.Loading)}
 					</SmallText>
+				) : !providers.length ? (
+					<SmallText className="text-muted! block px-4 py-6">{t(translation.Agents.NoUsageData)}</SmallText>
 				) : expandedAgent ? (
 					<UsageHistory
 						agent={expandedAgent}
-						onSetBudget={(weeklyTokens) => onSetBudget(expandedAgent.agentId, weeklyTokens)}
+						onSetBudget={(weeklyTokens) => onSetBudget(usageKey(expandedAgent), weeklyTokens)}
 					/>
 				) : (
 					<div className={variant === "rail" ? "space-y-2 p-2" : "divide-y divide-border"}>
-						{report.agents.map((agent) => (
+						{providers.map((agent) => (
 							<UsageAgent
-								key={agent.agentId}
+								key={usageKey(agent)}
 								variant={variant}
 								agent={agent}
-								onExpand={() => setExpandedAgentId(agent.agentId)}
-								onSetBudget={(weeklyTokens) => onSetBudget(agent.agentId, weeklyTokens)}
+								onExpand={() => setExpandedAgentId(usageKey(agent))}
+								onSetBudget={(weeklyTokens) => onSetBudget(usageKey(agent), weeklyTokens)}
 							/>
 						))}
 					</div>
 				)}
+				{!pending && !expandedAgent && report?.legacyOnly && profileId ? (
+					<LegacyUsage
+						history={report.legacyOnly}
+						profileId={profileId}
+						profileLabel={profiles.find((profile) => profile.id === profileId)?.label ?? profileId}
+					/>
+				) : null}
 			</div>
 		</aside>
 	);
@@ -132,77 +195,81 @@ function UsageAgent({
 }>) {
 	const { t } = useTranslation();
 
-	if (variant === "rail") {
-		return (
-			<section className="space-y-2 rounded-xl border border-border bg-text/3 p-2">
-				<div className="flex items-center gap-2">
-					<AgentGlyph agentId={agent.agentId} className="h-3.5 w-3.5 shrink-0" />
-					<SmallText as="span" className="text-text! truncate">
-						{agent.label}
-					</SmallText>
-					<MonoText as="span" className="text-muted! ml-auto shrink-0 text-[11px]">
-						{`${formatTokens(agent.allTime.total)} ${t(translation.Agents.AllTime)}`}
-					</MonoText>
-				</div>
-
-				{agent.hasData ? (
-					<>
-						<Sparkline history={agent.history} onExpand={onExpand} />
-
-						<div className="flex gap-2">
-							<Stat label={t(translation.Agents.SessionTokens)} value={agent.session.total} />
-							<Stat label={t(translation.Agents.Today)} value={agent.today.total} />
-							<Stat label={t(translation.Agents.Week)} value={agent.week.total} />
-						</div>
-
-						<BlockRow agent={agent} />
-					</>
-				) : (
-					<SmallText as="span" className="text-muted! block">
-						{t(translation.Agents.NoUsageData)}
-					</SmallText>
-				)}
-
-				<LimitBar agent={agent} onSetBudget={onSetBudget} />
-			</section>
-		);
-	}
-
+	const rail = variant === "rail";
 	return (
-		<section className="grid grid-cols-[10rem_minmax(0,1fr)] gap-4 px-4 py-4">
+		<section
+			className={
+				rail
+					? "space-y-2 rounded-xl border border-border bg-text/3 p-2"
+					: "grid gap-3 px-4 py-4 sm:grid-cols-[10rem_minmax(0,1fr)]"
+			}
+		>
 			<div className="min-w-0">
-				<div className="flex items-center gap-2">
+				<button type="button" onClick={onExpand} className="flex w-full items-center gap-2 text-left hover:underline">
 					<AgentGlyph agentId={agent.agentId} className="h-4 w-4 shrink-0" />
 					<SmallText as="span" className="text-text! truncate">
 						{agent.label}
 					</SmallText>
-				</div>
+				</button>
 				<MonoText as="span" className="text-muted! mt-1 block text-[11px]">
-					{`${formatTokens(agent.allTime.total)} ${t(translation.Agents.AllTime)}`}
+					{agent.hasData
+						? `${formatTokens(agent.allTime.total)} ${t(translation.Agents.Tokens)} · ${t(translation.Agents.AllTime)}`
+						: t(translation.Agents.NoUsageData)}
 				</MonoText>
+				{!rail && agent.history.length > 0 ? (
+					<div className="mt-3">
+						<Sparkline history={agent.history} onExpand={onExpand} />
+					</div>
+				) : null}
 			</div>
-
-			{agent.hasData ? (
-				<div className="min-w-0 space-y-3">
-					<Sparkline history={agent.history} onExpand={onExpand} />
-
-					<div className="grid grid-cols-3 divide-x divide-border border-y border-border">
-						<Stat label={t(translation.Agents.SessionTokens)} value={agent.session.total} />
-						<Stat label={t(translation.Agents.Today)} value={agent.today.total} />
-						<Stat label={t(translation.Agents.Week)} value={agent.week.total} />
-					</div>
-
-					<div className="grid gap-3 lg:grid-cols-2">
-						<BlockRow agent={agent} />
-						<LimitBar agent={agent} onSetBudget={onSetBudget} />
-					</div>
-				</div>
-			) : (
-				<SmallText as="span" className="text-muted!">
-					{t(translation.Agents.NoUsageData)}
-				</SmallText>
-			)}
+			<div className="min-w-0 space-y-3">
+				{rail ? <Sparkline history={agent.history} onExpand={onExpand} /> : null}
+				<UsageStatistics agent={agent} compact={rail} onSetBudget={onSetBudget} />
+			</div>
 		</section>
+	);
+}
+
+function UsageStatistics({
+	agent,
+	compact = false,
+	onSetBudget,
+}: Readonly<{
+	agent: AgentUsageSummary;
+	compact?: boolean;
+	onSetBudget: (weeklyTokens: number) => void;
+}>) {
+	const { t } = useTranslation();
+	const work = agent.allTime.input + agent.allTime.output + agent.allTime.cacheWrite;
+	const breakdown = work + agent.allTime.cacheRead > 0;
+	return (
+		<>
+			{agent.hasData ? (
+				<div
+					className={
+						compact
+							? "grid grid-cols-3 border-y border-border"
+							: "grid grid-cols-3 border-y border-border sm:grid-cols-5"
+					}
+				>
+					<Stat label={t(translation.Agents.SessionTokens)} value={agent.session.total} />
+					<Stat label={t(translation.Agents.Today)} value={agent.today.total} />
+					<Stat label={t(translation.Agents.Week)} value={agent.week.total} />
+					{breakdown ? (
+						<>
+							<Stat label={t(translation.Agents.WorkTokens)} value={work} period={t(translation.Agents.AllTime)} />
+							<Stat
+								label={t(translation.Agents.CacheReads)}
+								value={agent.allTime.cacheRead}
+								period={t(translation.Agents.AllTime)}
+							/>
+						</>
+					) : null}
+				</div>
+			) : null}
+			<BlockRow agent={agent} />
+			<LimitBar agent={agent} onSetBudget={onSetBudget} />
+		</>
 	);
 }
 
@@ -227,18 +294,8 @@ function UsageHistory({
 				</MonoText>
 			</div>
 
-			<UsageHistoryChart history={agent.history} />
-
-			<div className="grid grid-cols-3 divide-x divide-border border-y border-border">
-				<Stat label={t(translation.Agents.SessionTokens)} value={agent.session.total} />
-				<Stat label={t(translation.Agents.Today)} value={agent.today.total} />
-				<Stat label={t(translation.Agents.Week)} value={agent.week.total} />
-			</div>
-
-			<div className="grid gap-3 lg:grid-cols-2">
-				<BlockRow agent={agent} />
-				<LimitBar agent={agent} onSetBudget={onSetBudget} />
-			</div>
+			{agent.history.length ? <UsageHistoryChart history={agent.history} /> : null}
+			<UsageStatistics agent={agent} onSetBudget={onSetBudget} />
 		</section>
 	);
 }

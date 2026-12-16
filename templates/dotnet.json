@@ -1,0 +1,20 @@
+[
+	{
+		"id": "dotnet-console",
+		"label": ".NET console app",
+		"description": "Create a C# console application with the .NET SDK.",
+		"projectType": "dotnet",
+		"createCommands": {
+			"dotnet": ["new", "console", "--no-restore", "-o", "{{projectName}}"]
+		}
+	},
+	{
+		"id": "dotnet-webapi",
+		"label": ".NET web API",
+		"description": "Create a C# ASP.NET Core web API with the .NET SDK.",
+		"projectType": "dotnet",
+		"createCommands": {
+			"dotnet": ["new", "webapi", "--no-restore", "-o", "{{projectName}}"]
+		}
+	}
+]

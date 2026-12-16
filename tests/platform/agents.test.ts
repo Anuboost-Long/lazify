@@ -338,3 +338,130 @@ describe("platform agents", () => {
 		expect(focusedRuns).toEqual([{ runId, projectPath: "/work/web" }]);
 	});
 });
+
+describe("opt-in Codex swarm lead", () => {
+	it("isolates the one-shot handoff and revokes outstanding launches across a same-port restart", async () => {
+		const handlers: import("@chain/sdk").AgentServerHandler[] = [];
+		vi.doMock("@/platform/agent-server", () => ({
+			startAgentServer: async (handler: import("@chain/sdk").AgentServerHandler) => {
+				handlers.push(handler);
+				return 8899;
+			},
+			stopAgentServer: async () => {},
+		}));
+		vi.doMock("@/shared/lib/agents/session-lint", () => ({
+			prepareSessionLint: async () => ({ args: [], env: { FAKE_LINT: "enabled" } }),
+		}));
+		let generation = 0;
+		vi.stubGlobal("crypto", {
+			getRandomValues: (bytes: Uint8Array) => bytes.fill(++generation),
+		});
+		const subscribe = () => () => {};
+		vi.stubGlobal("lazify", {
+			onPtyData: subscribe,
+			onScriptStatus: subscribe,
+			onSessionKilled: subscribe,
+			onAgentAttention: subscribe,
+		});
+		const { agents } = await load();
+		const server = await import("@/features/agents/lib/swarm/swarm-server");
+		const start = vi.spyOn(fake.api, "start");
+		const launch = (option?: ReturnType<typeof server.leadLaunch>, id = "codex", resume?: string) =>
+			agents.openAgentTerminal(id, "/demo", 80, 24, resume, false, "default", option);
+		const token = "01".repeat(24);
+		const request = {
+			method: "POST",
+			path: "/swarm-mcp",
+			headers: { Authorization: `Bearer ${token}` },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+		};
+		try {
+			expect(() => server.leadLaunch("codex")).toThrow();
+			await server.startSwarmServer();
+			expect(await handlers[0](request)).toMatchObject({ status: 200 });
+			const option = server.leadLaunch("codex");
+			await expect(launch(option, "claude")).rejects.toThrow();
+			await expect(launch(option, "codex", "resume")).rejects.toThrow();
+			const [, launched] = await Promise.all([launch(), launch(option), launch(undefined, "codex", "resume")]);
+			await expect(launch(option)).rejects.toThrow();
+			const starts = start.mock.calls.map(([input]) => input);
+			expect(starts).toHaveLength(3);
+			const leads = starts.filter((input) => input.env?.LAZIFY_SWARM_TOKEN);
+			expect(leads).toHaveLength(1);
+			const launchKey = "02".repeat(24);
+			expect(leads[0].env?.LAZIFY_SWARM_TOKEN).toBe(launchKey);
+			const localRequest = { ...request, headers: { Authorization: `Bearer ${launchKey}` } };
+			expect(option.attach(launched.runId, "/demo")?.runId).toBe(launched.runId);
+			expect(await handlers[0](localRequest)).toMatchObject({ status: 200 });
+			expect(leads[0].args).toEqual([
+				"-c",
+				'mcp_servers.lazify-swarm.url="http://127.0.0.1:8899/swarm-mcp"',
+				"-c",
+				'mcp_servers.lazify-swarm.bearer_token_env_var="LAZIFY_SWARM_TOKEN"',
+				"-c",
+				"shell_environment_policy.ignore_default_excludes=false",
+				"-c",
+				"features.shell_snapshot=false",
+			]);
+			for (const input of starts) {
+				const { env, ...publicOptions } = input;
+				expect(JSON.stringify(publicOptions)).not.toContain(token);
+				expect(JSON.stringify(publicOptions)).not.toContain(launchKey);
+				if (!env?.LAZIFY_SWARM_TOKEN) expect(JSON.stringify(input)).not.toMatch(/lazify-swarm|LAZIFY_SWARM_TOKEN/);
+			}
+			expect(
+				JSON.stringify([
+					files,
+					notifications,
+					await fake.api.list(),
+					server.swarmServerState(),
+					server.claudeSwarmCommand(false),
+					server.claudeSwarmCommand(true),
+				]),
+			).not.toContain(token);
+			const stale = server.leadLaunch("codex");
+			await server.stopSwarmServer();
+			expect(() => server.leadLaunch("codex")).toThrow();
+			expect(await handlers[0](request)).toMatchObject({ status: 401 });
+			await server.startSwarmServer();
+			expect(await handlers[1](request)).toMatchObject({ status: 401 });
+			await expect(launch(stale)).rejects.toThrow();
+			expect(start).toHaveBeenCalledTimes(3);
+			await launch(server.leadLaunch("codex"));
+			expect(start.mock.calls[3][0].env?.LAZIFY_SWARM_TOKEN).toBe("04".repeat(24));
+			expect(await handlers[1](localRequest)).toMatchObject({ status: 401 });
+			const { launchSwarm } = await import("@/features/agents/lib/swarm/swarm-plan");
+			await launchSwarm(
+				{
+					createWorkspace: (input) => ({ ...input, id: "fake", createdAt: "now" }),
+					start: async (input) => (await launch(undefined, input.sourceId)).runId,
+				},
+				{
+					project: {
+						projectName: "demo",
+						projectPath: "/demo",
+					} as import("@/shared/types/lazify").SyncedWorkspaceProject,
+					operation: "fake",
+					objective: "fake",
+					agentId: "codex",
+					workers: [{ name: "reader", scope: "src" }],
+				},
+			);
+			expect(start).toHaveBeenCalledTimes(5);
+			expect(JSON.stringify(start.mock.calls[4])).not.toMatch(/lazify-swarm|LAZIFY_SWARM_TOKEN/);
+			await launch(server.leadLaunch("claude"), "claude");
+			const claudeLead = start.mock.calls[5][0];
+			const claudeKey = claudeLead.env?.LAZIFY_SWARM_TOKEN as string;
+			expect(claudeKey).toMatch(/^[0-9a-f]{48}$/);
+			expect(claudeLead.args).toContain("--strict-mcp-config");
+			expect(JSON.stringify(claudeLead.args)).toContain("Bearer ${LAZIFY_SWARM_TOKEN}");
+			expect(JSON.stringify(claudeLead.args)).not.toContain(claudeKey);
+			expect(() => server.leadLaunch("unknown-agent")).toThrow();
+		} finally {
+			await server.stopSwarmServer();
+			vi.unstubAllGlobals();
+			vi.doUnmock("@/platform/agent-server");
+			vi.doUnmock("@/shared/lib/agents/session-lint");
+		}
+	});
+});

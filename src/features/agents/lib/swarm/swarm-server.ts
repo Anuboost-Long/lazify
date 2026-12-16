@@ -1,0 +1,178 @@
+import { startAgentServer, stopAgentServer } from "@/platform/agent-server";
+import type { LaunchExtras } from "@/shared/lib/agents/launch-extras";
+
+import { declineAllApprovals } from "./swarm-approval";
+import { reserveLeader, type LeadLaunch } from "./swarm-leaders";
+import { swarmMcpHandler, type SwarmCall } from "./swarm-mcp";
+import { forgetRuns, watchRuns } from "./swarm-runs";
+import type { SwarmHost } from "./swarm-tools";
+
+export interface SwarmServerState {
+	status: "stopped" | "starting" | "running" | "stopping";
+	/** Where agents connect. Never holds the token. */
+	address: string | null;
+	error: string | null;
+	/** Newest first. */
+	calls: SwarmCall[];
+}
+
+const SWARM_PATH = "/swarm-mcp";
+const KEPT_CALLS = 50;
+
+let state: SwarmServerState = {
+	status: "stopped",
+	address: null,
+
+	error: null,
+	calls: [],
+};
+let host: SwarmHost | null = null;
+const listeners = new Set<() => void>();
+
+function update(patch: Partial<SwarmServerState>) {
+	state = { ...state, ...patch };
+	for (const listener of listeners) listener();
+}
+
+export const subscribeSwarmServer = (listener: () => void) => {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+};
+export const swarmServerState = () => state;
+
+/** Called by the mounted app, which owns the monitor the tools drive. */
+export function setSwarmHost(next: SwarmHost | null) {
+	host = next;
+}
+
+// Keep grants tied to the access lifetime, even if the port is reused.
+let access: { address: string; token: string } | null = null;
+
+/** Only the existing explicit Claude copy actions need a token-bearing string. */
+export function claudeSwarmCommand(persistent: boolean, copy = false) {
+	if (!access) return "";
+	const { address } = access;
+	const token = copy ? access.token : "••••••••";
+	if (persistent)
+		return `claude mcp add --transport http lazify-swarm ${address} --header "Authorization: Bearer ${token}"`;
+	return `claude --strict-mcp-config --mcp-config '${JSON.stringify({
+		mcpServers: { "lazify-swarm": { type: "http", url: address, headers: { Authorization: `Bearer ${token}` } } },
+	})}'`;
+}
+
+const LEAD_TOKEN_VARIABLE = "LAZIFY_SWARM_TOKEN";
+
+/** How each agent is handed the swarm server for one launch. The token travels in the environment, never the command line. */
+const LEAD_WIRING: Record<string, (address: string) => string[]> = {
+	codex: (address) => [
+		"-c",
+		`mcp_servers.lazify-swarm.url=${JSON.stringify(address)}`,
+		"-c",
+		`mcp_servers.lazify-swarm.bearer_token_env_var="${LEAD_TOKEN_VARIABLE}"`,
+		"-c",
+		"shell_environment_policy.ignore_default_excludes=false",
+		"-c",
+		"features.shell_snapshot=false",
+	],
+	claude: (address) => [
+		"--strict-mcp-config",
+		"--mcp-config",
+		JSON.stringify({
+			mcpServers: {
+				"lazify-swarm": { type: "http", url: address, headers: { Authorization: `Bearer \${${LEAD_TOKEN_VARIABLE}}` } },
+			},
+		}),
+	],
+};
+
+export const canLead = (agentId: string) => agentId in LEAD_WIRING;
+
+export function leadLaunch(agentId: string): LeadLaunch {
+	const wire = LEAD_WIRING[agentId];
+	if (!wire) throw new Error(`${agentId} can't lead a swarm yet.`);
+	let grant = access;
+	if (!grant || state.status !== "running") throw new Error("Swarm access is off.");
+	let reservation: ReturnType<typeof reserveLeader> | undefined;
+	const launch = (): LaunchExtras => {
+		const current = grant;
+		grant = null;
+		if (!current || current !== access) throw new Error("Swarm access expired.");
+		const key = newToken();
+		if (key === current.token) throw new Error("Ambiguous launch.");
+		reservation = reserveLeader(key, agentId);
+		return { args: wire(current.address), env: { [LEAD_TOKEN_VARIABLE]: key } };
+	};
+	return Object.assign(launch, {
+		agentId,
+		attach: (runId: string, path: string) => reservation?.bind(runId, path),
+		cancel: () => {
+			grant = null;
+			reservation?.cancel();
+		},
+	});
+}
+
+const newToken = () =>
+	Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+export async function startSwarmServer() {
+	if (state.status !== "stopped") return;
+	update({ status: "starting", error: null });
+	const token = newToken();
+	const handler = swarmMcpHandler(
+		token,
+		{
+			active: () => access?.token === token,
+			projects: () => host?.projects() ?? [],
+			agents: () => host?.agents() ?? Promise.resolve([]),
+			launcher: {
+				createWorkspace: (input) => {
+					if (!host) throw new Error("Lazify's monitor isn't ready.");
+					return host.launcher.createWorkspace(input);
+				},
+				start: (input) => host?.launcher.start(input) ?? Promise.resolve(null),
+			},
+			write: (runId, text, valid) => host?.write(runId, text, valid) ?? Promise.resolve(false),
+			stop: (runId) => host?.stop(runId) ?? Promise.reject(new Error("Monitor unavailable.")),
+			release: (runId) => host?.release(runId) ?? Promise.reject(new Error("Monitor unavailable.")),
+		},
+		(call) => update({ calls: [call, ...state.calls].slice(0, KEPT_CALLS) }),
+	);
+	try {
+		const port = await startAgentServer(
+			(request) =>
+				access?.token === token ? handler(request) : Promise.resolve({ status: 401, body: "Access expired" }),
+			SWARM_PATH,
+		);
+		watchRuns();
+		const address = `http://127.0.0.1:${port}${SWARM_PATH}`;
+		access = { address, token };
+		update({
+			status: "running",
+			address,
+		});
+	} catch (error) {
+		const message = (error as { message?: unknown } | null)?.message;
+		update({
+			status: "stopped",
+			address: null,
+
+			error: typeof message === "string" ? message : "",
+		});
+	}
+}
+
+export async function stopSwarmServer() {
+	if (state.status !== "running") return;
+	access = null;
+	update({ status: "stopping", address: null });
+	declineAllApprovals();
+	forgetRuns();
+	try {
+		await stopAgentServer(SWARM_PATH);
+	} finally {
+		update({ status: "stopped", address: null });
+	}
+}

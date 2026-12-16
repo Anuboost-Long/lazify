@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const TERM_HEIGHT_KEY = "lazify-terminal-height";
-const MIN_TERM_HEIGHT = 160;
+const MIN_TERM_HEIGHT = 140;
 const MAX_TERM_HEIGHT = 900;
-const DEFAULT_TERM_HEIGHT = 384;
+const DEFAULT_TERM_HEIGHT = 280;
 
 /**
  * The height of the terminal panel, dragged by the handle beneath it.

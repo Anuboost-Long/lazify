@@ -6,6 +6,7 @@ import {
 	busyAtom,
 	commandChoicePromptAtom,
 	createOptionValuesAtom,
+	createRouteAtom,
 	environmentAtom,
 	importedTemplateOptionsAtom,
 	initSourceModeAtom,
@@ -34,6 +35,7 @@ export function useLazifyStore() {
 	const [initSourceMode, setInitSourceMode] = useAtom(initSourceModeAtom);
 	const [selectedTemplateId, setSelectedTemplateId] = useAtom(selectedTemplateIdAtom);
 	const [createOptionValues, setCreateOptionValues] = useAtom(createOptionValuesAtom);
+	const [createRoute, setCreateRoute] = useAtom(createRouteAtom);
 	const logs = useAtomValue(logsAtom);
 	const [commandChoicePrompt, setCommandChoicePrompt] = useAtom(commandChoicePromptAtom);
 	const busy = useAtomValue(busyAtom);
@@ -65,6 +67,7 @@ export function useLazifyStore() {
 		syncedWorkspaceProjects,
 		syncWorkspaceProject,
 		removeSyncedWorkspaceProject,
+		removeMissingWorkspaceProjects,
 		reorderSyncedWorkspaceProjects,
 		updateProjectNodeVersion,
 	} = useWorkspaceProjects();
@@ -87,6 +90,8 @@ export function useLazifyStore() {
 					label: template.label,
 					description: template.description,
 					createOptions: template.createOptions,
+					hasStarter: Boolean(template.starter),
+					projectType: template.projectType,
 				})),
 			);
 		}
@@ -103,9 +108,7 @@ export function useLazifyStore() {
 			yarnVersion: env.binaries.yarn.version ?? "missing",
 		});
 
-		setStatusMessage(
-			env.issues.length === 0 ? "Environment checks passed. Lazify is ready." : env.issues.join(" "),
-		);
+		setStatusMessage(env.issues.length === 0 ? "Environment checks passed. Lazify is ready." : env.issues.join(" "));
 
 		setWorkflowStatus(env.issues.length === 0 ? "idle" : "error");
 	}, [setEnvironment, setStatusMessage, setWorkflowStatus]);
@@ -184,7 +187,19 @@ export function useLazifyStore() {
 				importedTemplateId: initSourceMode === "imported" ? selectedImportedTemplateId : null,
 				structureTree: [],
 				createOptions: initSourceMode === "stack" ? createOptionValues : undefined,
+				route: initSourceMode === "stack" ? createRoute : undefined,
+				packages:
+					initSourceMode === "stack"
+						? packageName
+								.split(",")
+								.map((name) => name.trim())
+								.filter(Boolean)
+						: undefined,
 			});
+
+			if (result.success && result.projectPath) {
+				await syncWorkspaceProject(result.projectPath).catch(() => undefined);
+			}
 
 			setWorkflowStatus(result.success ? "success" : "error");
 			setStatusMessage(result.message);
@@ -197,13 +212,16 @@ export function useLazifyStore() {
 		}
 	}, [
 		createOptionValues,
+		createRoute,
 		initSourceMode,
+		packageName,
 		projectDirectory,
 		projectName,
 		selectedImportedTemplateId,
 		selectedTemplateId,
 		setBusy,
 		setStarterFailureReason,
+		syncWorkspaceProject,
 		setStatusMessage,
 		setWorkflowStatus,
 		setCommandChoicePrompt,
@@ -249,9 +267,7 @@ export function useLazifyStore() {
 			}
 		} catch (error) {
 			setWorkflowStatus("error");
-			setStatusMessage(
-				error instanceof Error ? error.message : "Unable to open the directory picker.",
-			);
+			setStatusMessage(error instanceof Error ? error.message : "Unable to open the directory picker.");
 		}
 	}, [setProjectDirectory, setStatusMessage, setWorkflowStatus]);
 
@@ -289,6 +305,7 @@ export function useLazifyStore() {
 		removeImportedTemplate,
 		syncWorkspaceProject,
 		removeSyncedWorkspaceProject,
+		removeMissingWorkspaceProjects,
 		reorderSyncedWorkspaceProjects,
 		updateProjectNodeVersion,
 		pickProjectDirectory,
@@ -304,5 +321,7 @@ export function useLazifyStore() {
 		bindEvents,
 		createOptionValues,
 		setCreateOptionValues,
+		createRoute,
+		setCreateRoute,
 	};
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { ProjectSearchFile, ProjectSearchMatch } from "@/shared/lib/projects/project-search/types";
 import { translation } from "@/i18n/translation";
+import type { ProjectSearchFile, ProjectSearchMatch } from "@/shared/lib/projects/project-search/types";
 import { CaptionText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
@@ -84,7 +84,7 @@ export function ProjectSearchPane({
 
 	return (
 		<div className="flex h-full flex-col overflow-hidden bg-bg">
-			<div className="shrink-0 border-b border-border px-3 py-2.5">
+			<div className="shrink-0 border-b border-border px-2 py-1.5">
 				<ProjectSearchField
 					ref={inputRef}
 					query={search.query}
@@ -96,19 +96,12 @@ export function ProjectSearchPane({
 					onSubmit={search.refresh}
 				/>
 
-				{detailsOpen ? (
-					<ProjectSearchFilters options={search.options} onOptionChange={search.setOption} />
-				) : null}
+				{detailsOpen ? <ProjectSearchFilters options={search.options} onOptionChange={search.setOption} /> : null}
 			</div>
 
 			{search.query.length > 0 ? (
-				<div className="flex shrink-0 items-center gap-2 px-3 pb-1 pt-2">
-					<CaptionText
-						as="p"
-						tone={error ? "error" : "muted"}
-						className="min-w-0 flex-1 truncate"
-						aria-live="polite"
-					>
+				<div className="flex shrink-0 items-center gap-2 px-2 pb-0.5 pt-1.5">
+					<CaptionText as="p" tone={error ? "error" : "muted"} className="min-w-0 flex-1 truncate" aria-live="polite">
 						{summary()}
 					</CaptionText>
 
@@ -118,9 +111,7 @@ export function ProjectSearchPane({
 						</SearchIconButton>
 						<SearchIconButton
 							label={t(
-								search.allCollapsed
-									? translation.ProjectSearch.ExpandAll
-									: translation.ProjectSearch.CollapseAll,
+								search.allCollapsed ? translation.ProjectSearch.ExpandAll : translation.ProjectSearch.CollapseAll,
 							)}
 							disabled={files.length === 0}
 							onClick={search.toggleAllCollapsed}
@@ -134,14 +125,14 @@ export function ProjectSearchPane({
 				</div>
 			) : null}
 
-			<div className="min-h-0 flex-1 overflow-y-auto pb-2">{body()}</div>
+			<div className="min-h-0 flex-1 overflow-y-auto pb-1">{body()}</div>
 		</div>
 	);
 }
 
 function PaneNote({ text }: Readonly<{ text: string }>) {
 	return (
-		<CaptionText as="p" tone="muted" className="px-4 py-8 text-center leading-5">
+		<CaptionText as="p" tone="muted" className="px-2 py-6 text-center leading-5">
 			{text}
 		</CaptionText>
 	);

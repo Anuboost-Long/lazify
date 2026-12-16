@@ -9,11 +9,10 @@ export async function resolveTemplateCommand(template: TemplateDefinition): Prom
 	const scan = await scanEnvironment();
 	const supportedCommands = Object.keys(template.createCommands) as CommandBinary[];
 
-	if (
-		supportedCommands.includes(template.preferredPackageManager) &&
-		scan.binaries[template.preferredPackageManager].available
-	) {
-		return template.preferredPackageManager;
+	const preferred = template.preferredPackageManager;
+
+	if (preferred && supportedCommands.includes(preferred) && scan.binaries[preferred].available) {
+		return preferred;
 	}
 
 	const fallback = supportedCommands.find((command) => scan.binaries[command].available);

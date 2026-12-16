@@ -33,6 +33,13 @@ vi.mock("@chain/sdk", () => ({
 								headers: request.headers as Record<string, string>,
 								body,
 							});
+							if ("defer" in answer || "stream" in answer) {
+								// The client can silently ignore HTTP errors, so fail the test too.
+								expect.soft(answer, "Expected an immediate lint-bridge response").toHaveProperty("status");
+								response.writeHead(501);
+								response.end();
+								return;
+							}
 							response.writeHead(answer.status, answer.headers);
 							response.end(answer.body);
 						});

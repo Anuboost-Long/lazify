@@ -151,26 +151,27 @@ function fitToOwner(entry: Entry, tellSession: "always" | "changed" = "always") 
  * own width, and replaying it into an unmeasured 80-column buffer would rewrap
  * every line.
  */
-function replayBacklog(entry: Entry) {
-	const term = entry.term;
+async function replayBacklog(entry: Entry) {
+	const { term, runId } = entry;
 	if (!term) return;
 
-	void globalThis.lazify
-		.ptyBacklog(entry.runId)
-		.then(({ data, seq }) => {
-			if (data) term.write(data);
+	let backlog: Awaited<ReturnType<typeof globalThis.lazify.ptyBacklog>> | undefined;
+	try {
+		backlog = await globalThis.lazify.ptyBacklog(runId);
+	} catch {
+		// With no snapshot, deliver every buffered live chunk.
+	}
 
-			entry.pending
-				.filter((chunk) => chunk.seq === undefined || chunk.seq > seq)
-				.forEach((chunk) => term.write(chunk.data));
-		})
-		.catch(() => {
-			entry.pending.forEach((chunk) => term.write(chunk.data));
-		})
-		.finally(() => {
-			entry.pending = [];
-			entry.replayed = true;
-		});
+	// Restart reuses the terminal, but the pending queue and sequence numbers
+	// belong to the replacement run. Disposal also invalidates this request.
+	if (entry.runId !== runId || entry.term !== term) return;
+
+	if (backlog?.data) term.write(backlog.data);
+	for (const chunk of entry.pending) {
+		if (!backlog || chunk.seq === undefined || chunk.seq > backlog.seq) term.write(chunk.data);
+	}
+	entry.pending = [];
+	entry.replayed = true;
 }
 
 /**
@@ -264,7 +265,7 @@ function buildTerminal(entry: Entry) {
 	entry.firstFit = requestAnimationFrame(() => {
 		entry.firstFit = null;
 		fitToOwner(entry);
-		replayBacklog(entry);
+		void replayBacklog(entry);
 	});
 }
 
@@ -370,10 +371,13 @@ export function rebindRun(fromRunId: string, toRunId: string) {
 			entry.pasteDisposer = registerTerminalPaste(toRunId, (text) => term.paste(text));
 		}
 
+		// A scheduled first fit already replays the current run.
+		if (entry.firstFit !== null) return;
+
 		// The session was spawned at a default size, and this terminal is whatever
 		// size it already was.
 		fitToOwner(entry);
-		replayBacklog(entry);
+		void replayBacklog(entry);
 	});
 }
 

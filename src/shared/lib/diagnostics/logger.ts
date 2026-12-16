@@ -1,5 +1,5 @@
 import { currentArch, currentOs } from "@/platform/exec";
-import { appDataPath, createFolder, fileStat, movePath, pathExists, readTextFile, writeTextFile } from "@/platform/folders";
+import { appDataPath, createFolder, fileStat, pathExists, readTextFile, writeTextFile } from "@/platform/folders";
 import path from "@/shared/lib/path";
 
 /**
@@ -43,17 +43,20 @@ export async function getDiagnosticsPaths(): Promise<DiagnosticsPaths> {
 	};
 }
 
-/** Keeps the current file from growing without bound, one generation back. */
-async function rotateIfNeeded(file: string): Promise<void> {
-	try {
-		if (!(await pathExists(file))) return;
-		if ((await fileStat(file)).size < MAX_LOG_BYTES) return;
-
-		await movePath(file, `${file}.1`);
-	} catch {
-		// A rename that loses a race still leaves the append below working, and
-		// a log that cannot rotate is better than no log.
+async function appendLine(file: string, line: string): Promise<void> {
+	const existing = await readTextFile(file);
+	if (existing === null || (await fileStat(file)).size < MAX_LOG_BYTES) {
+		await writeTextFile(file, (existing ?? "") + line);
+		return;
 	}
+
+	// Chain moves cannot replace a previous generation. Atomic writes can,
+	// but follow symlinks. Never redirect a backup into another file.
+	const backup = `${file}.1`;
+	if ((await pathExists(backup)) && (await fileStat(backup)).kind !== "file") return;
+	await writeTextFile(backup, existing);
+	// Either write can fail without losing the current file.
+	await writeTextFile(file, line);
 }
 
 /** Errors carry a stack; everything else is whatever it stringifies to. */
@@ -76,12 +79,10 @@ function writeToConsole(level: LogLevel, line: string) {
 	else console.log(line);
 }
 
-export async function log(
-	level: LogLevel,
-	scope: string,
-	message: string,
-	detail?: unknown,
-): Promise<void> {
+// Each read depends on the previous rewrite, including any rotation.
+let pending = Promise.resolve();
+
+export async function log(level: LogLevel, scope: string, message: string, detail?: unknown): Promise<void> {
 	const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} [${scope}] ${message}${
 		detail === undefined ? "" : `\n${describe(detail)}`
 	}\n`;
@@ -89,25 +90,20 @@ export async function log(
 	// Still goes to the console, so devtools reads exactly as it always did.
 	writeToConsole(level, line.trimEnd());
 
-	try {
-		const file = await getLogFilePath();
-
-		await createFolder(path.dirname(file));
-		await rotateIfNeeded(file);
-
-		const existing = (await readTextFile(file)) ?? "";
-
-		await writeTextFile(file, existing + line);
-	} catch {
-		// Logging must never be the thing that breaks the app.
-	}
+	pending = pending
+		.then(async () => {
+			const file = await getLogFilePath();
+			await createFolder(path.dirname(file));
+			await appendLine(file, line);
+		})
+		.catch(() => {
+			// A failed entry must neither reject the caller nor block later entries.
+		});
+	return pending;
 }
 
-export const logInfo = (scope: string, message: string, detail?: unknown) =>
-	log("info", scope, message, detail);
+export const logInfo = (scope: string, message: string, detail?: unknown) => log("info", scope, message, detail);
 
-export const logWarn = (scope: string, message: string, detail?: unknown) =>
-	log("warn", scope, message, detail);
+export const logWarn = (scope: string, message: string, detail?: unknown) => log("warn", scope, message, detail);
 
-export const logError = (scope: string, message: string, detail?: unknown) =>
-	log("error", scope, message, detail);
+export const logError = (scope: string, message: string, detail?: unknown) => log("error", scope, message, detail);

@@ -1,9 +1,11 @@
 import { desktop } from "@chain/sdk";
 
+import { accountEnvFor, listAgentAccounts } from "@/shared/lib/agents/accounts-store";
 import { watchAgentActivity } from "@/shared/lib/agents/agent-activity-watcher";
 import type { AgentActivityEvent } from "@/shared/lib/agents/agent-activity-watcher";
 import { getAgentDefinition, listAgents as listRegisteredAgents, resumeArgs } from "@/shared/lib/agents/agent-registry";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
+import { listAccountSessions } from "@/shared/lib/agents/agent-sessions";
 import { AttentionDetector } from "@/shared/lib/agents/attention-detector";
 import { Autopilot } from "@/shared/lib/agents/autopilot";
 import type { AutopilotHold } from "@/shared/lib/agents/autopilot-policy";
@@ -19,6 +21,13 @@ export type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 export { setAgentBudget } from "@/shared/lib/agents/agent-limits-store";
 export { listAgentSessions } from "@/shared/lib/agents/agent-sessions";
 export { getAgentUsage } from "@/shared/lib/agents/agent-usage";
+export {
+	addAgentAccount,
+	listAgentAccounts,
+	removeAgentAccount,
+	setActiveAgentAccount,
+} from "@/shared/lib/agents/accounts-store";
+export type { AgentAccount } from "@/shared/lib/agents/accounts-store";
 export { addCustomAgent, removeCustomAgent } from "@/shared/lib/agents/custom-agents-store";
 export type { CustomAgent, CustomAgentInput } from "@/shared/lib/agents/custom-agents-store";
 
@@ -158,22 +167,40 @@ function watchAgents(): Promise<void> {
 			runs.delete(runId);
 		});
 
-		const tags = await ptySessionTags();
-		for (const session of await listPtySessions()) {
-			const tag = tags.get(session.runId);
-			if (tag?.kind !== AGENT_TAG) continue;
+		try {
+			const tags = await ptySessionTags();
+			const sessions = await listPtySessions();
 
-			remember(session.runId, session.projectPath, session.scriptName, tag.hidden === "true");
-			const { data } = await ptyBacklog(session.runId);
-			if (detector.restore(session.runId, data)) emitAttention(session.runId, true);
+			await Promise.all(
+				sessions.map(async (session) => {
+					const tag = tags.get(session.runId);
+					if (tag?.kind !== AGENT_TAG) return;
+
+					remember(session.runId, session.projectPath, session.scriptName, tag.hidden === "true");
+					const { data } = await ptyBacklog(session.runId);
+					if (detector.restore(session.runId, data)) emitAttention(session.runId, true);
+				}),
+			);
+		} catch {
+			// Restoring earlier sessions must not block opening new ones.
 		}
-	})();
+	})().catch((error) => {
+		watching = null;
+		throw error;
+	});
 
 	return watching;
 }
 
 export async function listAgents(): Promise<AgentDescriptor[]> {
 	return listRegisteredAgents();
+}
+
+async function accountOfSession(agentId: string, projectPath: string, sessionId?: string) {
+	if (!sessionId) return null;
+
+	const sessions = await listAccountSessions(projectPath);
+	return sessions.find((session) => session.agentId === agentId && session.sessionId === sessionId)?.accountId ?? null;
 }
 
 export async function openAgentTerminal(
@@ -183,7 +210,11 @@ export async function openAgentTerminal(
 	rows = 30,
 	resumeSessionId?: string,
 	hidden = false,
+	accountId?: string,
+	swarmLead?: import("@/shared/lib/agents/launch-extras").LeadExtras,
 ): Promise<{ runId: string }> {
+	if (swarmLead && (swarmLead.agentId !== agentId || resumeSessionId !== undefined || hidden))
+		throw new Error("Swarm access requires a fresh lead of the chosen agent.");
 	const [, definition] = await Promise.all([watchAgents(), getAgentDefinition(agentId)]);
 	if (!definition) {
 		throw new Error(`Unknown agent: ${agentId}`);
@@ -196,21 +227,31 @@ export async function openAgentTerminal(
 
 	const extras = launchExtrasFor(agentId);
 
+	const account =
+		accountId ??
+		(await accountOfSession(agentId, projectPath, resumeSessionId)) ??
+		(await listAgentAccounts()).activeId;
+
 	const runId = await startPty({
 		command: definition.binary,
+		beforeStart: swarmLead,
 		args: [...definition.args, ...extras.args, ...(resume ?? []), ...lint.args],
 		cwd: projectPath,
 		scriptName: definition.label,
 		cols,
 		rows,
-		env: { ...lint.env, ...extras.env },
-		tags: { kind: AGENT_TAG, agentId, hidden: String(hidden) },
+		env: { ...lint.env, ...extras.env, ...(await accountEnvFor(agentId, account)) },
+		tags: { kind: AGENT_TAG, agentId, hidden: String(hidden), accountId: account },
 	});
 
 	remember(runId, projectPath, definition.label, hidden);
 	detector.track(runId);
 
 	return { runId };
+}
+
+export async function agentRunAccount(runId: string): Promise<string | null> {
+	return (await ptySessionTags()).get(runId)?.accountId ?? null;
 }
 
 export async function isAgentRun(runId: string): Promise<boolean> {

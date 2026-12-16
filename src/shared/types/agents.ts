@@ -57,6 +57,10 @@ export interface AgentSessionWindow {
 }
 
 export interface AgentUsageSummary {
+	uncertain?: boolean;
+	persistence?: "recovery" | "volatile";
+	/** Omitted for Default and commands without profiles. */
+	accountId?: string;
 	agentId: string;
 	label: string;
 	/** False when the agent has no local transcripts to read. */
@@ -75,7 +79,16 @@ export interface AgentUsageSummary {
 	sessionWindow: AgentSessionWindow | null;
 }
 
+export interface LegacyUsageHistory {
+	agentId: string;
+	/** Null means the old provider aggregate has no reliable owner. */
+	accountId: string | null;
+	/** Full legacy observations. Overlap never implies a known missing amount. */
+	days: { date: string; total: number; overlap?: boolean }[];
+}
+
 export interface AgentUsageReport {
+	legacyOnly?: LegacyUsageHistory[];
 	generatedAt: string;
 	/** Start of the "session" window the totals were measured against. */
 	since: string | null;

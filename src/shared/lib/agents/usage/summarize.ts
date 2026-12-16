@@ -1,9 +1,5 @@
-import type {
-	AgentRateLimit,
-	AgentSessionWindow,
-	AgentUsageSummary,
-	TokenTotals,
-} from "@/shared/types/agents";
+import type { AgentRateLimit, AgentSessionWindow, AgentUsageSummary, TokenTotals } from "@/shared/types/agents";
+
 import type { ClaudeUtilization } from "../claude-usage-api";
 import { rateLimitWindow, toRateLimit as buildRateLimit } from "../rate-limit";
 import { BLOCK_HOURS, currentBlock } from "./blocks";
@@ -51,6 +47,8 @@ export interface SummarizeInput {
 	agentId: string;
 	label: string;
 	slices: FileSlice[];
+	/** Every day Lazify has stored, including ones the agent no longer keeps. */
+	storedDaily?: Record<string, TokenTotals> | null;
 	sessionTotals: TokenTotals | null;
 	weeklyBudget: number | null;
 	blockBudget: number | null;
@@ -99,20 +97,29 @@ export function summarize(input: SummarizeInput): AgentUsageSummary {
 		agentId,
 		label,
 		slices,
+		storedDaily = null,
 		sessionTotals,
 		weeklyBudget,
 		blockBudget,
 		reported = null,
 		liveRateLimit = null,
 	} = input;
-	const { daily, hourly, hourlyFirst, lastActivity, rateLimit: scanned } = foldSlices(slices);
-	let rateLimit = scanned;
+	const folded = foldSlices(slices);
+	const { hourly, hourlyFirst, lastActivity, rateLimit: scanned } = folded;
+	const daily = storedDaily ?? folded.daily;
+	// Unchanged transcripts skip parsing, but their reset times still advance.
+	let rateLimit = scanned
+		? buildRateLimit(
+				scanned.windows.map(({ usedPercent, windowMinutes, resetsAt }) =>
+					rateLimitWindow(usedPercent, windowMinutes, resetsAt),
+				),
+				scanned,
+			)
+		: null;
 
 	const today = new Date().toISOString().slice(0, 10);
 	const weekStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-	const historyStart = new Date(Date.now() - (DAILY_HISTORY_DAYS - 1) * 24 * 60 * 60 * 1000)
-		.toISOString()
-		.slice(0, 10);
+	const historyStart = new Date(Date.now() - (DAILY_HISTORY_DAYS - 1) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 	const allTime = emptyTotals();
 	const week = emptyTotals();
@@ -137,29 +144,24 @@ export function summarize(input: SummarizeInput): AgentUsageSummary {
 
 	if (reported?.sevenDay && !weeklyExpired && typeof reported.sevenDay.utilization === "number") {
 		rateLimit = buildRateLimit(
-			[
-				rateLimitWindow(
-					reported.sevenDay.utilization,
-					7 * 24 * 60,
-					reported.sevenDay.resets_at ?? null,
-				),
-			],
+			[rateLimitWindow(reported.sevenDay.utilization, 7 * 24 * 60, reported.sevenDay.resets_at ?? null)],
 			{ source: "reported", planType: null, observedAt: reported.observedAt },
 		);
 	}
 
 	// No reported window? Fall back to the user's own weekly budget, if set.
 	if (!rateLimit && weeklyBudget) {
-		rateLimit = buildRateLimit(
-			[rateLimitWindow(Math.min((week.total / weeklyBudget) * 100, 100), 7 * 24 * 60, null)],
-			{ source: "budget", planType: null, observedAt: new Date().toISOString() },
-		);
+		rateLimit = buildRateLimit([rateLimitWindow(Math.min((week.total / weeklyBudget) * 100, 100), 7 * 24 * 60, null)], {
+			source: "budget",
+			planType: null,
+			observedAt: new Date().toISOString(),
+		});
 	}
 
 	return {
 		agentId,
 		label,
-		hasData: allTime.messages > 0,
+		hasData: allTime.total > 0,
 		session: sessionTotals ?? emptyTotals(),
 		today: daily[today] ?? emptyTotals(),
 		week,

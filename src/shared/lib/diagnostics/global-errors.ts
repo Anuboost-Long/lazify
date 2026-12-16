@@ -1,4 +1,4 @@
-import { logError } from "./logger";
+import { logError, logWarn } from "./logger";
 
 /**
  * An error nothing in the app caught.
@@ -25,6 +25,14 @@ export interface FatalError {
 
 let fatal: FatalError | null = null;
 const listeners = new Set<(error: FatalError) => void>();
+
+// Browsers report these as an error event with no error object when observed
+// elements keep resizing within one frame. They are layout notices, not faults.
+const RESIZE_OBSERVER_NOTICES = new Set([
+	"ResizeObserver loop completed with undelivered notifications.",
+	"ResizeObserver loop limit exceeded",
+]);
+const noticesLogged = new Set<string>();
 
 export const getFatalError = () => fatal;
 
@@ -53,6 +61,15 @@ export function installGlobalErrorLogging(): void {
 	installed = true;
 
 	globalThis.addEventListener("error", (event) => {
+		if ((event.error === null || event.error === undefined) && RESIZE_OBSERVER_NOTICES.has(event.message)) {
+			// Once per message: a resize storm must not rewrite the log file per frame.
+			if (!noticesLogged.has(event.message)) {
+				noticesLogged.add(event.message);
+				void logWarn("window", event.message);
+			}
+			return;
+		}
+
 		recordFatal("window", event.message, event.error ?? event.message);
 	});
 
@@ -64,4 +81,5 @@ export function installGlobalErrorLogging(): void {
 /** Test seam: the module-level fatal state is deliberately sticky. */
 export function resetFatalErrorForTests(): void {
 	fatal = null;
+	noticesLogged.clear();
 }

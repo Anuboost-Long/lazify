@@ -11,6 +11,7 @@ import DevIcon from "@/shared/ui/icons/DevIcon";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import { PackageSearchPicker } from "./PackageSearchPicker";
+import { REGISTRIES, registryOf } from "./PackageSearchPicker/registries";
 import { TemplateOptionsPanel } from "./TemplateOptionsPanel";
 
 interface WorkflowFormProps {
@@ -28,6 +29,8 @@ interface WorkflowFormProps {
 	onBrowseDirectory: () => void;
 	onContinue: () => void;
 	createOptionValues: Record<string, boolean>;
+	createRoute: "starter" | "cli";
+	onCreateRouteChange: (route: "starter" | "cli") => void;
 	onCreateOptionChange: (key: string, value: boolean) => void;
 	onBack: () => void;
 	backLabel: string;
@@ -64,12 +67,19 @@ export function WorkflowForm({
 	onBrowseDirectory,
 	onContinue,
 	createOptionValues,
+	createRoute,
+	onCreateRouteChange,
 	onCreateOptionChange,
 	onBack,
 	backLabel,
 }: Readonly<WorkflowFormProps>) {
 	const { t } = useTranslation();
-	const createOptions = templateOptions.find((template) => template.id === selectedTemplateId)?.createOptions ?? [];
+	const selectedTemplate = templateOptions.find((template) => template.id === selectedTemplateId);
+	const hasStarter = Boolean(selectedTemplate?.hasStarter);
+	const registry = registryOf(selectedTemplate?.projectType);
+	const source = REGISTRIES[registry];
+	const usesStarter = hasStarter && createRoute === "starter";
+	const createOptions = usesStarter ? [] : (selectedTemplate?.createOptions ?? []);
 	const canContinue = Boolean(projectName.trim() && projectDirectory.trim()) && !busy;
 
 	return (
@@ -148,14 +158,43 @@ export function WorkflowForm({
 					</div>
 				</FormSection>
 
+				{sourceMode === "stack" && hasStarter ? (
+					<FormSection title={t(translation.WorkflowForm.Route)} description={t(translation.WorkflowForm.RouteDesc)}>
+						<fieldset className="grid gap-x-6 sm:grid-cols-2">
+							<legend className="sr-only">{t(translation.WorkflowForm.Route)}</legend>
+							{(["starter", "cli"] as const).map((route) => (
+								<label
+									key={route}
+									className={clsx(
+										"flex cursor-pointer items-center gap-2.5",
+										"text-sm text-text",
+										"py-2",
+										busy && "cursor-not-allowed opacity-60",
+									)}
+								>
+									<input
+										type="radio"
+										name="init-project-route"
+										checked={createRoute === route}
+										disabled={busy}
+										onChange={() => onCreateRouteChange(route)}
+										className="h-4 w-4 shrink-0 accent-accent"
+									/>
+									{route === "starter"
+										? t(translation.WorkflowForm.RouteStarter)
+										: t(translation.WorkflowForm.RouteCli)}
+								</label>
+							))}
+						</fieldset>
+					</FormSection>
+				) : null}
+
 				{sourceMode === "stack" ? (
-					<FormSection
-						title={t(translation.PackageSearch.NpmPackages)}
-						description={t(translation.PackageSearch.NpmDesc)}
-					>
+					<FormSection title={t(source.title)} description={t(source.description)}>
 						<PackageSearchPicker
 							value={packageName}
 							selectedTemplateId={selectedTemplateId}
+							registry={registry}
 							busy={busy}
 							onChange={onPackageNameChange}
 						/>

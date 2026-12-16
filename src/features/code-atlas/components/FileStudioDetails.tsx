@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 import { CodeSurface } from "@/shared/ui/code/CodeSurface";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { BaseModal } from "@/shared/ui/modal/BaseModal";
 import { SegmentedTabs } from "@/shared/ui/SegmentedTabs";
 
 import type { FileStudio } from "../hooks/use-file-studio";
@@ -60,6 +61,75 @@ function CodePreview({ studio, line }: Readonly<{ studio: FileStudio; line: numb
 				);
 			})}
 		</pre>
+	);
+}
+
+function UsageList({ studio, dispatch }: Readonly<{ studio: FileStudio; dispatch: Dispatch<AtlasAction> }>) {
+	const { t } = useTranslation();
+	if (!studio.usedBy.length) return <p className="text-xs text-muted">{t(T.NotImported)}</p>;
+	return (
+		<ul className="flex flex-col gap-0.5">
+			{studio.usedBy.map((user) => (
+				<li key={user.id}>
+					<button
+						type="button"
+						onClick={() => dispatch({ type: "open", id: user.id })}
+						className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text hover:bg-text/5 focus-visible:outline-2 focus-visible:outline-accent"
+					>
+						<UiIcon name="page" className="h-3.5 w-3.5 shrink-0 text-muted" />
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span className="truncate">{user.name}</span>
+							<span className="truncate font-mono text-[10px] text-muted" title={user.path}>
+								{user.path}
+							</span>
+						</span>
+					</button>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+function CodeTab({ studio }: Readonly<{ studio: FileStudio }>) {
+	const { t } = useTranslation();
+	const [expanded, setExpanded] = useState(false);
+	const { file, text } = studio;
+	if (text.status !== "ready") return <CodePreview studio={studio} line={1} />;
+	return (
+		<>
+			<button
+				type="button"
+				onClick={() => setExpanded(true)}
+				className="flex items-center gap-1.5 self-end rounded-md px-2 py-1 text-[11px] font-medium text-muted hover:bg-text/5 hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+			>
+				<UiIcon name="open-new-window" className="h-3 w-3" />
+				{t(T.ExpandCode)}
+			</button>
+			{expanded ? null : (
+				<div className="min-h-64 overflow-hidden rounded-lg border border-border">
+					<CodeSurface content={text.text} fileName={file.name} variant="flush" label={file.name} />
+				</div>
+			)}
+			{expanded ? (
+				<BaseModal open onClose={() => setExpanded(false)}>
+					<div className="flex h-[90vh] w-[min(1200px,94vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg">
+						<div className="flex items-center gap-2 border-b border-border px-3 py-2">
+							<span className="min-w-0 flex-1 truncate font-mono text-xs text-text">{file.path}</span>
+							<button
+								type="button"
+								onClick={() => setExpanded(false)}
+								className="rounded-md px-2 py-1 text-[11px] font-medium text-muted hover:bg-text/5 hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+							>
+								{t(T.CloseCode)}
+							</button>
+						</div>
+						<div className="min-h-0 flex-1 overflow-auto">
+							<CodeSurface content={text.text} fileName={file.name} variant="flush" label={file.name} />
+						</div>
+					</div>
+				</BaseModal>
+			) : null}
+		</>
 	);
 }
 
@@ -184,37 +254,9 @@ export function FileStudioDetails({ studio, dispatch, onOpenSource }: Readonly<F
 				</>
 			) : null}
 
-			{tab === "usage" ? (
-				studio.usedBy.length ? (
-					<ul className="flex flex-col gap-0.5">
-						{studio.usedBy.map((user) => (
-							<li key={user.id}>
-								<button
-									type="button"
-									onClick={() => dispatch({ type: "open", id: user.id })}
-									className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-text hover:bg-text/5 focus-visible:outline-2 focus-visible:outline-accent"
-								>
-									<UiIcon name="page" className="h-3.5 w-3.5 shrink-0 text-muted" />
-									<span className="min-w-0 flex-1 truncate">{user.name}</span>
-									<span className="min-w-0 truncate font-mono text-[10px] text-muted">{user.path}</span>
-								</button>
-							</li>
-						))}
-					</ul>
-				) : (
-					<p className="text-xs text-muted">{t(T.NotImported)}</p>
-				)
-			) : null}
+			{tab === "usage" ? <UsageList studio={studio} dispatch={dispatch} /> : null}
 
-			{tab === "code" ? (
-				text.status === "ready" ? (
-					<div className="min-h-64 overflow-hidden rounded-lg border border-border">
-						<CodeSurface content={text.text} fileName={file.name} variant="flush" label={file.name} />
-					</div>
-				) : (
-					<CodePreview studio={studio} line={1} />
-				)
-			) : null}
+			{tab === "code" ? <CodeTab studio={studio} /> : null}
 
 			<button
 				type="button"

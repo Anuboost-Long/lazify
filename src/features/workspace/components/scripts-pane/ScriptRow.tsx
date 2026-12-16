@@ -29,83 +29,65 @@ export function ScriptRow({
 	return (
 		<div
 			className={clsx(
-				"group relative w-full overflow-hidden rounded-2xl border",
-				"border-black/6 dark:border-white/4 bg-soft",
+				"group relative flex min-h-14 w-full items-center gap-3 border-b border-border px-3 py-2 pl-4",
+				"last:border-b-0 transition-colors hover:bg-text/3",
 			)}
 		>
-			{isRunningHere && (
-				<div
-					className="pointer-events-none absolute inset-x-0 top-0 h-px animate-pulseLine"
-					style={{
-						background: "linear-gradient(to right, transparent, var(--lz-accent), transparent)",
-					}}
-				/>
-			)}
 			<div
 				className={clsx(
-					"pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-r-full transition-colors duration-300",
-					isRunningHere ? "bg-accent" : "bg-border/30 group-hover:bg-border/60",
+					"pointer-events-none absolute inset-y-1.5 left-0 w-0.5 rounded-r-full transition-colors duration-300",
+					isRunningHere ? "bg-accent" : "bg-transparent group-hover:bg-border/60",
 				)}
 			/>
 
-			<div className="flex items-center gap-3 px-4 py-3 pl-5">
-				<div
-					className={clsx(
-						"flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors duration-200",
-						"border-black/6 dark:border-white/4",
-						isRunningHere ? "bg-accent/10 text-accent" : "bg-bg text-muted",
-					)}
-				>
-					{isRunningHere ? (
-						<UiIcon name="refresh-circle" className="h-3.5 w-3.5 animate-spin" />
-					) : (
-						<UiIcon name="play" className="h-3.5 w-3.5" />
-					)}
-				</div>
+			{isRunningHere ? (
+				<UiIcon name="refresh-circle" className="h-4 w-4 shrink-0 animate-spin text-accent" />
+			) : (
+				<UiIcon name="play" className="h-4 w-4 shrink-0 text-muted" />
+			)}
 
-				<div className="min-w-0 flex-1">
-					<MonoText as="span" className="block text-[13px] font-semibold leading-tight text-text">
-						{name}
-					</MonoText>
-					<MonoText as="span" className="mt-0.5 block truncate text-[11px] leading-tight text-muted">
-						{command}
-					</MonoText>
-				</div>
-
-				{isRunningHere && (
-					<PillText
-						as="span"
-						className="shrink-0 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.18em] text-accent"
-					>
-						{t(translation.ScriptsPane.Running)}
-					</PillText>
-				)}
-
-				{isRunningHere ? (
-					<>
-						<LabelButton
-							label={translation.ScriptsPane.Restart}
-							icon="refresh-circle"
-							variant="accent"
-							onClick={onRestart}
-						/>
-						<LabelButton
-							label={translation.ScriptsPane.Stop}
-							icon="stop-circle"
-							variant="error"
-							onClick={onStop}
-						/>
-					</>
-				) : (
-					<LabelButton
-						label={translation.ScriptsPane.Run}
-						icon="play"
-						variant="accent"
-						disabled={isDisabled}
-						onClick={onRun}
-					/>
-				)}
+			<div className="min-w-0 flex-1">
+				<MonoText as="span" className="block text-[13px] font-semibold leading-tight text-text">
+					{name}
+				</MonoText>
+				<MonoText as="span" className="mt-0.5 block truncate text-[11px] leading-tight text-muted">
+					{command}
+				</MonoText>
 			</div>
+
+			{isRunningHere && (
+				<PillText as="span" className="shrink-0 text-[9px] font-bold uppercase tracking-[0.16em] text-accent">
+					{t(translation.ScriptsPane.Running)}
+				</PillText>
+			)}
+
+			{isRunningHere ? (
+				<>
+					<LabelButton
+						label={translation.ScriptsPane.Restart}
+						icon="refresh-circle"
+						variant="accent"
+						onClick={onRestart}
+						className="rounded-md px-2"
+					/>
+					<LabelButton
+						label={translation.ScriptsPane.Stop}
+						icon="stop-circle"
+						variant="error"
+						onClick={onStop}
+						className="rounded-md px-2"
+					/>
+				</>
+			) : (
+				<LabelButton
+					label={translation.ScriptsPane.Run}
+					icon="play"
+					variant="accent"
+					disabled={isDisabled}
+					onClick={onRun}
+					className="rounded-md px-2"
+				/>
+			)}
 		</div>
 	);
 }

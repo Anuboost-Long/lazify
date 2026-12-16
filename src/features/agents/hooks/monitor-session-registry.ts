@@ -1,14 +1,29 @@
-import type { MonitorColumns, MonitorPanelSize } from "./use-monitor-panels";
+import type { MonitorColumns, MonitorPanelDimensions, MonitorPanelSize } from "./use-monitor-panels";
 
 const STORAGE_KEY = "lazify-monitor-wall";
 
 export interface MonitorSessionRef {
+	swarmRole?: "leader" | "worker";
 	runId: string;
 	size: MonitorPanelSize;
+
+	dimensions?: MonitorPanelDimensions;
 
 	order: number;
 
 	title?: string;
+
+	workspaceId?: string;
+}
+
+export interface MonitorWorkspace {
+	kind?: "task";
+	leaderManaged?: boolean;
+	id: string;
+	name: string;
+	projectPath: string;
+	projectName: string;
+	createdAt: string;
 }
 
 export interface MonitorWallLayout {
@@ -18,13 +33,19 @@ export interface MonitorWallLayout {
 	activeRunId: string | null;
 
 	monitorMode: boolean;
+
+	workspaces?: Record<string, MonitorWorkspace>;
+	activeWorkspaceId?: string | null;
+	activeProjectPath?: string;
 }
 
 const EMPTY: MonitorWallLayout = {
 	refs: {},
 	columns: "auto",
 	activeRunId: null,
-	monitorMode: false,
+	monitorMode: true,
+	workspaces: {},
+	activeWorkspaceId: null,
 };
 
 export function loadWallLayout(): MonitorWallLayout {
@@ -37,7 +58,10 @@ export function loadWallLayout(): MonitorWallLayout {
 			refs: parsed.refs && typeof parsed.refs === "object" ? parsed.refs : {},
 			columns: parsed.columns ?? "auto",
 			activeRunId: parsed.activeRunId ?? null,
-			monitorMode: parsed.monitorMode ?? false,
+			monitorMode: true,
+			...(parsed.activeProjectPath ? { activeProjectPath: parsed.activeProjectPath } : {}),
+			workspaces: parsed.workspaces && typeof parsed.workspaces === "object" ? parsed.workspaces : {},
+			activeWorkspaceId: parsed.activeWorkspaceId ?? null,
 		};
 	} catch {
 		return EMPTY;
@@ -59,7 +83,27 @@ export function nextWallOrder(layout: MonitorWallLayout): number {
 	return highest + 1;
 }
 
-export function registerSession(runId: string, order: number): MonitorWallLayout {
+export function panelWorkspaceId(layout: MonitorWallLayout, projectPath: string, id?: string) {
+	return id && layout.workspaces?.[id]?.projectPath === projectPath ? id : undefined;
+}
+
+/** Apply only to a confirmed snapshot. An empty cold listing is inconclusive. */
+export function reconcileSelection(layout: MonitorWallLayout, panels: { projectPath: string }[]): MonitorWallLayout {
+	const active = layout.activeWorkspaceId ? layout.workspaces?.[layout.activeWorkspaceId] : undefined;
+	const path = active?.projectPath ?? layout.activeProjectPath;
+	if ((layout.activeWorkspaceId && !active) || (path && !panels.some((panel) => panel.projectPath === path))) {
+		return { ...layout, activeProjectPath: undefined, activeWorkspaceId: null };
+	}
+	return layout;
+}
+
+export function registerSession(
+	runId: string,
+	order: number,
+	workspaceId?: string,
+	title?: string,
+	swarmRole?: MonitorSessionRef["swarmRole"],
+): MonitorWallLayout {
 	const layout = loadWallLayout();
 	if (layout.refs[runId]) return layout;
 
@@ -67,7 +111,7 @@ export function registerSession(runId: string, order: number): MonitorWallLayout
 		...layout,
 		refs: {
 			...layout.refs,
-			[runId]: { runId, size: "default", order },
+			[runId]: { runId, size: "default", order, workspaceId, title, swarmRole },
 		},
 	};
 
@@ -87,9 +131,10 @@ export function renameSession(fromRunId: string, toRunId: string): MonitorWallLa
 	const layout = loadWallLayout();
 	const ref = layout.refs[fromRunId];
 
-	if (!ref) return layout;
+	if (!ref && layout.activeRunId !== fromRunId) return layout;
 
-	const refs = { ...layout.refs, [toRunId]: { ...ref, runId: toRunId } };
+	const refs = { ...layout.refs };
+	if (ref) refs[toRunId] = { ...ref, runId: toRunId };
 	delete refs[fromRunId];
 
 	const next: MonitorWallLayout = {
@@ -103,14 +148,16 @@ export function renameSession(fromRunId: string, toRunId: string): MonitorWallLa
 }
 
 export function pruneLayout(layout: MonitorWallLayout, liveRunIds: Set<string>): MonitorWallLayout {
-	const refs = Object.fromEntries(
-		Object.entries(layout.refs).filter(([runId]) => liveRunIds.has(runId)),
-	);
+	const refs = Object.fromEntries(Object.entries(layout.refs).filter(([runId]) => liveRunIds.has(runId)));
 
 	return {
 		refs,
 		columns: layout.columns,
 		activeRunId: layout.activeRunId && liveRunIds.has(layout.activeRunId) ? layout.activeRunId : null,
 		monitorMode: layout.monitorMode,
+		...(layout.activeProjectPath ? { activeProjectPath: layout.activeProjectPath } : {}),
+		workspaces: layout.workspaces ?? {},
+		activeWorkspaceId:
+			layout.activeWorkspaceId && layout.workspaces?.[layout.activeWorkspaceId] ? layout.activeWorkspaceId : null,
 	};
 }

@@ -41,37 +41,30 @@ function PickerCard({
 	const [query, setQuery] = useState("");
 	const needle = query.trim().toLowerCase();
 	const shown = needle
-		? projects.filter((project) =>
-				`${project.projectName} ${project.projectPath}`.toLowerCase().includes(needle),
-			)
+		? projects.filter((project) => `${project.projectName} ${project.projectPath}`.toLowerCase().includes(needle))
 		: projects;
 
 	return (
 		<div
 			className={clsx(
 				"flex max-h-[80vh] w-[min(760px,92vw)] flex-col overflow-hidden",
-				"rounded-2xl border border-border bg-bg shadow-2xl",
+				"rounded-xl border border-border bg-bg shadow-2xl",
 			)}
 		>
-			<header className="flex flex-col gap-3 border-b border-border px-6 py-4">
+			<header className="flex flex-col gap-3 border-b border-border px-5 py-4">
 				<div className="flex items-center justify-between gap-3">
 					<SectionTitle>{t(title)}</SectionTitle>
 					<button
 						type="button"
 						onClick={onClose}
 						aria-label={t(translation.GlobalTerm.Close)}
-						className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-text/6"
+						className="flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-text/6"
 					>
 						<UiIcon name="xmark" className="h-4 w-4" />
 					</button>
 				</div>
 
-				<SearchInput
-					autoFocus
-					label={t(translation.GlobalTerm.Search)}
-					value={query}
-					onValueChange={setQuery}
-				/>
+				<SearchInput autoFocus label={t(translation.GlobalTerm.Search)} value={query} onValueChange={setQuery} />
 			</header>
 
 			<ProjectPickerPanel

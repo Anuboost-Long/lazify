@@ -8,13 +8,11 @@ import { MonoText, OverlineText } from "@/shared/typography";
  * Packages already at the newest version their range allows. Listed for
  * awareness only — taking these means a deliberate major upgrade.
  */
-export function MajorAvailableList({
-	packages,
-}: Readonly<{ packages: [string, OutdatedPackageInfo][] }>) {
+export function MajorAvailableList({ packages }: Readonly<{ packages: [string, OutdatedPackageInfo][] }>) {
 	const { t } = useTranslation();
 
 	return (
-		<div className="rounded-xl border border-border bg-soft/40 px-3.5 py-2.5">
+		<section className="border-y border-border px-2 py-2">
 			<OverlineText className="text-muted">
 				{t(translation.HealthPane.MajorAvailable, { count: packages.length })}
 			</OverlineText>
@@ -29,7 +27,7 @@ export function MajorAvailableList({
 					</div>
 				))}
 			</div>
-		</div>
+		</section>
 	);
 }
 

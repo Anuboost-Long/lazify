@@ -27,6 +27,7 @@ export function ProjectPickerList({
 					key={project.projectPath}
 					project={project}
 					active={project.projectPath === selectedPath}
+					detail={project.projectPath}
 					onSelect={() => onSelect(project)}
 				/>
 			))}

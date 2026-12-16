@@ -41,14 +41,14 @@ export function SetupChoiceRow({
 			type="button"
 			onClick={onClick}
 			className={clsx(
-				"group flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left",
+				"group flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left",
 				"border-border bg-bg transition-colors duration-150",
 				"hover:border-accent/50 hover:bg-accent/6",
 			)}
 		>
 			<div
 				className={clsx(
-					"flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+					"flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
 					"transition-colors duration-150",
 					emphasis
 						? "border-accent/25 bg-accent/10 text-accent"
@@ -71,10 +71,7 @@ export function SetupChoiceRow({
 				)}
 			</div>
 
-			<UiIcon
-				name="arrow-right"
-				className="h-4 w-4 shrink-0 text-muted transition-colors group-hover:text-accent"
-			/>
+			<UiIcon name="arrow-right" className="h-4 w-4 shrink-0 text-muted transition-colors group-hover:text-accent" />
 		</button>
 	);
 }

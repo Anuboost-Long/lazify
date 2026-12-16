@@ -63,6 +63,7 @@
     "readOnlyFolders": [
       "~/Library/Application Support/lazify",
       "~/.claude/projects",
+      "~/.claude/stats-cache.json",
       "~/.codex/sessions",
       "~/.claude.json",
       "~/.codex/auth.json"
@@ -91,7 +92,8 @@
       "frameRate": "display"
     },
     "permissions": {
-      "appleEvents": "Styles the Finder window a built .dmg mounts in."
+      "appleEvents": "Styles the Finder window a built .dmg mounts in.",
+      "microphone": "Lets you speak tasks to your assistant agent."
     },
     "app": {
       "name": "Lazify",

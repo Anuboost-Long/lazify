@@ -1,0 +1,9 @@
+{
+	"id": "python-uv",
+	"label": "Python",
+	"description": "Create a Python project with uv: a pyproject.toml, a lock file and a starter module.",
+	"projectType": "python",
+	"createCommands": {
+		"uv": ["init"]
+	}
+}
