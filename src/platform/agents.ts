@@ -1,6 +1,7 @@
 import { desktop } from "@chain/sdk";
 
-import { accountEnvFor, listAgentAccounts } from "@/shared/lib/agents/accounts-store";
+import { readAccountIdentity } from "@/shared/lib/agents/account-identity";
+import { accountEnvFor, agentHomes, listAgentAccounts } from "@/shared/lib/agents/accounts-store";
 import { watchAgentActivity } from "@/shared/lib/agents/agent-activity-watcher";
 import type { AgentActivityEvent } from "@/shared/lib/agents/agent-activity-watcher";
 import { getAgentDefinition, listAgents as listRegisteredAgents, resumeArgs } from "@/shared/lib/agents/agent-registry";
@@ -25,11 +26,29 @@ export {
 	addAgentAccount,
 	listAgentAccounts,
 	removeAgentAccount,
+	renameAgentAccount,
 	setActiveAgentAccount,
 } from "@/shared/lib/agents/accounts-store";
 export type { AgentAccount } from "@/shared/lib/agents/accounts-store";
 export { addCustomAgent, removeCustomAgent } from "@/shared/lib/agents/custom-agents-store";
 export type { CustomAgent, CustomAgentInput } from "@/shared/lib/agents/custom-agents-store";
+
+const ACCOUNT_AGENTS = ["claude", "codex"];
+
+export async function listAccountDetails() {
+	const perAgent = await Promise.all(
+		ACCOUNT_AGENTS.map(async (agentId) =>
+			Promise.all(
+				(await agentHomes(agentId)).map(async (home) => ({
+					agentId,
+					...home,
+					...(await readAccountIdentity(agentId, home.accountId)),
+				})),
+			),
+		),
+	);
+	return perAgent.flat();
+}
 
 export interface AgentRunEvent {
 	runId: string;
@@ -213,35 +232,49 @@ export async function openAgentTerminal(
 	accountId?: string,
 	swarmLead?: import("@/shared/lib/agents/launch-extras").LeadExtras,
 ): Promise<{ runId: string }> {
-	if (swarmLead && (swarmLead.agentId !== agentId || resumeSessionId !== undefined || hidden))
-		throw new Error("Swarm access requires a fresh lead of the chosen agent.");
+	if (swarmLead && (swarmLead.agentId !== agentId || hidden))
+		throw new Error("Swarm access requires a lead of the chosen agent.");
 	const [, definition] = await Promise.all([watchAgents(), getAgentDefinition(agentId)]);
 	if (!definition) {
 		throw new Error(`Unknown agent: ${agentId}`);
 	}
 
 	const resume = resumeSessionId ? resumeArgs(agentId, resumeSessionId) : null;
+	const pinnedSessionId = agentId === "claude" ? (resumeSessionId ?? crypto.randomUUID()) : undefined;
 
 	// Findings from the app's own analysis, wired into this session only.
-	const lint = await prepareSessionLint(agentId, projectPath);
+	const [lint, account] = await Promise.all([
+		prepareSessionLint(agentId, projectPath),
+		accountId ??
+			accountOfSession(agentId, projectPath, resumeSessionId).then(
+				async (found) => found ?? (await listAgentAccounts()).activeId,
+			),
+	]);
 
 	const extras = launchExtrasFor(agentId);
-
-	const account =
-		accountId ??
-		(await accountOfSession(agentId, projectPath, resumeSessionId)) ??
-		(await listAgentAccounts()).activeId;
 
 	const runId = await startPty({
 		command: definition.binary,
 		beforeStart: swarmLead,
-		args: [...definition.args, ...extras.args, ...(resume ?? []), ...lint.args],
+		args: [
+			...definition.args,
+			...extras.args,
+			...(resume ?? []),
+			...(pinnedSessionId && !resume ? ["--session-id", pinnedSessionId] : []),
+			...lint.args,
+		],
 		cwd: projectPath,
 		scriptName: definition.label,
 		cols,
 		rows,
 		env: { ...lint.env, ...extras.env, ...(await accountEnvFor(agentId, account)) },
-		tags: { kind: AGENT_TAG, agentId, hidden: String(hidden), accountId: account },
+		tags: {
+			kind: AGENT_TAG,
+			agentId,
+			hidden: String(hidden),
+			accountId: account,
+			...(pinnedSessionId ? { sessionId: pinnedSessionId } : {}),
+		},
 	});
 
 	remember(runId, projectPath, definition.label, hidden);

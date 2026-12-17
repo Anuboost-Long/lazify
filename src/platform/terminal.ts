@@ -23,6 +23,7 @@ export interface PtySessionInfo {
 	projectName: string;
 	pid: number;
 	startedAt: string;
+	sessionId?: string;
 }
 
 export interface StartPtyOptions {
@@ -129,6 +130,7 @@ export async function listPtySessions(): Promise<PtySessionInfo[]> {
 				projectName: projectPath.slice(projectPath.lastIndexOf("/") + 1),
 				pid: session.pid ?? 0,
 				startedAt: new Date(session.startedAtMs).toISOString(),
+				sessionId: session.metadata.sessionId,
 			};
 		});
 }

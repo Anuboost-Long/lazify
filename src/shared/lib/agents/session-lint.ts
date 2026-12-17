@@ -30,6 +30,34 @@ export interface AgentSessionLint {
 
 const NONE: AgentSessionLint = { args: [], env: {} };
 
+/** Lets the terminal open before the language servers compete with it for the machine. */
+const WARM_DELAY_MS = 3_000;
+
+let sharedFiles: Promise<{ clientPath: string; settingsPath: string }> | undefined;
+
+async function writeSharedFiles() {
+	const folder = path.join(await appTempPath(), "lazify-agent-lint");
+	const clientPath = path.join(folder, "lint.cjs");
+	const settingsPath = path.join(folder, "claude-settings.json");
+
+	await createFolder(folder);
+	await Promise.all([
+		writeTextFile(clientPath, LINT_CLIENT_SOURCE),
+		writeTextFile(settingsPath, JSON.stringify(claudeSettings(clientPath), null, 2)),
+	]);
+
+	return { clientPath, settingsPath };
+}
+
+function sharedLintFiles() {
+	sharedFiles ??= writeSharedFiles().catch((error: unknown) => {
+		sharedFiles = undefined;
+		throw error;
+	});
+
+	return sharedFiles;
+}
+
 function guideFor(automatic: boolean): string {
 	const analysis =
 		"This project is open in Lazify, which runs SonarQube for IDE and Tailwind CSS analysis on the files you edit.";
@@ -64,26 +92,23 @@ function claudeSettings(clientPath: string) {
  * Prepares one session's lint bridge. Answers a no-op when the bridge cannot
  * be bound — an agent that cannot see findings still has to open.
  *
- * The script and Claude's settings are the same for every session, so one copy
- * of each is written over itself; what differs per session travels in `env`.
+ * The script and Claude's settings are the same for every session, so they are
+ * written once per run and reused; what differs per session travels in `env`.
  */
-export async function prepareSessionLint(
-	agentId: string,
-	projectPath: string,
-): Promise<AgentSessionLint> {
+export async function prepareSessionLint(agentId: string, projectPath: string): Promise<AgentSessionLint> {
 	const bridge = await ensureLintBridge();
 
 	if (!bridge) return NONE;
 
-	const folder = path.join(await appTempPath(), "lazify-agent-lint");
-	const clientPath = path.join(folder, "lint.cjs");
+	let files: Awaited<ReturnType<typeof sharedLintFiles>>;
 
 	try {
-		await createFolder(folder);
-		await writeTextFile(clientPath, LINT_CLIENT_SOURCE);
+		files = await sharedLintFiles();
 	} catch {
 		return NONE;
 	}
+
+	const { clientPath, settingsPath } = files;
 
 	const automatic = agentId === "claude";
 
@@ -98,19 +123,11 @@ export async function prepareSessionLint(
 	};
 
 	// The first analysis of a project pays for the language server starting up.
-	// Spending that now, while the agent is still reading its prompt, keeps it
+	// Spending that soon, while the agent is still reading its prompt, keeps it
 	// off the agent's first edit.
-	void warmLintEngines(projectPath);
+	setTimeout(() => void warmLintEngines(projectPath), WARM_DELAY_MS);
 
 	if (!automatic) return { args: [], env };
-
-	const settingsPath = path.join(folder, "claude-settings.json");
-
-	try {
-		await writeTextFile(settingsPath, JSON.stringify(claudeSettings(clientPath), null, 2));
-	} catch {
-		return { args: [], env };
-	}
 
 	return {
 		args: ["--settings", settingsPath, "--append-system-prompt", guideFor(true)],

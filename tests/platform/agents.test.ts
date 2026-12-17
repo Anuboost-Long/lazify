@@ -132,13 +132,17 @@ describe("platform agents", () => {
 
 		expect(fake.sessions.get("t1")).toMatchObject({
 			command: "/usr/local/bin/claude",
-			args: [],
+			args: ["--session-id", expect.stringMatching(/^[0-9a-f-]{36}$/)],
 			cwd: "/work/web",
 			cols: 120,
 			rows: 30,
 			label: "Claude",
-			metadata: { kind: "agent", agentId: "claude", hidden: "false" },
+			metadata: { kind: "agent", agentId: "claude", hidden: "false", sessionId: expect.any(String) },
 		});
+		expect(fake.sessions.get("t1")?.args[1]).toBe(fake.sessions.get("t1")?.metadata.sessionId);
+		expect(fake.sessions.get("t2")?.metadata.sessionId).toBe("abc-123");
+		expect(fake.sessions.get("t2")?.args).toEqual(["--resume", "abc-123"]);
+		expect(fake.sessions.get("t3")?.metadata.sessionId).toBeUndefined();
 		expect(fake.sessions.get("t2")).toMatchObject({ args: ["--resume", "abc-123"], cols: 100, rows: 40 });
 		expect(fake.sessions.get("t3")).toMatchObject({ command: "codex", args: ["resume", "s-9"] });
 	});
@@ -355,6 +359,7 @@ describe("opt-in Codex swarm lead", () => {
 		let generation = 0;
 		vi.stubGlobal("crypto", {
 			getRandomValues: (bytes: Uint8Array) => bytes.fill(++generation),
+			randomUUID: () => "00000000-0000-4000-8000-000000000000",
 		});
 		const subscribe = () => () => {};
 		vi.stubGlobal("lazify", {
@@ -381,7 +386,6 @@ describe("opt-in Codex swarm lead", () => {
 			expect(await handlers[0](request)).toMatchObject({ status: 200 });
 			const option = server.leadLaunch("codex");
 			await expect(launch(option, "claude")).rejects.toThrow();
-			await expect(launch(option, "codex", "resume")).rejects.toThrow();
 			const [, launched] = await Promise.all([launch(), launch(option), launch(undefined, "codex", "resume")]);
 			await expect(launch(option)).rejects.toThrow();
 			const starts = start.mock.calls.map(([input]) => input);

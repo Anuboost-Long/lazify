@@ -31,6 +31,7 @@ let calls: SwarmCall[];
 let host: SwarmHost;
 let handle: ReturnType<typeof swarmMcpHandler>;
 const written: [string, string][] = [];
+const started: { sourceId: string; accountId?: string }[] = [];
 const stopped: string[] = [];
 
 function makeHost(): SwarmHost {
@@ -40,9 +41,16 @@ function makeHost(): SwarmHost {
 			{ id: "claude", label: "Claude", available: true },
 			{ id: "codex", label: "Codex", available: false },
 		],
+		accounts: async () => [
+			{ id: "ccpg", label: "CCPG" },
+			{ id: "infinity", label: "Infinity" },
+		],
 		launcher: {
 			createWorkspace: (input) => ({ ...input, id: `swarm-${++runCount}`, createdAt: "now" }),
-			start: async (input) => `run-${input.title}-${runCount}`,
+			start: async (input) => {
+				started.push({ sourceId: input.sourceId, accountId: input.accountId });
+				return `run-${input.title}-${runCount}`;
+			},
 		},
 		write: async (runId, text, valid) => {
 			if (!valid()) return false;
@@ -113,6 +121,7 @@ beforeEach(() => {
 	} as never;
 	calls = [];
 	written.length = 0;
+	started.length = 0;
 	stopped.length = 0;
 	host = makeHost();
 	handle = swarmMcpHandler(TOKEN, host, (call) => calls.push(call));
@@ -166,6 +175,7 @@ describe("swarm MCP transport", () => {
 			"swarm_projects",
 			"swarm_agents",
 			"swarm_start",
+			"swarm_list",
 			"swarm_status",
 			"swarm_wait",
 			"swarm_read",
@@ -217,6 +227,46 @@ describe("a lead agent allocating its own subagents", () => {
 
 		expect(calls.map((call) => [call.tool, call.outcome])).toContainEqual(["swarm_start", "done"]);
 		expect(JSON.stringify(calls)).not.toContain(TOKEN);
+	});
+
+	it("runs the workers under the named account and says so in the approval", async () => {
+		let asked: unknown;
+		const stop = subscribeApprovals(() => {
+			const next = pendingApprovals()[0];
+			if (!next) return;
+			stop();
+			asked = next.request;
+			answerApproval(next.id, "approved");
+		});
+		const start = await tool("swarm_start", twoWorkers({ account: "infinity" }));
+		expect(start.isError).toBe(false);
+		expect(started).toEqual([
+			{ sourceId: "claude", accountId: "infinity" },
+			{ sourceId: "claude", accountId: "infinity" },
+		]);
+		expect(asked).toMatchObject({ kind: "start", agentLabel: "Claude", accountLabel: "Infinity" });
+	});
+
+	it("matches an account by its name too, ignoring case", async () => {
+		userAnswers("approved");
+		await tool("swarm_start", twoWorkers({ account: "ccpg" }));
+		userAnswers("approved");
+		await tool("swarm_start", twoWorkers({ account: "CcPg", operation: "Again" }));
+		expect(started.map((entry) => entry.accountId)).toEqual(["ccpg", "ccpg", "ccpg", "ccpg"]);
+	});
+
+	it("starts nothing and lists the choices when the account is unknown", async () => {
+		const start = await tool("swarm_start", twoWorkers({ account: "work" }));
+		expect(start.isError).toBe(true);
+		expect(start.text).toMatch(/"work" isn't an account Lazify knows. Available: CCPG, Infinity/);
+		expect(started).toEqual([]);
+		expect(pendingApprovals()).toEqual([]);
+	});
+
+	it("leaves the account to the picker when none is named", async () => {
+		userAnswers("approved");
+		await tool("swarm_start", twoWorkers());
+		expect(started.every((entry) => entry.accountId === undefined)).toBe(true);
 	});
 
 	it("messages a live worker after approval and writes it to that session", async () => {

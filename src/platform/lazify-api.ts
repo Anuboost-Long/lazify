@@ -125,6 +125,10 @@ export interface LazifyApi {
 	setActiveAgentAccount: (accountId: string) => Promise<void>;
 	addAgentAccount: (label: string) => Promise<AgentAccount>;
 	removeAgentAccount: (accountId: string) => Promise<void>;
+	renameAgentAccount: (accountId: string, label: string) => Promise<void>;
+	listAccountDetails: () => Promise<
+		{ agentId: string; accountId: string; folder: string; email: string | null; plan: string | null }[]
+	>;
 	onAgentActivity: (callback: (event: AgentActivityEvent) => void) => () => void;
 	readCollectionDoc: (
 		projectPath: string,

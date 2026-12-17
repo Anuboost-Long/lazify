@@ -1,6 +1,31 @@
 # AI assistance mode
 
-Status: proposed. Nothing is implemented. Open decisions are listed at the end.
+Status: voice input and the floating assistant are built; real-microphone behaviour is unverified.
+
+## Floating assistant
+
+- A floating card on the Agents page (fixed, `z-40`, below modals). Drag it by
+  its header; arrow keys nudge it; the minus button folds it to a pill. Its
+  position is saved in `localStorage` and clamped to the window.
+- No live lead: the card lists leadable agents and starts one in the page's
+  current project. Starting turns swarm access on first.
+- Live lead: **hands-free**. "Start listening" opens the microphone and keeps it
+  open. When you pause for 1.2 s after speaking, the phrase is transcribed and
+  typed into the lead, then listening resumes. No hold, no confirm click.
+  "Stop listening" closes the mic. A transcript that arrives after you stopped
+  is shown for review instead of being sent.
+- Silence detection is `src/platform/speech-gate.ts` (level threshold, 300 ms
+  minimum speech, 20 s wait before a silent clip is dropped and restarted).
+  Speech while a phrase is being transcribed is not captured (file-based
+  engine); the gap is short for brief phrases.
+- A real failure (microphone refused, busy engine, missing lead) stops
+  listening and says why. "Nothing heard" restarts quietly.
+- Because nothing is confirmed before sending, misheard text goes straight to
+  the lead. `swarm_start` and message approvals still gate everything it does.
+- Target is the lead itself (`leaderFor` + `isCurrentLeader`), so it works before
+  the lead has started any swarm. A lead that exits or is replaced fails closed.
+- The assistant is the most recently launched live lead. The in-tab mic bar was
+  removed; hold-to-talk (`AssistantVoice`, `VoiceControl`) is unused for now.
 
 ## Intent
 

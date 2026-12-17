@@ -191,6 +191,8 @@ export function AppShell() {
 		location.pathname === appRoute.home ||
 		// Code Atlas is one 3D world that fills the pane, with its own side panels.
 		location.pathname === appRoute.atlas ||
+		// Settings keeps its menu still and scrolls only the section beside it.
+		location.pathname === appRoute.settings ||
 		// Tools are workbenches: they fill the window and scroll their own panes,
 		// rather than sitting as a card in a scrolling page.
 		location.pathname.startsWith(`${appRoute.tools}/`);

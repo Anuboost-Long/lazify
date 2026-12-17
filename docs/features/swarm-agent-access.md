@@ -73,6 +73,11 @@ No agent we launch (Claude Code, Codex) emits a "task complete" event. The
 nearest hook, Claude Code's Stop hook, fires whenever the agent stops to wait,
 which is the same as idle. So the only explicit signal is one the worker prints.
 
+- `swarm_start` takes an optional `account`: the id or name of a login from the
+  account picker. Every worker then runs under it (`openAgentTerminal`'s account),
+  the approval dialog names it, and an unknown name is refused with the available
+  ones. Omitted, the workers use the account last chosen in the picker, as before.
+  Written and tested with fake terminals; not yet exercised in a rebuilt app.
 - `swarm_start` takes `reportCompletion` (default **false**, so the instruction
   is byte-identical to a hand-started swarm). When true, each worker's
   instruction gets one extra paragraph and a private random 16-hex code:
@@ -286,7 +291,7 @@ test verifies the installed Codex runtime's handling of child processes.
 
 The no-op test showed two visible completion lines while swarm_status stayed
 pending. The previous reader discarded cursor movement, which can erase both
-word gaps and row boundaries. swarm-terminal-text.ts now decodes these per
+word gaps and row boundaries. swarm-screen.ts (a headless terminal emulator) now decodes these per
 worker across chunks for swarm-runs.ts. A change of row or newline completes
 a row. Styling, horizontal movement and the end of a synchronized update
 alone do not. Detection keeps incomplete rows separate from swarm_read's

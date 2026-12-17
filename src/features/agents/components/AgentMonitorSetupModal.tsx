@@ -57,8 +57,13 @@ export function AgentMonitorSetupModal({
 	onBackFromAgentRoute,
 }: Readonly<AgentMonitorSetupModalProps>) {
 	const { t } = useTranslation();
-	const [stage, setStage] = useState<SetupStage>("project");
-	const [project, setProject] = useState<SyncedWorkspaceProject | null>(null);
+	const [chosenStage, setStage] = useState<SetupStage>("project");
+	const [picked, setProject] = useState<SyncedWorkspaceProject | null>(null);
+	const onlyProject = projects.length === 1 ? projects[0] : null;
+	const project = picked ?? onlyProject;
+	const firstStage: SetupStage = onlyProject ? "source" : "project";
+	const stage = chosenStage === "project" ? firstStage : chosenStage;
+	const skippedSteps = onlyProject ? 1 : 0;
 	const [query, setQuery] = useState("");
 
 	const [scripts, setScripts] = useState<Record<string, string> | null>(null);
@@ -129,7 +134,7 @@ export function AgentMonitorSetupModal({
 				<header ref={headerRef} className="shrink-0 border-b border-border px-5 pb-4 pt-4">
 					<div className="flex items-start justify-between gap-4">
 						<div className="flex min-w-0 items-start gap-3">
-							{modalStage === "project" ? (
+							{modalStage === firstStage ? (
 								<span aria-hidden className="mt-0.5 h-9 w-9 shrink-0" />
 							) : (
 								<button
@@ -173,12 +178,12 @@ export function AgentMonitorSetupModal({
 
 					<div className="mt-4">
 						<SetupSteps
-							current={modalStage === "agent" ? 2 : STAGE_INDEX[modalStage]}
+							current={(modalStage === "agent" ? 2 : STAGE_INDEX[modalStage]) - skippedSteps}
 							steps={[
 								t(translation.Agents.MonitorStepProject),
 								t(translation.Agents.MonitorStepSource),
 								t(translation.Agents.MonitorStepScript),
-							]}
+							].slice(skippedSteps)}
 						/>
 					</div>
 

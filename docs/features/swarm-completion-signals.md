@@ -32,7 +32,7 @@ swarm:
    "timeout"`. Needs no new channel, so it also serves callers that are not
    launched leaders.
 2. **Cleaner output.** Collapse spinner and status redraws and repeated
-   wrapped lines in `SwarmTerminalText`, so `swarm_read` pages are the
+   wrapped lines in `SwarmScreen`, so `swarm_read` pages are the
    transcript, not the screen. Cursors stay byte offsets into what is kept.
 3. **Whole completion text.** Capture the completion line across terminal
    wraps and up to the first blank line or 500 characters. It becomes
@@ -89,13 +89,13 @@ release: (runId: string) => Promise<void>;   // remove the panel, then stop the 
 ```
 
 `swarm-tools.ts` adds the `swarm_wait` and `swarm_release` tools and appends `blockedRequest` where
-it appends the completion request. `swarm-terminal-text.ts` only changes what
+it appends the completion request. `swarm-screen.ts` only changes what
 `push` returns.
 
 ## Source locations
 
 - `src/features/agents/lib/swarm/swarm-runs.ts`
-- `src/features/agents/lib/swarm/swarm-terminal-text.ts`
+- `src/features/agents/lib/swarm/swarm-screen.ts`
 - `src/features/agents/lib/swarm/swarm-tools.ts`
 - `src/features/agents/components/swarm/SwarmBridge.tsx` (host `release`: remove panel, then stop; reuse `clear` from `use-monitor-panels.ts`)
 - `tests/features/agents/swarm-completion.test.ts`, `swarm-mcp.test.ts`
@@ -120,8 +120,40 @@ it appends the completion request. `swarm-terminal-text.ts` only changes what
 
 ## Open decisions
 
-1. Push a notice into a launched leader's terminal when its swarm settles.
+1. Push a notice into a launched leader's terminal when its swarm settles. Decided: done per worker, see `swarm-done-notices.md`.
 2. Whether `swarm_wait` should also return when a worker goes `waiting` for
    input.
 3. Whether the lead should be able to release a worker that has not reported
    (today: no, use `swarm_stop`).
+
+## Closing a finished swarm
+
+When every worker has reported (or ended) and none is blocked, `SwarmBridge`
+waits 10 s and then closes each worker's panel and marks it released, as
+`swarm_release` would. The wait is the lead's window to send a follow-up with
+`swarm_message`: a worker given new work is no longer settled and is left open.
+Its tab then closes through the normal empty-tab path. Nothing is deleted and
+git is untouched. Verified with fake sessions only; not yet seen in the live app.
+
+## Surviving a reload and an access stop
+
+- Turning swarm access off (or a reload) used to forget every tracked swarm while
+  the worker sessions kept running, so nothing could close their tab. Stopping
+  access now only detaches the leader (`detachLeaders`); the workers stay tracked.
+- While any worker session is live, a record of the swarm is kept in
+  `localStorage` (`lazify.swarm.tracked`): workspace, project, operation and each
+  worker's run id, name, scope and completion code. It holds no leader, token,
+  access or output, and grants nothing.
+- After a reload, `SwarmBridge` re-adopts the workers that are still on screen
+  (`resumeSwarms`), without a leader, and replays each terminal's history so a
+  completion printed meanwhile is seen. A settled swarm then closes as above.
+- Not restored: a leader's authority. It rests on a per-launch bearer held only
+  in the leader process and in memory, and the running process cannot be handed a
+  new one, so a reloaded leader stays unable to call Lazify. Persisting the bearer,
+  or a hash that could verify it, would be persistent access and needs your explicit
+  approval.
+- Recovered, with consent: the swarm remembers only the run id of its leader (not a
+  credential). After a reload that session shows as a lost lead; once access is
+  started again, choosing it under "Lead session" restarts it in place with its
+  conversation resumed (as for any open session), and the swarms it had in the same
+  project are handed to it (`adoptSwarms`). Nothing is attached before that click.

@@ -32,7 +32,7 @@ export function ResumeSessionList({ sessions, resumable, onSelect }: Readonly<Re
 				type="button"
 				onClick={() => onSelect(session.agentId, session.sessionId)}
 				className={clsx(
-					"group relative flex items-center gap-3 border-b border-border px-4 py-2.5 pl-5 text-left last:border-b-0",
+					"group relative flex w-full items-center gap-3 border-b border-border px-4 py-2.5 pl-5 text-left last:border-b-0",
 					"transition-colors duration-150 hover:bg-accent/5",
 				)}
 			>

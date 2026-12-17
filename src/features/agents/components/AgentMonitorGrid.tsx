@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { monitorLabels } from "@/features/agents/components/monitor/monitor-labels";
@@ -22,7 +22,6 @@ import { usePanelResize } from "../hooks/use-panel-resize";
 import { launchSwarm } from "../lib/swarm/swarm-plan";
 import { AgentMonitorPanel } from "./AgentMonitorPanel";
 import { AgentMonitorSlot } from "./AgentMonitorSlot";
-import { AssistantVoiceHost } from "./assistant/AssistantVoiceHost";
 import { MonitorModals } from "./monitor/MonitorModals";
 import { MonitorProjects, MonitorTasks, monitorProjects } from "./monitor/MonitorNavigation";
 import { SwarmLaunchModal } from "./monitor/SwarmLaunchModal";
@@ -124,7 +123,10 @@ export function AgentMonitorGrid({
 	const launchProjects = projectPath ? projects.filter((item) => item.projectPath === projectPath) : projects;
 	const groups = new Map(workspaces.map((task) => [task.id, task]));
 	const width = useMonitorWidth(gridRef);
-	const grid = monitorGrid(width, columns, visiblePanels, resizing);
+	const grid = useMemo(
+		() => monitorGrid(width, columns, visiblePanels, resizing),
+		[width, columns, visiblePanels, resizing],
+	);
 
 	const openSizeChooser = useCallback((runId: string) => setSizingRunId(runId), []);
 	const openRenameDialog = useCallback((runId: string) => setRenamingRunId(runId), []);
@@ -212,7 +214,6 @@ export function AgentMonitorGrid({
 						workspace={activeWorkspace}
 						panel={contact || undefined}
 					/>
-					{contact && <AssistantVoiceHost key={activeWorkspace.id + ":" + contact.runId} workspace={activeWorkspace} />}
 				</>
 			)}
 			<div className="flex min-h-0 flex-1">

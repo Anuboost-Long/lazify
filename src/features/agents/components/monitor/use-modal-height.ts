@@ -25,11 +25,24 @@ export function useModalHeight(open: boolean, dependencies: DependencyList) {
 			setHeight(Math.min(maxHeight, headerHeight + bodyHeight));
 		};
 
-		const frame = requestAnimationFrame(measure);
 		const observer = new ResizeObserver(measure);
+		let frame = 0;
 
-		if (headerRef.current) observer.observe(headerRef.current);
-		if (bodyRef.current) observer.observe(bodyRef.current);
+		const attach = () => {
+			const { current: header } = headerRef;
+			const { current: body } = bodyRef;
+
+			if (!header || !body) {
+				frame = requestAnimationFrame(attach);
+				return;
+			}
+
+			measure();
+			observer.observe(header);
+			observer.observe(body);
+		};
+
+		frame = requestAnimationFrame(attach);
 
 		return () => {
 			cancelAnimationFrame(frame);

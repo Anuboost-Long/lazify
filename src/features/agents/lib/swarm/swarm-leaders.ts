@@ -62,6 +62,7 @@ export function reserveLeader(key: string, agentId: string) {
 
 export const callerFor = (key: string) => callers.get(key)?.leader;
 export const leaderFor = (runId: string) => runs.get(runId);
+export const liveLeaders = () => [...runs.values()];
 export const isCurrentLeader = (leader: Leader) => runs.get(leader.runId) === leader;
 
 interface ListedPanel {

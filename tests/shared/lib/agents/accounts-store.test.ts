@@ -11,8 +11,15 @@ vi.mock("@/platform/folders", () => ({
 	createFolder: async (path: string) => void createdFolders.push(path),
 }));
 
-const { accountEnvFor, agentHomes, addAgentAccount, listAgentAccounts, removeAgentAccount, setActiveAgentAccount } =
-	await import("@/shared/lib/agents/accounts-store");
+const {
+	accountEnvFor,
+	agentHomes,
+	addAgentAccount,
+	listAgentAccounts,
+	removeAgentAccount,
+	renameAgentAccount,
+	setActiveAgentAccount,
+} = await import("@/shared/lib/agents/accounts-store");
 
 beforeEach(() => {
 	files.clear();
@@ -30,6 +37,22 @@ describe("agent accounts", () => {
 
 		expect(second.id).toBe("work-2");
 		expect((await listAgentAccounts()).activeId).toBe("work-2");
+	});
+
+	it("renames only the label, so the id and folder stay", async () => {
+		await addAgentAccount("Work");
+		await renameAgentAccount("work", "  Client  ");
+
+		expect((await listAgentAccounts()).accounts).toEqual([{ id: "work", label: "Client" }]);
+		expect(await accountEnvFor("claude", "work")).toEqual({ CLAUDE_CONFIG_DIR: "/data/agent-accounts/work/claude" });
+	});
+
+	it("ignores an empty name or an unknown account when renaming", async () => {
+		await addAgentAccount("Work");
+		await renameAgentAccount("work", "   ");
+		await renameAgentAccount("ghost", "Other");
+
+		expect((await listAgentAccounts()).accounts).toEqual([{ id: "work", label: "Work" }]);
 	});
 
 	it("falls back to default when the active account is removed or unknown", async () => {

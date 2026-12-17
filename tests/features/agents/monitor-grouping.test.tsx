@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Provider } from "jotai";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/i18n/i18n";
 import { AgentMonitorGrid } from "@/features/agents/components/AgentMonitorGrid";
 import { loadWallLayout, saveWallLayout } from "@/features/agents/hooks/monitor-session-registry";
@@ -23,6 +23,7 @@ vi.mock("@/features/agents/hooks/use-monitor-account", () => ({ useMonitorAccoun
 afterEach(() => {
 	cleanup();
 	forgetAllRestarts();
+	vi.useRealTimers();
 	localStorage.clear();
 	vi.unstubAllGlobals();
 });
@@ -472,7 +473,7 @@ it("shows only panel paths, preserves cold selection, offers all synced launch p
 	expect(loadWallLayout().workspaces?.A).toBeUndefined();
 });
 
-it("keeps a task tab when its last panel is gone", async () => {
+it("closes a task tab when its last panel is gone", async () => {
 	const task = { ...workspace("A"), kind: "task" as const };
 	saveWallLayout({
 		refs: { a: { runId: "a", workspaceId: "A", order: 0, size: "wide" } },
@@ -486,7 +487,83 @@ it("keeps a task tab when its last panel is gone", async () => {
 	const wall = await mount([], session, true);
 	await wall.snapshot("a");
 	wall.kill("a");
-	expect(loadWallLayout().workspaces?.A).toEqual(task);
+	expect(loadWallLayout().workspaces?.A).toBeUndefined();
+});
+
+const taskLayout = (refs: Record<string, { runId: string; workspaceId: string; order: number; size: "wide" }>) => {
+	saveWallLayout({
+		refs,
+		workspaces: { A: { ...workspace("A"), kind: "task" as const } },
+		activeWorkspaceId: "A",
+		activeProjectPath: "/demo",
+		activeRunId: "a",
+		columns: "auto",
+		monitorMode: true,
+	});
+};
+
+it("keeps a tab when a worker is restarting, and the task data with it", async () => {
+	taskLayout({ a: { runId: "a", workspaceId: "A", order: 0, size: "wide" } });
+	const wall = await mount([], session, true);
+	await wall.snapshot("a");
+	beginRestart("a");
+	wall.kill("a");
+	expect(loadWallLayout().workspaces?.A).toEqual({ ...workspace("A"), kind: "task" });
+	expect(loadWallLayout().refs.a?.workspaceId).toBe("A");
+	endRestart("a");
+});
+
+it("keeps a tab while another worker is still placed in it", async () => {
+	taskLayout({
+		a: { runId: "a", workspaceId: "A", order: 0, size: "wide" },
+		restoring: { runId: "restoring", workspaceId: "A", order: 1, size: "wide" },
+	});
+	beginRestart("restoring");
+	const wall = await mount([], session, true);
+	await wall.snapshot("a");
+	wall.kill("a");
+	expect(loadWallLayout().workspaces?.A).toBeDefined();
+	expect(loadWallLayout().refs.restoring?.workspaceId).toBe("A");
+	endRestart("restoring");
+});
+
+describe("tabs that are already empty", () => {
+	const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+	const emptyTabs = (createdAt: string) => {
+		saveWallLayout({
+			refs: { a: { runId: "a", order: 0, size: "wide" } },
+			workspaces: { Stale: { ...workspace("Stale"), createdAt }, Busy: { ...workspace("Busy"), createdAt } },
+			activeWorkspaceId: null,
+			activeProjectPath: "/demo",
+			activeRunId: null,
+			columns: "auto",
+			monitorMode: true,
+		});
+	};
+
+	it("closes old empty tabs once a listing shows live sessions, leaving the session alone", async () => {
+		emptyTabs(ago(60 * 60 * 1000));
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const wall = await mount([], session, true);
+		await wall.snapshot("a");
+		expect(Object.keys(loadWallLayout().workspaces ?? {})).toEqual(["Stale", "Busy"]);
+		await act(async () => vi.advanceTimersByTime(31_000));
+		expect(loadWallLayout().workspaces).toEqual({});
+		expect(Object.keys(loadWallLayout().refs)).toEqual(["a"]);
+	});
+
+	it("keeps a tab that was just created, and everything while the listing is empty", async () => {
+		emptyTabs(ago(1000));
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const wall = await mount([], session, true);
+		await wall.snapshot("a");
+		await act(async () => vi.advanceTimersByTime(31_000));
+		expect(Object.keys(loadWallLayout().workspaces ?? {})).toEqual(["Stale", "Busy"]);
+		emptyTabs(ago(60 * 60 * 1000));
+		await wall.snapshot();
+		await act(async () => vi.advanceTimersByTime(31_000));
+		expect(Object.keys(loadWallLayout().workspaces ?? {})).toEqual(["Stale", "Busy"]);
+	});
 });
 
 it("keeps case-distinct paths separate through restart and falls back after confirmed disappearance", async () => {

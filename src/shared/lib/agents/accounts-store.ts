@@ -83,6 +83,17 @@ export async function addAgentAccount(label: string): Promise<AgentAccount> {
 	return account;
 }
 
+export async function renameAgentAccount(accountId: string, label: string): Promise<void> {
+	const name = label.trim();
+	if (!name) return;
+
+	const file = await read();
+	await write({
+		...file,
+		accounts: file.accounts.map((account) => (account.id === accountId ? { ...account, label: name } : account)),
+	});
+}
+
 export async function removeAgentAccount(accountId: string): Promise<void> {
 	const file = await read();
 	await write({

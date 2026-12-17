@@ -4,16 +4,25 @@ import { useCallback, useEffect, useRef } from "react";
 import { sendWorkerInput } from "@/features/agents/lib/swarm/swarm-input";
 import {
 	isCurrentLeader,
+	leaderFor,
 	matchingPanel,
 	reconcileLeaders,
 	revokeLeader,
 	type LeadLaunch,
 } from "@/features/agents/lib/swarm/swarm-leaders";
 import type { WorkerReady } from "@/features/agents/lib/swarm/swarm-plan";
-import { trackedSwarm } from "@/features/agents/lib/swarm/swarm-runs";
+import { adoptSwarms, trackedSwarm } from "@/features/agents/lib/swarm/swarm-runs";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import { scriptLabel } from "@/shared/lib/environment/sub-projects";
-import { isRestarting, onRunReplaced } from "@/shared/terminal";
+import {
+	announceReplacement,
+	beginRestart,
+	disposeRun,
+	endRestart,
+	isRestarting,
+	onRunReplaced,
+	rebindRun,
+} from "@/shared/terminal";
 import { overflowScreens, readingShape, routineWork } from "@/shared/terminal/terminal-pool";
 
 import { useLeadership } from "../components/swarm/LeaderContact";
@@ -69,6 +78,8 @@ export interface MonitorPanel {
 
 	workspaceId?: string;
 	swarmRole?: "leader" | "worker";
+
+	sessionId?: string;
 }
 
 const layoutAtom = atom<MonitorWallLayout>(loadWallLayout());
@@ -77,7 +88,7 @@ const panelsAtom = atom<MonitorPanel[]>([]);
 const listingVersionAtom = atom(0);
 
 function toPanel(
-	session: { runId: string; scriptName: string; projectPath: string; projectName: string },
+	session: { runId: string; scriptName: string; projectPath: string; projectName: string; sessionId?: string },
 	agents: AgentDescriptor[],
 	size: MonitorPanelSize,
 	title: string | undefined,
@@ -103,7 +114,21 @@ function toPanel(
 		dimensions,
 		workspaceId,
 		swarmRole,
+		sessionId: session.sessionId,
 	};
+}
+
+const EMPTY_TAB_GRACE_MS = 10 * 60 * 1000;
+const EMPTY_TAB_RECHECK_MS = 30_000;
+
+function dropEmptyWorkspaces(layout: MonitorWallLayout) {
+	const placed = new Set(Object.values(layout.refs).map((ref) => ref.workspaceId));
+	for (const workspace of Object.values(layout.workspaces ?? {})) {
+		const age = Date.now() - Date.parse(workspace.createdAt);
+		if (placed.has(workspace.id) || trackedSwarm(workspace.id) || !(age > EMPTY_TAB_GRACE_MS)) continue;
+		delete layout.workspaces?.[workspace.id];
+		if (layout.activeWorkspaceId === workspace.id) layout.activeWorkspaceId = null;
+	}
 }
 
 export function useMonitorPanels() {
@@ -132,6 +157,24 @@ export function useMonitorPanels() {
 		[setLayout],
 	);
 
+	const emptyTabTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	/** A restart or a late session listing can empty a tab for a moment; only one still empty later is closed. */
+	const scheduleEmptyTabCheck = useCallback(() => {
+		clearTimeout(emptyTabTimer.current);
+		emptyTabTimer.current = setTimeout(async () => {
+			const listed = await globalThis.lazify.listSessions().catch(() => null);
+			const panels = store.get(panelsAtom);
+			if (!listed || pendingStartsRef.current > 0 || panels.some((panel) => isRestarting(panel.runId))) return;
+			const stored = loadWallLayout();
+			const before = Object.keys(stored.workspaces ?? {}).length;
+			const live = new Set([...listed.map((session) => session.runId), ...panels.map((panel) => panel.runId)]);
+			const next = pruneLayout(stored, live);
+			dropEmptyWorkspaces(next);
+			if (Object.keys(next.workspaces ?? {}).length !== before) commitLayout(next);
+		}, EMPTY_TAB_RECHECK_MS);
+	}, [commitLayout, store]);
+	useEffect(() => () => clearTimeout(emptyTabTimer.current), []);
+
 	const sync = useCallback(async () => {
 		invalidateListings();
 		const version = store.get(listingVersionAtom);
@@ -144,6 +187,8 @@ export function useMonitorPanels() {
 		// an empty wall. Keep placements only, never create panels from storage.
 		if (!sessions.length && !current.length) {
 			setLayout(stored);
+			// Still empty after a while means no session survived, so leftover task tabs can go.
+			if (Object.keys(stored.workspaces ?? {}).length) scheduleEmptyTabCheck();
 			return;
 		}
 
@@ -160,6 +205,8 @@ export function useMonitorPanels() {
 				pruned.refs[runId] = { ...ref, workspaceId: undefined };
 			}
 		}
+
+		if (sessions.length) scheduleEmptyTabCheck();
 
 		const next = sessions
 			.map((session) =>
@@ -183,7 +230,7 @@ export function useMonitorPanels() {
 		reconcileLeaders(next);
 		setPanels(next);
 		commitLayout(reconcileSelection(pruned, next));
-	}, [commitLayout, invalidateListings, setLayout, setPanels, store]);
+	}, [commitLayout, invalidateListings, scheduleEmptyTabCheck, setLayout, setPanels, store]);
 
 	useEffect(() => {
 		void sync();
@@ -195,6 +242,7 @@ export function useMonitorPanels() {
 			kind: "agent" | "script";
 
 			sourceId: string;
+			accountId?: string;
 			resumeSessionId?: string;
 			workspaceId?: string;
 			title?: string;
@@ -215,7 +263,7 @@ export function useMonitorPanels() {
 								undefined,
 								input.resumeSessionId,
 								undefined,
-								undefined,
+								input.accountId,
 								input.swarmLead,
 							)
 						: await globalThis.lazify.runScript(input.projectPath, input.sourceId);
@@ -265,6 +313,117 @@ export function useMonitorPanels() {
 		[commitLayout, setLayout, store, sync],
 	);
 
+	const promote = useCallback(
+		async (
+			runId: string,
+			lead: LeadLaunch,
+			instruction?: string,
+			onRefused?: (reason: string) => void,
+		): Promise<string | null> => {
+			const refuse = (reason: string) => {
+				console.warn(`[swarm] cannot make ${runId} the lead: ${reason}`);
+				onRefused?.(reason);
+				return null;
+			};
+			const panel = store.get(panelsAtom).find((candidate) => candidate.runId === runId);
+			const sameAgentHere = store
+				.get(panelsAtom)
+				.filter(
+					(candidate) =>
+						candidate.kind === "agent" &&
+						!candidate.exited &&
+						candidate.sourceId === panel?.sourceId &&
+						candidate.projectPath === panel.projectPath,
+				);
+			const ref = loadWallLayout().refs[runId];
+			// Only a session whose id Lazify recorded at launch is known to hold a particular
+			// conversation; the newest transcript could belong to anything.
+			const refusal = !panel
+				? "This session is no longer open. Pick another one."
+				: panel.kind !== "agent" || panel.exited
+					? "This session has ended. Start a new one."
+					: panel.sourceId !== lead.agentId
+						? "This session runs a different agent than the one chosen to lead."
+						: panel.workspaceId
+							? "This session is a swarm worker, so it can't lead."
+							: ref?.swarmRole && !(ref.swarmRole === "leader" && !leaderFor(runId))
+								? ref.swarmRole === "leader"
+									? "This session is already leading a swarm."
+									: "This session is a swarm worker, so it can't lead."
+								: !panel.sessionId
+									? "Lazify didn't start this session, so it can't restart it as the lead. Launch a new lead instead."
+									: sameAgentHere.some((other) => other.runId !== runId && other.sessionId === panel.sessionId)
+										? "Another open session holds this same conversation. Close one of them and try again."
+										: undefined;
+			if (refusal || !panel) {
+				lead.cancel();
+				return refuse(refusal ?? "This session is no longer open. Pick another one.");
+			}
+
+			beginRestart(runId);
+			let stopped = false;
+			try {
+				const accountId = (await globalThis.lazify.agentRunAccount(runId).catch(() => null)) ?? undefined;
+				const transcripts = (
+					await globalThis.lazify.listAgentSessions(panel.projectPath, undefined, accountId).catch(() => [])
+				).filter((found) => found.agentId === panel.sourceId);
+				const transcript = transcripts.find((found) => found.sessionId === panel.sessionId);
+				if (!transcript) {
+					endRestart(runId);
+					return refuse(
+						`Send this session a first message, then try again. It has no saved conversation to resume yet.`,
+					);
+				}
+
+				await globalThis.lazify.stopScript(runId);
+				stopped = true;
+				const { runId: nextRunId } = await globalThis.lazify.openAgentTerminal(
+					panel.sourceId,
+					panel.projectPath,
+					undefined,
+					undefined,
+					transcript.sessionId,
+					undefined,
+					accountId,
+					lead,
+				);
+				rebindRun(runId, nextRunId);
+				announceReplacement(runId, nextRunId);
+
+				const renamed = loadWallLayout();
+				const nextRef = renamed.refs[nextRunId] ?? { runId: nextRunId, size: "default", order: nextWallOrder(renamed) };
+				commitLayout({ ...renamed, refs: { ...renamed.refs, [nextRunId]: { ...nextRef, swarmRole: "leader" } } });
+				await sync();
+				const leader = matchingPanel(store.get(panelsAtom), {
+					runId: nextRunId,
+					agentId: panel.sourceId,
+					projectPath: panel.projectPath,
+				})
+					? lead.attach(nextRunId, panel.projectPath)
+					: undefined;
+				if (!leader) return refuse("The session restarted but didn't come back as the lead. Check Live Monitor.");
+				adoptSwarms(leader, runId);
+				if (instruction) sendWorkerInput(nextRunId, instruction, true, () => isCurrentLeader(leader));
+				return nextRunId;
+			} catch (error) {
+				console.warn(`[swarm] cannot make ${runId} the lead: restart failed`, error);
+				onRefused?.(
+					`The session couldn't restart as the lead: ${error instanceof Error ? error.message : String(error)}`,
+				);
+				if (stopped) {
+					endRestart(runId);
+					disposeRun(runId);
+					announceReplacement(runId, null);
+				} else endRestart(runId);
+				await sync();
+				return null;
+			} finally {
+				lead.cancel();
+			}
+		},
+		[commitLayout, store, sync],
+	);
+
 	const removePanel = useCallback(
 		(runId: string) => {
 			revokeLeader(runId);
@@ -279,8 +438,11 @@ export function useMonitorPanels() {
 
 			const workspaceId = current.find((panel) => panel.runId === runId)?.workspaceId;
 			const workspace = workspaceId ? next.workspaces?.[workspaceId] : undefined;
-			const emptied = workspaceId && !remaining.some((panel) => panel.workspaceId === workspaceId);
-			if (emptied && workspace && workspace.kind !== "task" && !trackedSwarm(workspaceId)?.starting) {
+			const emptied =
+				workspaceId &&
+				!remaining.some((panel) => panel.workspaceId === workspaceId) &&
+				!Object.values(next.refs).some((ref) => ref.workspaceId === workspaceId);
+			if (emptied && workspace && !trackedSwarm(workspaceId)?.starting) {
 				delete next.workspaces?.[workspaceId];
 				if (next.activeWorkspaceId === workspaceId) {
 					next.activeWorkspaceId = null;
@@ -294,10 +456,15 @@ export function useMonitorPanels() {
 
 	const clear = useCallback(
 		async (runId: string) => {
+			const alreadyExited = store.get(panelsAtom).find((panel) => panel.runId === runId)?.exited ?? false;
+			try {
+				await globalThis.lazify.stopScript(runId);
+			} catch (error) {
+				if (!alreadyExited) throw error;
+			}
 			removePanel(runId);
-			await globalThis.lazify.stopScript(runId);
 		},
-		[removePanel],
+		[removePanel, store],
 	);
 
 	/**
@@ -626,6 +793,7 @@ export function useMonitorPanels() {
 		panels,
 		sync,
 		start,
+		promote,
 		clear,
 		rename,
 		setSize,

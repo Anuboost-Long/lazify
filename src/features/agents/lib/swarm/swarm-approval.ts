@@ -14,6 +14,7 @@ export type ApprovalRequest =
 			operation: string;
 			objective: string;
 			agentLabel: string;
+			accountLabel?: string;
 			reportsCompletion: boolean;
 			workers: SwarmWorker[];
 	  }

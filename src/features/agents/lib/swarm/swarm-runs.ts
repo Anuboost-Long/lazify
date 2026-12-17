@@ -2,7 +2,7 @@ import { onRunReplaced } from "@/shared/terminal";
 
 import { clearLeaders, leaderFor, leadershipChanged, revokeLeader, type Leader } from "./swarm-leaders";
 import { COMPLETION_MARKER, MAX_CONCURRENT_SWARMS, type LaunchedWorker, type SwarmWorker } from "./swarm-plan";
-import { SwarmTerminalText } from "./swarm-terminal-text";
+import { SwarmScreen } from "./swarm-screen";
 
 export type WorkerState = "running" | "waiting" | "finished" | "failed" | "stopped" | "released";
 
@@ -18,6 +18,9 @@ interface Run extends SwarmWorker {
 	workspaceId: string;
 	state: WorkerState;
 	stopping?: boolean;
+	/** The lead has been told about this assignment's outcome. Re-armed by a follow-up. */
+	noticed?: boolean;
+	noticeTimer?: ReturnType<typeof setTimeout>;
 	lastActivity: number;
 	output: string;
 	/** Characters that scrolled out of `output`; a cursor is a count of characters since the start. */
@@ -27,11 +30,9 @@ interface Run extends SwarmWorker {
 	/** The worker's own claim that its task is done: what it printed, never inferred from idleness or exit. */
 	completion: { summary: string; at: number } | null;
 	blocked: WorkerBlock | null;
-	/** The marker line being read; its text runs on until a blank line or MAX_CAPTURE_CHARACTERS. */
-	capture: { kind: "completion" | "blocked"; start: number } | null;
-	terminal: SwarmTerminalText;
-	/** Independent of the rolling read buffer so eviction never creates a line start. */
-	unfinishedLine: string;
+	/** The marker line being read; its text runs on until the next prompt or bullet row, or MAX_CAPTURE_CHARACTERS. */
+	capture: { kind: "completion" | "blocked" } | null;
+	terminal: SwarmScreen;
 }
 
 export interface TrackedSwarm {
@@ -39,6 +40,7 @@ export interface TrackedSwarm {
 	earlyExits?: Map<string, WorkerState>;
 	summary?: string;
 	leader?: Leader;
+	formerLeaderRunId?: string;
 	workspaceId: string;
 	projectPath: string;
 	operation: string;
@@ -53,77 +55,184 @@ const LIVE: WorkerState[] = ["running", "waiting"];
 
 const runs = new Map<string, Run>();
 const swarms = new Map<string, TrackedSwarm>();
-const watchers = new Set<(workspaceId: string, blocked: boolean) => void>();
+const watchers = new Set<(workspaceId: string, blocked: boolean, done: boolean) => void>();
+const noticeListeners = new Set<(notice: WorkerNotice) => void>();
+const NOTICE_DELAY_MS = 1_000;
+export const LATE_START_MS = 20_000;
+
+export interface WorkerNotice {
+	swarm: TrackedSwarm;
+	workspaceId: string;
+	runId: string;
+	name: string;
+	state: "reported" | "finished" | "failed" | "stopped";
+	quote: string;
+}
+
+export function onWorkerNotice(listener: (notice: WorkerNotice) => void) {
+	noticeListeners.add(listener);
+	return () => {
+		noticeListeners.delete(listener);
+	};
+}
 let stopWatching: (() => void) | null = null;
 
 export function plainText(raw: string) {
-	return new SwarmTerminalText().push(raw);
+	const screen = new SwarmScreen();
+	screen.write(raw);
+	const text = screen.text();
+	screen.dispose();
+	return text;
 }
 
-function append(run: Run, text: string) {
-	run.output += text;
-	if (run.output.length > KEPT_CHARACTERS) {
-		const excess = run.output.length - KEPT_CHARACTERS;
-		run.output = run.output.slice(excess);
-		run.dropped += excess;
-	}
+/** The screen is replaced, not appended to: a cursor is a count of characters since the start of the transcript. */
+function showScreen(run: Run) {
+	const full = run.terminal.text();
+	const excess = Math.max(full.length - KEPT_CHARACTERS, 0);
+	run.output = full.slice(excess);
+	run.dropped = excess;
 }
 
 /** The code is private to this worker, so ordinary output can't match. */
 const markerLine = (marker: string, code: string) =>
 	new RegExp(`^[ \\t\u23FA\u25CF\u2022]*${marker}[ \\t]+${code}(?:[ \\t]+([^\\n]*))?\\n`, "m");
 
+const BOUNDARY_ROW = /^[❯⏺●•✻✶✳✢]/;
+const SENTENCE_END = /[.!?:)"'`]$/;
+
 function readCapture(text: string) {
 	const lines = text.split("\n").map((line) => line.trim());
-	const blank = lines.findIndex((line, index) => index > 0 && index < lines.length - 1 && !line);
+	const boundary = lines.findIndex(
+		(line, index) =>
+			index > 0 &&
+			(BOUNDARY_ROW.test(line) || (!line && index < lines.length - 1 && SENTENCE_END.test(lines[index - 1]))),
+	);
 	const joined = lines
-		.slice(0, blank < 0 ? undefined : blank)
+		.slice(0, boundary < 0 ? undefined : boundary)
 		.filter(Boolean)
 		.join(" ");
 	return {
 		text: joined.slice(0, MAX_CAPTURE_CHARACTERS),
-		closed: blank >= 0 || joined.length >= MAX_CAPTURE_CHARACTERS,
+		closed: boundary >= 0 || joined.length >= MAX_CAPTURE_CHARACTERS,
 	};
+}
+
+function lastMarker(run: Run, marker: string) {
+	if (!run.completionCode) return null;
+	return [...run.output.matchAll(new RegExp(markerLine(marker, run.completionCode), "gm"))].at(-1) ?? null;
 }
 
 function refreshCapture(run: Run) {
 	const { capture } = run;
-	if (!capture) return;
-	const { text, closed } = readCapture(run.output.slice(Math.max(capture.start - run.dropped, 0)));
+	const match = capture && lastMarker(run, capture.kind === "completion" ? COMPLETION_MARKER : BLOCKED_MARKER);
+	if (!capture || !match) return;
+	const start = match.index + match[0].length - 1 - (match[1]?.length ?? 0);
+	const { text, closed } = readCapture(run.output.slice(start));
 	if (capture.kind === "completion" && run.completion) run.completion.summary = text;
 	if (capture.kind === "blocked") run.blocked = { need: text };
 	if (closed) run.capture = null;
 }
 
 /** Finds the worker's explicit completion or blocked line. */
-function noteCompletion(run: Run, text: string) {
-	if (!run.completionCode || (run.completion && !run.capture) || !text) return;
-	const end = text.lastIndexOf("\n") + 1;
+function noteCompletion(run: Run) {
+	if (!run.completionCode || (run.completion && !run.capture)) return;
 	let newlyBlocked = false;
-	if (end && !run.completion) {
-		const region = run.unfinishedLine + text.slice(0, end);
-		const regionStart = run.dropped + run.output.length - (text.length - end) - region.length;
-		const done = markerLine(COMPLETION_MARKER, run.completionCode).exec(region);
-		const block = done ? null : markerLine(BLOCKED_MARKER, run.completionCode).exec(region);
-		const match = done ?? block;
-		if (match) {
-			const start = regionStart + match.index + match[0].length - 1 - (match[1]?.length ?? 0);
+	if (!run.completion) {
+		const done = lastMarker(run, COMPLETION_MARKER);
+		const block = done ? null : lastMarker(run, BLOCKED_MARKER);
+		if (done || (block && !run.blocked)) {
 			newlyBlocked = !done;
 			run.blocked = newlyBlocked ? { need: "" } : null;
 			if (done) run.completion = { summary: "", at: Date.now() };
-			run.capture = { kind: done ? "completion" : "blocked", start };
+			run.capture = { kind: done ? "completion" : "blocked" };
 			invalidateSummary(run);
 		}
 	}
 	refreshCapture(run);
-	// Keep the start, never the tail, of an excessively long unfinished row.
-	run.unfinishedLine = ((end ? "" : run.unfinishedLine) + text.slice(end)).slice(0, 4096);
+	if (run.completion) {
+		if (!run.capture) sendNotice(run, "reported");
+		else run.noticeTimer ??= setTimeout(() => sendNotice(run, "reported"), NOTICE_DELAY_MS);
+	}
 	notifyChange(run.workspaceId, newlyBlocked);
 }
 
-function notifyChange(workspaceId: string, blocked = false) {
-	for (const watcher of [...watchers]) watcher(workspaceId, blocked);
+function notifyChange(workspaceId: string, blocked = false, done = false) {
+	for (const watcher of [...watchers]) watcher(workspaceId, blocked, done);
+	announceSettling(workspaceId);
 }
+
+const settledListeners = new Set<(workspaceId: string) => void>();
+const announcedSettled = new Set<string>();
+
+export function onSwarmSettled(listener: (workspaceId: string) => void) {
+	settledListeners.add(listener);
+	return () => {
+		settledListeners.delete(listener);
+	};
+}
+
+function announceSettling(workspaceId: string) {
+	const swarm = swarms.get(workspaceId);
+	if (!swarm || !swarmSettled(swarm)) {
+		announcedSettled.delete(workspaceId);
+		return;
+	}
+	if (announcedSettled.has(workspaceId)) return;
+	announcedSettled.add(workspaceId);
+	for (const listener of [...settledListeners]) listener(workspaceId);
+}
+
+/** Workers that are still finished and idle once nothing in the swarm is running, blocked or stopping. */
+export function closableWhenSettled(workspaceId: string) {
+	const swarm = swarms.get(workspaceId);
+	if (!swarm || !swarmSettled(swarm)) return [];
+	return swarm.runIds.flatMap((id) => {
+		const run = runOf(workspaceId, id);
+		return run && closable(run) ? [run] : [];
+	});
+}
+
+function noticeQuote(run: Run) {
+	let quote = run.completion?.summary || currentStep(run) || "";
+	for (const secret of [COMPLETION_MARKER, BLOCKED_MARKER, run.completionCode ?? ""])
+		if (secret) quote = quote.replaceAll(secret, "");
+	return quote
+		.replace(/[\x00-\x1f\x7f-\x9f"]+/g, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 200);
+}
+
+function sendNotice(run: Run, state: WorkerNotice["state"]) {
+	clearTimeout(run.noticeTimer);
+	run.noticeTimer = undefined;
+	const swarm = swarms.get(run.workspaceId);
+	if (run.noticed || !swarm || runs.get(run.runId) !== run) return;
+	run.noticed = true;
+	const notice = {
+		swarm,
+		workspaceId: run.workspaceId,
+		runId: run.runId,
+		name: run.name,
+		state,
+		quote: noticeQuote(run),
+	};
+	for (const listener of [...noticeListeners]) listener(notice);
+	notifyChange(run.workspaceId, false, true);
+}
+
+/** A follow-up is a new assignment: its outcome needs its own notice. */
+export function rearmNotice(run: Run) {
+	clearTimeout(run.noticeTimer);
+	run.noticeTimer = undefined;
+	run.noticed = false;
+	announcedSettled.delete(run.workspaceId);
+}
+
+export const listSwarms = (leader: Leader | undefined) =>
+	[...swarms.values()]
+		.filter((swarm) => swarm.leader === leader && !swarm.starting)
+		.map((swarm) => swarmReport(swarm.workspaceId));
 
 function invalidateSummary(run: Run) {
 	const swarm = swarms.get(run.workspaceId);
@@ -144,10 +253,21 @@ function observeExit(id: string, state: WorkerState) {
 }
 
 function endState(run: Run, state: WorkerState) {
-	if (["stopped", "finished", "failed", "released"].includes(run.state)) return;
+	const ended = ["stopped", "finished", "failed", "released"].includes(run.state);
+	if (ended && !(state === "released" && run.state !== "released")) return;
 	run.state = state;
+	persistTracked();
 	invalidateSummary(run);
+	if (!run.stopping && (state === "finished" || state === "failed" || state === "stopped")) sendNotice(run, state);
 	notifyChange(run.workspaceId);
+}
+
+function ingest(run: Run, data: string) {
+	run.lastActivity = Date.now();
+	run.terminal.write(data);
+	showScreen(run);
+	noteCompletion(run);
+	if (run.state === "waiting") run.state = "running";
 }
 
 /** Listens to the sessions the swarm server started, from the moment the server starts. */
@@ -157,12 +277,7 @@ export function watchRuns() {
 	const stops = [
 		lazify.onPtyData((event) => {
 			const run = runs.get(event.runId);
-			if (!run) return;
-			run.lastActivity = Date.now();
-			const text = run.terminal.push(event.data);
-			append(run, text);
-			noteCompletion(run, text);
-			if (run.state === "waiting") run.state = "running";
+			if (run) ingest(run, event.data);
 		}),
 		lazify.onScriptStatus((event) => {
 			if (event.status === "running") return;
@@ -194,13 +309,14 @@ export function watchRuns() {
 			run.blocked = null;
 			run.capture = null;
 			run.completionCode = undefined;
+			rearmNotice(run);
 			run.output = "";
 			run.dropped = 0;
 			run.lastActivity = Date.now();
 			runs.delete(fromRunId);
 			run.runId = toRunId;
-			run.terminal = new SwarmTerminalText();
-			run.unfinishedLine = "";
+			run.terminal.dispose();
+			run.terminal = new SwarmScreen();
 			runs.set(toRunId, run);
 			const swarm = swarms.get(run.workspaceId);
 			if (swarm) swarm.runIds = swarm.runIds.map((id) => (id === fromRunId ? toRunId : id));
@@ -210,6 +326,107 @@ export function watchRuns() {
 	stopWatching = () => {
 		for (const stop of stops) stop();
 	};
+}
+
+const TRACKED_KEY = "lazify.swarm.tracked";
+
+interface PersistedSwarm {
+	workspaceId: string;
+	projectPath: string;
+	operation: string;
+	leaderRunId?: string;
+	workers: { runId: string; name: string; scope: string; completionCode?: string }[];
+}
+
+/**
+ * Only what a reload needs to pick the workers back up: no leader, no token, no
+ * access. A swarm is kept while any of its sessions is still live.
+ */
+function persistTracked() {
+	const records: PersistedSwarm[] = [...swarms.values()]
+		.filter((swarm) => !swarm.starting && swarm.runIds.some((id) => LIVE.includes(runs.get(id)?.state ?? "stopped")))
+		.map((swarm) => ({
+			workspaceId: swarm.workspaceId,
+			projectPath: swarm.projectPath,
+			operation: swarm.operation,
+			leaderRunId: swarm.leader?.runId ?? swarm.formerLeaderRunId,
+			workers: swarm.runIds.flatMap((id) => {
+				const run = runs.get(id);
+				return run && LIVE.includes(run.state)
+					? [{ runId: id, name: run.name, scope: run.scope, completionCode: run.completionCode }]
+					: [];
+			}),
+		}));
+	try {
+		if (records.length) localStorage.setItem(TRACKED_KEY, JSON.stringify(records));
+		else localStorage.removeItem(TRACKED_KEY);
+	} catch {
+		// Storage can be unavailable; tracking then simply does not survive a reload.
+	}
+}
+
+function readPersisted(): PersistedSwarm[] {
+	try {
+		const parsed: unknown = JSON.parse(localStorage.getItem(TRACKED_KEY) ?? "[]");
+		return Array.isArray(parsed) ? (parsed as PersistedSwarm[]) : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * After a reload the sessions are still running but the in-memory swarm is gone.
+ * Re-adopts the workers that are still live, without a leader, and replays their
+ * terminal history so a completion line printed meanwhile is still seen.
+ */
+export async function resumeSwarms(isLive: (runId: string) => boolean, backlog: (runId: string) => Promise<string>) {
+	const adopted: string[] = [];
+	for (const record of readPersisted()) {
+		if (swarms.has(record.workspaceId)) continue;
+		const workers = record.workers.filter((worker) => isLive(worker.runId));
+		if (!workers.length) continue;
+		const tracked = trackSwarm(
+			{ workspaceId: record.workspaceId, projectPath: record.projectPath, operation: record.operation },
+			workers,
+		);
+		tracked.formerLeaderRunId = record.leaderRunId;
+		adopted.push(...workers.map((worker) => worker.runId));
+	}
+	// Every swarm is tracked and watched before any history is awaited, so an exit
+	// during a slow replay is seen instead of leaving a worker that looks running.
+	watchRuns();
+	for (const runId of adopted) {
+		const run = runs.get(runId);
+		if (!run) continue;
+		const history = await backlog(runId).catch(() => "");
+		if (runs.get(runId) === run && history) ingest(run, history);
+	}
+	persistTracked();
+}
+
+/**
+ * Hands the leaderless swarms a leader used to own to the session that now leads
+ * in its place. Only the run id is remembered, which grants nothing: this runs
+ * after the user started access and chose to lead that exact session again.
+ */
+export function adoptSwarms(leader: Leader, formerRunId: string) {
+	let adopted = 0;
+	for (const swarm of swarms.values()) {
+		if (swarm.leader || swarm.formerLeaderRunId !== formerRunId || swarm.projectPath !== leader.projectPath) continue;
+		swarm.leader = leader;
+		delete swarm.formerLeaderRunId;
+		adopted++;
+	}
+	if (!adopted) return 0;
+	leadershipChanged();
+	persistTracked();
+	return adopted;
+}
+
+/** Stops speaking for a leader without losing the workers it started: they are still sessions on screen. */
+export function detachLeaders() {
+	clearLeaders();
+	for (const swarm of swarms.values()) delete swarm.leader;
 }
 
 export function forgetRuns() {
@@ -236,8 +453,7 @@ export function registerWorker(swarm: TrackedSwarm, worker: LaunchedWorker) {
 		completion: null,
 		blocked: null,
 		capture: null,
-		terminal: new SwarmTerminalText(),
-		unfinishedLine: "",
+		terminal: new SwarmScreen(),
 	};
 	runs.set(runId, run);
 	swarm.runIds.push(runId);
@@ -253,6 +469,7 @@ export function trackSwarm(swarm: Omit<TrackedSwarm, "runIds">, workers: Launche
 	for (const worker of workers) if (worker.runId) registerWorker(tracked, worker);
 	if (swarm.leader) leadershipChanged();
 	notifyChange(swarm.workspaceId);
+	persistTracked();
 	return tracked;
 }
 
@@ -274,12 +491,17 @@ export function runOf(workspaceId: string, runId: string) {
 	return run?.workspaceId === workspaceId ? run : null;
 }
 
+const NOT_A_STEP =
+	/^[❯›>⏺●•✻✶✳✢·\s]*$|for agents|for shortcuts|esc to interrupt|ctrl\+o|advisor tool|clau\.de|claude --resume/i;
+const READABLE_WORDS = /[A-Za-z]{3,}/;
+
 export function currentStep(run: Run) {
+	if (run.completion) return null;
 	const line = run.output
 		.split("\n")
 		.map((candidate) => candidate.trim())
-		.filter(Boolean)
-		.at(-1);
+		.reverse()
+		.find((candidate) => !NOT_A_STEP.test(candidate) && READABLE_WORDS.test(candidate));
 	return line ? line.slice(0, STEP_CHARACTERS) : null;
 }
 
@@ -288,6 +510,9 @@ const completionOf = (run: Run) => (run.completion ? "reported" : run.completion
 /** Nothing more will happen: the worker said it is done, or its session ended. */
 const settledRun = (run: Run) =>
 	!run.stopping && !(run.blocked && LIVE.includes(run.state)) && (run.completion !== null || !LIVE.includes(run.state));
+
+export const closable = (run: Run) =>
+	!run.stopping && (reusable(run) || ["finished", "failed", "stopped"].includes(run.state));
 
 export const reusable = (run: Run) => run.completion !== null && LIVE.includes(run.state) && !run.stopping;
 
@@ -329,8 +554,8 @@ export function swarmReport(workspaceId: string) {
 }
 
 /** Resolves when the swarm settles or a worker newly blocks; a swarm already settled resolves at once. */
-export function waitForChange(workspaceId: string, timeoutMs: number) {
-	type Reason = "settled" | "blocked" | "timeout";
+export function waitForChange(workspaceId: string, timeoutMs: number, stopOnWorkerDone = false) {
+	type Reason = "settled" | "blocked" | "worker_done" | "timeout";
 	const isSettled = () => {
 		const swarm = swarms.get(workspaceId);
 		return !!swarm && swarmSettled(swarm);
@@ -342,10 +567,11 @@ export function waitForChange(workspaceId: string, timeoutMs: number) {
 			watchers.delete(watcher);
 			resolve(reason);
 		};
-		const watcher = (changed: string, blocked: boolean) => {
+		const watcher = (changed: string, blocked: boolean, done: boolean) => {
 			if (changed !== workspaceId) return;
 			if (isSettled()) finish("settled");
 			else if (blocked) finish("blocked");
+			else if (done && stopOnWorkerDone) finish("worker_done");
 		};
 		const timer = setTimeout(() => finish("timeout"), timeoutMs);
 		watchers.add(watcher);

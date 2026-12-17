@@ -74,6 +74,8 @@ export const lazify: LazifyApi = {
 	setActiveAgentAccount: agents.setActiveAgentAccount,
 	addAgentAccount: agents.addAgentAccount,
 	removeAgentAccount: agents.removeAgentAccount,
+	renameAgentAccount: agents.renameAgentAccount,
+	listAccountDetails: agents.listAccountDetails,
 	onAgentAttention: agents.onAgentAttention,
 	onAgentDone: agents.onAgentDone,
 	onAgentFocus: agents.onAgentFocus,

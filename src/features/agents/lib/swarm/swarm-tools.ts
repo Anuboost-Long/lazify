@@ -18,13 +18,17 @@ import {
 import {
 	registerWorker,
 	type TrackedSwarm,
+	LATE_START_MS,
 	atSwarmLimit,
 	blockedRequest,
 	clearBlock,
+	closable,
+	reusable,
+	listSwarms,
 	markReleased,
 	markStopped,
 	readRun,
-	reusable,
+	rearmNotice,
 	runOf,
 	swarmReport,
 	trackSwarm,
@@ -38,10 +42,14 @@ export interface SwarmHost {
 	active?: () => boolean;
 	projects: () => SyncedWorkspaceProject[];
 	agents: () => Promise<AgentDescriptor[]>;
+	/** Named logins an agent can run under. Absent when the host has no accounts. */
+	accounts?: () => Promise<{ id: string; label: string }[]>;
 	launcher: SwarmLauncher;
 	write: (runId: string, text: string, valid: () => boolean) => Promise<boolean>;
 	stop: (runId: string) => Promise<void>;
 	release: (runId: string) => Promise<void>;
+	/** Types a notice into a launched leader's terminal. Dropped if that leader is gone. */
+	tell?: (leader: Leader | undefined, text: string) => void;
 }
 
 /** A problem the caller can fix: shown to the agent as is, and logged as refused. */
@@ -81,6 +89,20 @@ function resolveProject(host: SwarmHost, requested: string) {
 	if (byName.length === 1) return byName[0];
 	if (byName.length > 1) throw new Refusal(`Several projects are named "${requested}". Use the full projectPath.`);
 	throw new Refusal(`"${requested}" isn't a project Lazify has synced. Call swarm_projects for the list.`);
+}
+
+async function resolveAccount(host: SwarmHost, requested: string, projectPath: string) {
+	const accounts = (await host.accounts?.()) ?? [];
+	const wanted = requested.toLowerCase();
+	const found = accounts.find(
+		(account) => account.id.toLowerCase() === wanted || account.label.toLowerCase() === wanted,
+	);
+	if (found) return found;
+	const known = accounts.map((account) => account.label).join(", ");
+	throw new Refusal(
+		`"${requested}" isn't an account Lazify knows. ${known ? `Available: ${known}.` : "No named accounts are set up."}`,
+		projectPath,
+	);
 }
 
 function parseWorkers(args: Record<string, unknown>): SwarmWorker[] {
@@ -168,6 +190,11 @@ export const swarmTools: SwarmTool[] = [
 				operation: { type: "string", description: "Short name for the swarm." },
 				objective: { type: "string", description: "The shared objective every worker receives." },
 				agentId: { type: "string", description: "An id from swarm_agents." },
+				account: {
+					type: "string",
+					description:
+						"Optional: the id or name of the login the workers run under, as shown in Lazify's account picker. Leave out to use the account currently chosen there.",
+				},
 				workers: { type: "array", items: workerSchema, minItems: 1, maxItems: MAX_WORKERS },
 				reportCompletion: {
 					type: "boolean",
@@ -188,10 +215,13 @@ export const swarmTools: SwarmTool[] = [
 			const agents = await host.agents();
 			const problem = planProblem({ operation, objective, agentId, workers }, agents);
 			if (problem) throw new Refusal(problem, project.projectPath);
+			const account =
+				args.account === undefined ? undefined : await resolveAccount(host, text(args, "account"), project.projectPath);
 			const limitMessage = `${MAX_CONCURRENT_SWARMS} swarms are already running. Wait for one to finish or stop it with swarm_stop.`;
 			if (atSwarmLimit()) throw new Refusal(limitMessage, project.projectPath);
 
 			checkCaller(host);
+			const askedAt = Date.now();
 			const answer = await requestApproval({
 				kind: "start",
 				projectPath: project.projectPath,
@@ -199,6 +229,7 @@ export const swarmTools: SwarmTool[] = [
 				operation,
 				objective,
 				agentLabel: agents.find((agent) => agent.id === agentId)?.label ?? agentId,
+				...(account ? { accountLabel: account.label } : {}),
 				reportsCompletion,
 				workers,
 			});
@@ -250,6 +281,7 @@ export const swarmTools: SwarmTool[] = [
 				operation,
 				objective,
 				agentId,
+				...(account ? { accountId: account.id } : {}),
 				workers,
 				reportCompletion: reportsCompletion,
 			}).finally(() => {
@@ -266,15 +298,31 @@ export const swarmTools: SwarmTool[] = [
 					"No worker could be started. Check the agent is installed and signed in.",
 					project.projectPath,
 				);
+			const startedWorkers = launched.workers.map(({ runId, name, scope }) => ({ runId, name, scope }));
+			if (Date.now() - askedAt > LATE_START_MS)
+				host.tell?.(
+					host.leader,
+					`[Lazify swarm] Your swarm_start "${operation}" was approved and started after your call may have timed out. workspaceId=${launched.workspace.id}. Workers: ${startedWorkers.map((worker) => `${worker.name} (runId=${worker.runId})`).join(", ")}. Use swarm_status or swarm_list with this workspaceId.`,
+				);
 			return {
 				projectPath: project.projectPath,
 				result: {
 					status: "approved",
 					workspaceId: launched.workspace.id,
-					workers: launched.workers.map(({ runId, name, scope }) => ({ runId, name, scope })),
+					workers: startedWorkers,
 					...(failed.length ? { notStarted: failed } : {}),
 				},
 			};
+		},
+	},
+	{
+		name: "swarm_list",
+		description:
+			"List the swarms you started: workspaceId, operation and each worker's runId, name and state. Use it to find a workspaceId again, for example after swarm_start timed out while the user was approving.",
+		inputSchema: { type: "object", properties: {} },
+		run: async (_args, host) => {
+			checkCaller(host);
+			return { result: { swarms: listSwarms(host.leader) } };
 		},
 	},
 	{
@@ -289,12 +337,13 @@ export const swarmTools: SwarmTool[] = [
 	},
 	{
 		name: "swarm_wait",
-		description: `Wait until the swarm settles, a worker is blocked, or \`timeoutSeconds\` passes (default ${DEFAULT_WAIT_SECONDS}, at most ${MAX_WAIT_SECONDS}). Returns what swarm_status returns, plus \`reason\`: settled, blocked or timeout. Use it instead of polling swarm_status.`,
+		description: `Wait until the swarm settles, a worker is blocked, or, with \`untilWorkerDone\` true, a worker reports done or ends, or \`timeoutSeconds\` passes (default ${DEFAULT_WAIT_SECONDS}, at most ${MAX_WAIT_SECONDS}). Returns what swarm_status returns, plus \`reason\`: settled, blocked, worker_done or timeout. Use it instead of polling swarm_status.`,
 		inputSchema: {
 			type: "object",
 			properties: {
 				...workspaceProperty,
 				timeoutSeconds: { type: "number", minimum: 1, maximum: MAX_WAIT_SECONDS, default: DEFAULT_WAIT_SECONDS },
+				untilWorkerDone: { type: "boolean", description: "Also return as soon as any worker reports done or ends." },
 			},
 			required: ["workspaceId"],
 		},
@@ -304,7 +353,7 @@ export const swarmTools: SwarmTool[] = [
 			if (typeof timeoutSeconds !== "number" || !Number.isFinite(timeoutSeconds))
 				throw new Refusal('"timeoutSeconds" must be a number of seconds.', swarm.projectPath);
 			const seconds = Math.min(MAX_WAIT_SECONDS, Math.max(1, timeoutSeconds));
-			const reason = await waitForChange(swarm.workspaceId, seconds * 1000);
+			const reason = await waitForChange(swarm.workspaceId, seconds * 1000, args.untilWorkerDone === true);
 			checkCaller(host);
 			if (trackedSwarm(swarm.workspaceId) !== swarm)
 				throw new Refusal("Swarm changed while waiting.", swarm.projectPath);
@@ -372,9 +421,9 @@ export const swarmTools: SwarmTool[] = [
 			// can settle this assignment. Keep opt-out workers uninstrumented.
 			const code = run.completionCode ? newCompletionCode() : undefined;
 			run.completion = null;
+			rearmNotice(run);
 			run.completionCode = code;
 			clearBlock(run);
-			run.unfinishedLine = "";
 			if (swarm.summary) {
 				delete swarm.summary;
 				leadershipChanged();
@@ -406,7 +455,7 @@ export const swarmTools: SwarmTool[] = [
 	{
 		name: "swarm_release",
 		description:
-			"Release workers that reported completion: removes their panel from Live Monitor and ends the session. A worker that reported stays idle and `reusable` until you choose: reuse it with swarm_message, or release it here (give runId, or omit it to release every worker that has reported). Refuses a worker that has not reported; use swarm_stop for that. Nothing is deleted and git is untouched.",
+			"Close finished workers: removes their panel from Live Monitor and ends the session if it is still open. Works for a worker that reported completion, or whose session finished, failed or was stopped. A worker that reported stays idle and `reusable` until you choose: reuse it with swarm_message, or release it here (give runId, or omit it to release every such worker). Refuses a worker that is still running without having reported; use swarm_stop for that. Nothing is deleted and git is untouched.",
 		inputSchema: { type: "object", properties: { ...workspaceProperty, ...runProperty }, required: ["workspaceId"] },
 		run: async (args, host) => {
 			const swarm = swarmOf(args, host);
@@ -416,18 +465,21 @@ export const swarmTools: SwarmTool[] = [
 			for (const runId of runs) {
 				checkCaller(host);
 				const run = runOf(swarm.workspaceId, runId);
-				if (!run || !reusable(run)) {
+				if (!run || !closable(run)) {
 					if (single)
 						throw new Refusal(
-							`That worker hasn't reported completion (it is ${run?.state}), so it can't be released. Wait for it, or use swarm_stop.`,
+							`That worker is still running and hasn't reported completion (it is ${run?.state}), so it can't be released. Wait for it, or use swarm_stop.`,
 							swarm.projectPath,
 						);
 					continue;
 				}
 				if (run.stopping) throw new Refusal("Worker stop already pending.");
+				const sessionEnded = !reusable(run);
 				run.stopping = true;
 				try {
-					await host.release(runId);
+					await host.release(runId).catch((error: unknown) => {
+						if (!sessionEnded) throw error;
+					});
 					if (runOf(swarm.workspaceId, runId) !== run) throw new Refusal("Worker changed during release.");
 					markReleased(run);
 					released.push(runId);

@@ -13,7 +13,10 @@ import {
 	subscribeApprovals,
 	type ApprovalRequest,
 } from "../../lib/swarm/swarm-approval";
+import { closableWhenSettled, markReleased, onSwarmSettled, resumeSwarms, reusable } from "../../lib/swarm/swarm-runs";
 import { setSwarmHost } from "../../lib/swarm/swarm-server";
+
+const SETTLED_CLOSE_MS = 10_000;
 
 interface SwarmBridgeProps {
 	projects: SyncedWorkspaceProject[];
@@ -36,7 +39,8 @@ function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
 		<>
 			<SectionTitle className="mt-1 text-xl">Start “{request.operation}”?</SectionTitle>
 			<CaptionText tone="muted" className="mt-2 block">
-				An agent connected to Lazify asks to start a swarm in {request.projectName} with {request.agentLabel}.
+				An agent connected to Lazify asks to start a swarm in {request.projectName} with {request.agentLabel}
+				{request.accountLabel ? ` on the ${request.accountLabel} account` : ""}.
 			</CaptionText>
 			<p className="mt-3 text-sm text-text">{request.objective}</p>
 			{request.reportsCompletion ? (
@@ -75,6 +79,7 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 		setSwarmHost({
 			projects: () => latest.current.projects,
 			agents: () => globalThis.lazify.listAgents(),
+			accounts: async () => (await globalThis.lazify.listAgentAccounts()).accounts,
 			launcher: {
 				createWorkspace: (input) => latest.current.monitor.createWorkspace(input),
 				start: (input) => latest.current.monitor.start(input),
@@ -86,6 +91,40 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 		});
 		return () => setSwarmHost(null);
 	}, []);
+
+	const resumed = useRef(false);
+	useEffect(() => {
+		if (resumed.current || !monitor.panels.length) return;
+		resumed.current = true;
+		const live = new Set(monitor.panels.filter((panel) => !panel.exited).map((panel) => panel.runId));
+		void resumeSwarms(
+			(runId) => live.has(runId),
+			async (runId) => (await globalThis.lazify.ptyBacklog(runId)).data,
+		);
+	}, [monitor.panels]);
+
+	useEffect(
+		() =>
+			onSwarmSettled((workspaceId) => {
+				setTimeout(() => {
+					for (const run of closableWhenSettled(workspaceId)) {
+						const sessionEnded = !reusable(run);
+						run.stopping = true;
+						latest.current.monitor
+							.clear(run.runId)
+							.catch((error: unknown) => {
+								if (!sessionEnded) throw error;
+							})
+							.then(() => markReleased(run))
+							.catch(() => undefined)
+							.finally(() => {
+								delete run.stopping;
+							});
+					}
+				}, SETTLED_CLOSE_MS);
+			}),
+		[],
+	);
 
 	return (
 		<BaseModal open={current !== null} onClose={() => current && answerApproval(current.id, "declined")}>

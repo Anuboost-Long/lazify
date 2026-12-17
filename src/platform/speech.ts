@@ -1,6 +1,8 @@
 import { desktop } from "@chain/sdk";
 import type { ChainError } from "@chain/sdk";
 
+import { createSpeechGate } from "./speech-gate";
+
 export type VoiceFailure =
 	| { kind: "microphone-refused" }
 	| { kind: "speech-refused"; setting: "speech-recognition" | "dictation" }
@@ -25,6 +27,7 @@ export interface VoiceRecorder {
 }
 
 const DEFAULT_MAX_MS = 60_000;
+const LEVEL_POLL_MS = 100;
 
 function fileExtension(mimeType: string) {
 	if (mimeType.includes("mp4")) return "m4a";
@@ -67,7 +70,34 @@ function toVoiceFailure(error: unknown, locale: string): VoiceFailure {
 	return { kind: "failed" };
 }
 
-export function createVoiceRecorder(options?: { locale?: string; maxMs?: number }): VoiceRecorder {
+function watchSpeech(stream: MediaStream, onEnd: (heard: boolean) => void) {
+	if (typeof AudioContext === "undefined") return () => {};
+	const context = new AudioContext();
+	const analyser = context.createAnalyser();
+	analyser.fftSize = 1024;
+	context.createMediaStreamSource(stream).connect(analyser);
+	const samples = new Uint8Array(analyser.fftSize);
+	const gate = createSpeechGate();
+	const timer = setInterval(() => {
+		analyser.getByteTimeDomainData(samples);
+		let sum = 0;
+		for (const sample of samples) sum += ((sample - 128) / 128) ** 2;
+		const result = gate(Math.sqrt(sum / samples.length), Date.now());
+		if (!result) return;
+		clearInterval(timer);
+		onEnd(result === "heard");
+	}, LEVEL_POLL_MS);
+	return () => {
+		clearInterval(timer);
+		void context.close().catch(() => {});
+	};
+}
+
+export function createVoiceRecorder(options?: {
+	locale?: string;
+	maxMs?: number;
+	onSpeechEnd?: (heard: boolean) => void;
+}): VoiceRecorder {
 	const maxMs = options?.maxMs ?? DEFAULT_MAX_MS;
 	const requestedLocale = options?.locale ?? "";
 
@@ -78,9 +108,12 @@ export function createVoiceRecorder(options?: { locale?: string; maxMs?: number 
 	let stopped: Promise<Blob> | null = null;
 	let starting = false;
 	let tempPath: string | null = null;
+	let unwatch: (() => void) | undefined;
 
 	function releaseMicrophone() {
 		clearTimeout(limitTimer);
+		unwatch?.();
+		unwatch = undefined;
 		stream?.getTracks().forEach((track) => track.stop());
 		stream = null;
 	}
@@ -137,6 +170,7 @@ export function createVoiceRecorder(options?: { locale?: string; maxMs?: number 
 					if (event.data.size > 0) chunks.push(event.data);
 				});
 				recorder.start();
+				if (options?.onSpeechEnd) unwatch = watchSpeech(stream, options.onSpeechEnd);
 				limitTimer = setTimeout(() => {
 					void stopRecording();
 				}, maxMs);

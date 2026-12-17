@@ -27,6 +27,7 @@
     "@tauri-apps/plugin-opener": "^2",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/headless": "6.0.0",
     "@xterm/xterm": "^6.0.0",
     "clsx": "^2",
     "i18next": "^26.4.2",

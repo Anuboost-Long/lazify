@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SwarmAccess } from "@/features/agents/components/swarm/SwarmAccess";
 import { useMonitorPanels } from "@/features/agents/hooks/use-monitor-panels";
@@ -59,6 +59,16 @@ vi.mock("@/shared/ui/project-picker/ProjectPickerModal", async () => {
 vi.mock("@/shared/terminal", () => ({ onRunReplaced: () => () => {}, isRestarting: () => false }));
 vi.mock("@/shared/terminal/terminal-pool", () => ({}));
 
+beforeEach(() => {
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
+});
+
 afterEach(() => {
 	cleanup();
 	clearLeaders();
@@ -81,7 +91,7 @@ it("requires a folder and forwards the grant only for the chosen lead", async ()
 	let start: ReturnType<typeof useMonitorPanels>["start"];
 	function Panel() {
 		start = useMonitorPanels().start;
-		return <SwarmAccess projects={projects} start={start} />;
+		return <SwarmAccess projects={projects} panels={[]} start={start} promote={vi.fn()} />;
 	}
 	const view = render(<Panel />);
 	fireEvent.click(view.getByText("Swarm access"));
@@ -117,7 +127,7 @@ function stubAgents() {
 it("submits a task only on explicit launch and clears the submitted draft", async () => {
 	stubAgents();
 	const start = vi.fn(async () => "simulated-leader");
-	const view = render(<SwarmAccess projects={demoProjects} start={start} />);
+	const view = render(<SwarmAccess projects={demoProjects} panels={[]} start={start} promote={vi.fn()} />);
 	fireEvent.click(view.getByText("Swarm access"));
 	const launch = await view.findByRole("button", { name: "Launch Codex lead" });
 	fireEvent.click(view.getByRole("button", { name: "Working folder" }));
@@ -142,7 +152,7 @@ it("submits a task only on explicit launch and clears the submitted draft", asyn
 it("launches the agent chosen as lead, not a fixed one", async () => {
 	stubAgents();
 	const start = vi.fn(async () => "simulated-leader");
-	const view = render(<SwarmAccess projects={demoProjects} start={start} />);
+	const view = render(<SwarmAccess projects={demoProjects} panels={[]} start={start} promote={vi.fn()} />);
 	fireEvent.click(view.getByText("Swarm access"));
 	fireEvent.click(await view.findByRole("button", { name: "Claude" }));
 	fireEvent.click(view.getByRole("button", { name: "Working folder" }));

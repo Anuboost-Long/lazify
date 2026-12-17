@@ -20,7 +20,7 @@ follow-ups, expiration, ambiguous runs, reload and worker replacement.
 
 ## Implemented scope
 
-Only fresh opt-in launches can own workspaces, for any agent with a lead wiring (Codex and Claude today; `LEAD_WIRING` in swarm-server.ts). The leader records its agent id, and a panel matches only if its source is that agent. The in-memory registry
+Only explicit opt-in launches can own workspaces, for any agent with a lead wiring (Codex and Claude today; `LEAD_WIRING` in swarm-server.ts). The leader records its agent id, and a panel matches only if its source is that agent. The in-memory registry
 in swarm-leaders.ts associates a per-launch bearer with one returned run after
 a unique live panel match. A pending launch can discover the tools but cannot
 call them. The shared bearer remains usable for unassociated workspaces.
@@ -37,6 +37,31 @@ even if delivery is subsequently cancelled. Restarting a worker
 opens a fresh session without replay or a completion code. Generic leader
 restart is blocked. There is no handoff or reattachment flow. A new launch
 cannot take ownership of an old workspace.
+
+## Using an open session as the lead
+
+A running CLI cannot pick up the swarm server: its MCP wiring and per-launch
+bearer are read only when the process starts. "Use this session" therefore
+restarts that session's process in its own panel (`promote` in
+use-monitor-panels), resuming its conversation, with a fresh bearer. The panel,
+scrollback, size and name stay; the process does not. Claude's
+`--strict-mcp-config` means the session's other MCP servers are not loaded
+while it leads.
+
+Which conversation a running session holds is only known when Lazify recorded
+it at launch: a fresh Claude session is started with `--session-id <uuid>` and a
+resumed one with `--resume <id>`, and either id is stored in the run's metadata
+(`sessionId`). Only such a session is offered (`leadableSessions`), and only if
+no other live run claims the same id. `promote` resumes exactly that transcript
+and does nothing if it is not found. A session without a recorded id (started
+before this, or any Codex session) is never offered and `promote` refuses it, even
+when it is the only one of its agent: the newest transcript could belong to
+anything. `promote` also refuses a session that is exited, hidden, a worker, in a
+workspace or already a leader, and the launch fails closed (panel removed, nothing
+attached) if the restart does not complete. A pinned session never spoken to has
+no transcript yet, so it is refused too. Offered from Swarm access and from the AI
+assistant card.
+Exercised with mocked transport only (tests/features/agents/swarm-promote.test.tsx).
 
 Only mocked transport, terminal and rendered fixtures have been exercised.
 Live testing needs separate authorization, a trusted disposable project,

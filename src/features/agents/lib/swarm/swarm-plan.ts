@@ -20,6 +20,7 @@ export interface SwarmPlan {
 	operation: string;
 	objective: string;
 	agentId: string;
+	accountId?: string;
 	workers: SwarmWorker[];
 }
 
@@ -90,6 +91,7 @@ export interface SwarmLauncher {
 		projectPath: string;
 		kind: "agent";
 		sourceId: string;
+		accountId?: string;
 		workspaceId: string;
 		title: string;
 		instruction: string;
@@ -128,6 +130,7 @@ export async function launchSwarm(launcher: SwarmLauncher, plan: SwarmPlan) {
 				projectPath: plan.project.projectPath,
 				kind: "agent",
 				sourceId: plan.agentId,
+				...(plan.accountId ? { accountId: plan.accountId } : {}),
 				workspaceId: workspace.id,
 				title: worker.name,
 				instruction: workerInstruction(plan.operation, plan.objective, worker, completionCode),

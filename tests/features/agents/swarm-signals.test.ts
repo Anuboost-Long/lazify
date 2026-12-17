@@ -6,7 +6,10 @@ import { swarmMcpHandler } from "@/features/agents/lib/swarm/swarm-mcp";
 import { COMPLETION_MARKER } from "@/features/agents/lib/swarm/swarm-plan";
 import {
 	BLOCKED_MARKER,
+	closableWhenSettled,
 	forgetRuns,
+	onSwarmSettled,
+	rearmNotice,
 	runOf,
 	swarmReport,
 	trackSwarm,
@@ -174,6 +177,24 @@ describe("redraw-heavy transcripts", () => {
 		expect(reportOf("run-a")?.completion).toBe("reported");
 	});
 
+	it("rebuilds rows a TUI repaints cell by cell instead of reading the fragments", () => {
+		output(
+			"run-a",
+			"\x1b[2J\x1b[1;1H⏺ Reading docs/features/swarm-leadership.md" +
+				"\x1b[3;1H✻ Waddling… 4\x1b[3;14H5\x1b[3;14H7" +
+				"\x1b[5;1H❯ " +
+				"\x1b[1;3HR\x1b[1;3HR" +
+				"\x1b[7;1H⏺ Reading docs/features/swarm-wait.md",
+		);
+		const run = runOf("swarm-1", "run-a");
+		if (!run) throw new Error("run-a isn't tracked");
+		const text = readRun(run, 0).text;
+		expect(text).toContain("Reading docs/features/swarm-leadership.md");
+		expect(text).toContain("Reading docs/features/swarm-wait.md");
+		expect(text).not.toMatch(/Waddling|[A-Za-z] [a-z] [a-z]/);
+		expect(reportOf("run-a")?.currentStep).toBe("⏺ Reading docs/features/swarm-wait.md");
+	});
+
 	it("keeps cursors as offsets into what is kept", () => {
 		output("run-a", `${frames(50)}\r\nfirst\r\n`);
 		const run = runOf("swarm-1", "run-a");
@@ -217,9 +238,74 @@ describe("a completion line wrapped across terminal lines", () => {
 		expect(summary.length).toBeGreaterThan(400);
 	});
 
+	it("keeps reading across the blank rows a TUI draws between wrapped rows", () => {
+		output(
+			"run-a",
+			`⏺ ${COMPLETION_MARKER} ${CODE_A} I read the two named docs and wrote a\r\n \r\nthree-line summary of swarm_wait and swarm_release to\r\n\r\n  docs/notes.md.\r\n\r\n❯ \r\n`,
+		);
+		expect(reportOf("run-a")?.completionSummary).toBe(
+			"I read the two named docs and wrote a three-line summary of swarm_wait and swarm_release to docs/notes.md.",
+		);
+	});
+
 	it("does not run past the first blank line", () => {
 		output("run-a", `${COMPLETION_MARKER} ${CODE_A} All done.\r\n\r\nSomething else entirely\r\n`);
 		expect(reportOf("run-a")?.completionSummary).toBe("All done.");
+	});
+});
+
+describe("currentStep", () => {
+	it("skips prompts, status hints and fragments, keeping the last readable row", () => {
+		output("run-a", "Editing src/api.ts\r\nn 7 20\r\n❯ \r\n← for agents\r\n");
+		expect(reportOf("run-a")?.currentStep).toBe("Editing src/api.ts");
+	});
+
+	it("skips the footer link and the resume line", () => {
+		output("run-a", "Editing src/api.ts\r\nclau.de/web\r\nclaude --resume 46763b4e\r\n");
+		expect(reportOf("run-a")?.currentStep).toBe("Editing src/api.ts");
+	});
+});
+
+describe("a settled swarm", () => {
+	it("is announced once, only after every worker has reported", () => {
+		const settled = vi.fn();
+		const stop = onSwarmSettled(settled);
+		output("run-a", done(CODE_A));
+		expect(settled).not.toHaveBeenCalled();
+		expect(closableWhenSettled("swarm-1")).toEqual([]);
+		output("run-b", done(CODE_B));
+		output("run-b", "more output\r\n");
+		expect(settled).toHaveBeenCalledTimes(1);
+		expect(settled).toHaveBeenCalledWith("swarm-1");
+		expect(closableWhenSettled("swarm-1").map((run) => run.runId)).toEqual(["run-a", "run-b"]);
+		stop();
+	});
+
+	it("is not settled while a worker is blocked, so nothing closes", () => {
+		const settled = vi.fn();
+		const stop = onSwarmSettled(settled);
+		output("run-a", done(CODE_A));
+		output("run-b", blocked(CODE_B));
+		expect(settled).not.toHaveBeenCalled();
+		expect(closableWhenSettled("swarm-1")).toEqual([]);
+		stop();
+	});
+
+	it("is announced again after a worker is reused and finishes again", () => {
+		const settled = vi.fn();
+		const stop = onSwarmSettled(settled);
+		output("run-a", done(CODE_A));
+		output("run-b", done(CODE_B));
+		const run = runOf("swarm-1", "run-a");
+		if (!run) throw new Error("run-a isn't tracked");
+		run.completion = null;
+		run.completionCode = "eeee5555ffff6666";
+		rearmNotice(run);
+		output("run-a", "working again\r\n");
+		expect(closableWhenSettled("swarm-1")).toEqual([]);
+		output("run-a", done("eeee5555ffff6666", "second pass"));
+		expect(settled).toHaveBeenCalledTimes(2);
+		stop();
 	});
 });
 

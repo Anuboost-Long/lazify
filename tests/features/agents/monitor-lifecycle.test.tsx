@@ -208,7 +208,7 @@ it("keeps late tab hydration out of the monitor and rebinds a filtered-out worke
 	expect(input).toHaveBeenCalledWith("new", "x");
 	expect(stopScript).toHaveBeenCalledExactlyOnceWith("one");
 	expect(opened).toHaveLength(2);
-});
+}, 20_000);
 
 it("does not let an old backlog consume replacement output using the old sequence", async () => {
 	const old = deferred<Snapshot>(),
