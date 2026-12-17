@@ -9,6 +9,7 @@ import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { useMonitorPanels } from "../../hooks/use-monitor-panels";
 import { createAppControl } from "../../lib/app-control/controller";
+import { createSessionPort, taskPort } from "../../lib/assistant/bridge-ports";
 import {
 	answerApproval,
 	pendingApprovals,
@@ -102,8 +103,14 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 			root: () => document.body,
 			goTo: (path) => latest.current.navigate(path),
 		});
+		const sessionPort = createSessionPort(
+			() => latest.current.monitor.panels,
+			(input) => latest.current.monitor.start(input),
+		);
 		setSwarmHost({
 			appControl: () => appControl,
+			sessions: () => sessionPort,
+			tasks: () => taskPort,
 			projects: () => latest.current.projects,
 			agents: () => globalThis.lazify.listAgents(),
 			accounts: async () => (await globalThis.lazify.listAgentAccounts()).accounts,

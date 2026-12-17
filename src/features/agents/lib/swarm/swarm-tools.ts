@@ -2,6 +2,7 @@ import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
 import type { AppControl } from "../app-control/controller";
+import type { SessionPort, TaskPort } from "../assistant/ports";
 import { requestApproval } from "./swarm-approval";
 import { leadershipChanged, isCurrentLeader, type Leader } from "./swarm-leaders";
 import {
@@ -47,6 +48,10 @@ export interface SwarmHost {
 	accounts?: () => Promise<{ id: string; label: string }[]>;
 	/** The screen a launched lead may look at and operate. Absent when no window is ready. */
 	appControl?: () => AppControl | undefined;
+	/** Open agent sessions in every project, for an assistant lead. */
+	sessions?: () => SessionPort | undefined;
+	/** Lazify's tasks, for an assistant lead. */
+	tasks?: () => TaskPort | undefined;
 	launcher: SwarmLauncher;
 	write: (runId: string, text: string, valid: () => boolean) => Promise<boolean>;
 	stop: (runId: string) => Promise<void>;

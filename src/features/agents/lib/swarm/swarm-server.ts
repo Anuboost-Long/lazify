@@ -1,6 +1,8 @@
 import { startAgentServer, stopAgentServer } from "@/platform/agent-server";
 import type { LaunchExtras } from "@/shared/lib/agents/launch-extras";
 
+import { startAgentNotices } from "../assistant/notices/agent-notices";
+
 import { declineAllApprovals } from "./swarm-approval";
 import { isCurrentLeader, reserveLeader, type LeadLaunch, type Leader } from "./swarm-leaders";
 import { swarmMcpHandler, type SwarmCall } from "./swarm-mcp";
@@ -148,6 +150,8 @@ export async function startSwarmServer() {
 			agents: () => host?.agents() ?? Promise.resolve([]),
 			accounts: () => host?.accounts?.() ?? Promise.resolve([]),
 			appControl: () => host?.appControl?.(),
+			sessions: () => host?.sessions?.(),
+			tasks: () => host?.tasks?.(),
 			launcher: {
 				createWorkspace: (input) => {
 					if (!host) throw new Error("Lazify's monitor isn't ready.");
@@ -170,7 +174,12 @@ export async function startSwarmServer() {
 		);
 		watchRuns();
 		stopNotices?.();
-		stopNotices = onWorkerNotice((notice) => tellLeader(notice.swarm.leader, noticeText(notice)));
+		const stopWorkerNotices = onWorkerNotice((notice) => tellLeader(notice.swarm.leader, noticeText(notice)));
+		const stopAgentNotices = startAgentNotices(tellLeader);
+		stopNotices = () => {
+			stopWorkerNotices();
+			stopAgentNotices();
+		};
 		const address = `http://127.0.0.1:${port}${SWARM_PATH}`;
 		access = { address, token };
 		update({

@@ -35,7 +35,10 @@ const project = { projectName: "Demo", projectPath: "/w/demo" };
 beforeEach(() => {
 	server.handlers.length = 0;
 	globalThis.lazify = Object.fromEntries(
-		["onPtyData", "onScriptStatus", "onSessionKilled", "onAgentAttention"].map((name) => [name, () => () => undefined]),
+		["onPtyData", "onScriptStatus", "onSessionKilled", "onAgentAttention", "onAgentDone"].map((name) => [
+			name,
+			() => () => undefined,
+		]),
 	) as never;
 	setSwarmHost({
 		projects: () => [project] as never,

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 
 import type { useMonitorPanels } from "../../hooks/use-monitor-panels";
+import { ASSISTANT_BRIEF } from "../../lib/assistant/assistant-brief";
 import { canLead, leadLaunch, startSwarmServer, swarmServerState } from "../../lib/swarm/swarm-server";
 import { leadableSessions } from "../swarm/OpenSessionPicker";
 
@@ -41,13 +42,14 @@ export function useStartAssistant(projectPath: string, { panels, start, promote 
 			await startSwarmServer();
 			if (swarmServerState().status !== "running") throw new Error("Swarm access did not start.");
 			const id = session
-				? await promote(session.runId, leadLaunch(session.sourceId))
+				? await promote(session.runId, leadLaunch(session.sourceId), ASSISTANT_BRIEF)
 				: await start({
 						kind: "agent",
 						sourceId: agent.id,
 						projectPath,
 						title: `${agent.label} assistant`,
 						swarmLead: leadLaunch(agent.id),
+						instruction: ASSISTANT_BRIEF,
 					});
 			if (!id) setFailed(true);
 		} catch {

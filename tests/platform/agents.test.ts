@@ -367,6 +367,7 @@ describe("opt-in Codex swarm lead", () => {
 			onScriptStatus: subscribe,
 			onSessionKilled: subscribe,
 			onAgentAttention: subscribe,
+			onAgentDone: subscribe,
 		});
 		const { agents } = await load();
 		const server = await import("@/features/agents/lib/swarm/swarm-server");
