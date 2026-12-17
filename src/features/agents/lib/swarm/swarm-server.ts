@@ -147,6 +147,7 @@ export async function startSwarmServer() {
 			projects: () => host?.projects() ?? [],
 			agents: () => host?.agents() ?? Promise.resolve([]),
 			accounts: () => host?.accounts?.() ?? Promise.resolve([]),
+			appControl: () => host?.appControl?.(),
 			launcher: {
 				createWorkspace: (input) => {
 					if (!host) throw new Error("Lazify's monitor isn't ready.");

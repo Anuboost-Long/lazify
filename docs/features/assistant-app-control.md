@@ -1,6 +1,6 @@
 # Assistant app control
 
-Status: proposal. Nothing here is implemented.
+Status: built and unit-tested; not yet tried live (no real lead, window or user).
 
 ## Intent
 
@@ -98,6 +98,35 @@ confirm dialog) need approval; everything else is read-only navigation.
 3. Whether voice commands such as "stop" should always bypass the model and
    cancel the agent directly (proposal: yes).
 
+## What shipped
+
+- `lib/app-control/controller.ts`: `createAppControl` ties the pieces together
+  for one window. It takes a snapshot, keeps its refs, glides the cursor to the
+  target, asks approval when the action needs it, performs it with `act`, and
+  returns a fresh snapshot with an outcome. Actions run one at a time.
+- `lib/swarm/app-tools.ts`: `app_screens`, `app_navigate`, `app_snapshot`,
+  `app_click`, `app_type`, `app_select`, `app_scroll`, `app_wait`. Only a lead
+  that Lazify launched sees them (`tools/list` hides them from the plain access
+  token) and a replaced or exited lead is refused.
+- `SwarmHost.appControl` is forwarded by `swarm-server.ts` and supplied by
+  `SwarmBridge`, which also mounts the cursor (`AgentCursorLayer`).
+- Approval uses a new request kind, `app`, so the dialog reads "Let the
+  assistant do this?" with the action and an "Allow" button. Its project path
+  is a sentinel, so the allowed-projects list can never approve it.
+
+Where it differs from the plan above:
+
+- `app_navigate` takes a screen and params, not a tab. Switching a tab is an
+  `app_click` on the tab control. (Settings tabs listed by `app_screens` now
+  include `accounts`.)
+- `app_wait` takes `ms` only (at most 5 s) and returns a fresh snapshot. A ref
+  is not known before the control exists, so waiting on one was dropped.
+- Every action result carries a fresh snapshot, not only a stale-ref one.
+- A "Take over" button was not built. Escape or any real mouse or key input
+  while the cursor is shown stops the action and returns `interrupted`. The
+  cursor is hidden while an approval is open, so answering it is not a takeover.
+
 ## Not verified yet
 
-Everything. Needs a live lead, a real microphone and a disposable project.
+A real lead driving the app, the cursor on screen, the approval dialog wording,
+and takeover with a real mouse. Needs a live lead and a disposable project.

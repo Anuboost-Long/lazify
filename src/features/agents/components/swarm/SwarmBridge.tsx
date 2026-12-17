@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { sendWorkerInput } from "@/features/agents/lib/swarm/swarm-input";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
@@ -7,6 +8,7 @@ import { CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { useMonitorPanels } from "../../hooks/use-monitor-panels";
+import { createAppControl } from "../../lib/app-control/controller";
 import {
 	answerApproval,
 	pendingApprovals,
@@ -15,14 +17,33 @@ import {
 } from "../../lib/swarm/swarm-approval";
 import { closableWhenSettled, markReleased, onSwarmSettled, resumeSwarms, reusable } from "../../lib/swarm/swarm-runs";
 import { setSwarmHost } from "../../lib/swarm/swarm-server";
+import { AgentCursorLayer } from "../assistant/agent-cursor/AgentCursorLayer";
 
 const SETTLED_CLOSE_MS = 10_000;
+
+const approveLabel: Record<ApprovalRequest["kind"], string> = {
+	start: "Approve and start",
+	message: "Send message",
+	app: "Allow",
+};
 
 interface SwarmBridgeProps {
 	projects: SyncedWorkspaceProject[];
 }
 
 function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
+	if (request.kind === "app")
+		return (
+			<>
+				<SectionTitle className="mt-1 text-xl">Let the assistant do this?</SectionTitle>
+				<CaptionText tone="muted" className="mt-2 block">
+					An agent connected to Lazify asks to operate the app for you.
+				</CaptionText>
+				<p className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-bg p-3 text-sm text-text">
+					{request.message}
+				</p>
+			</>
+		);
 	if (request.kind === "message")
 		return (
 			<>
@@ -70,13 +91,19 @@ function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
  */
 export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 	const monitor = useMonitorPanels();
-	const latest = useRef({ projects, monitor });
-	latest.current = { projects, monitor };
+	const navigate = useNavigate();
+	const latest = useRef({ projects, monitor, navigate });
+	latest.current = { projects, monitor, navigate };
 	const approvals = useSyncExternalStore(subscribeApprovals, pendingApprovals);
 	const current = approvals[0] ?? null;
 
 	useEffect(() => {
+		const appControl = createAppControl({
+			root: () => document.body,
+			goTo: (path) => latest.current.navigate(path),
+		});
 		setSwarmHost({
+			appControl: () => appControl,
 			projects: () => latest.current.projects,
 			agents: () => globalThis.lazify.listAgents(),
 			accounts: async () => (await globalThis.lazify.listAgentAccounts()).accounts,
@@ -127,36 +154,39 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 	);
 
 	return (
-		<BaseModal open={current !== null} onClose={() => current && answerApproval(current.id, "declined")}>
-			{current ? (
-				<div className="w-130 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border bg-soft shadow-panel">
-					<div className="max-h-[65vh] overflow-y-auto px-5 py-4">
-						<OverlineText className="text-muted">Swarm access</OverlineText>
-						<ApprovalBody request={current.request} />
+		<>
+			<AgentCursorLayer />
+			<BaseModal open={current !== null} onClose={() => current && answerApproval(current.id, "declined")}>
+				{current ? (
+					<div className="w-130 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border bg-soft shadow-panel">
+						<div className="max-h-[65vh] overflow-y-auto px-5 py-4">
+							<OverlineText className="text-muted">Swarm access</OverlineText>
+							<ApprovalBody request={current.request} />
+						</div>
+						<footer className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
+							<button
+								type="button"
+								onClick={() => answerApproval(current.id, "declined")}
+								className="rounded-lg border border-border px-4 py-2 text-sm text-text transition-colors hover:bg-text/5"
+							>
+								Decline
+							</button>
+							<button
+								type="button"
+								onClick={() => answerApproval(current.id, "approved")}
+								className={clsx(
+									"rounded-lg border border-accent/50 bg-accent px-4 py-2 text-sm font-semibold text-bg",
+									"transition-colors hover:bg-accent/85",
+								)}
+							>
+								{approveLabel[current.request.kind]}
+							</button>
+						</footer>
 					</div>
-					<footer className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-						<button
-							type="button"
-							onClick={() => answerApproval(current.id, "declined")}
-							className="rounded-lg border border-border px-4 py-2 text-sm text-text transition-colors hover:bg-text/5"
-						>
-							Decline
-						</button>
-						<button
-							type="button"
-							onClick={() => answerApproval(current.id, "approved")}
-							className={clsx(
-								"rounded-lg border border-accent/50 bg-accent px-4 py-2 text-sm font-semibold text-bg",
-								"transition-colors hover:bg-accent/85",
-							)}
-						>
-							{current.request.kind === "start" ? "Approve and start" : "Send message"}
-						</button>
-					</footer>
-				</div>
-			) : (
-				<div />
-			)}
-		</BaseModal>
+				) : (
+					<div />
+				)}
+			</BaseModal>
+		</>
 	);
 }

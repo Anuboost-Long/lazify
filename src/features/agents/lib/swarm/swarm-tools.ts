@@ -1,6 +1,7 @@
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
+import type { AppControl } from "../app-control/controller";
 import { requestApproval } from "./swarm-approval";
 import { leadershipChanged, isCurrentLeader, type Leader } from "./swarm-leaders";
 import {
@@ -44,6 +45,8 @@ export interface SwarmHost {
 	agents: () => Promise<AgentDescriptor[]>;
 	/** Named logins an agent can run under. Absent when the host has no accounts. */
 	accounts?: () => Promise<{ id: string; label: string }[]>;
+	/** The screen a launched lead may look at and operate. Absent when no window is ready. */
+	appControl?: () => AppControl | undefined;
 	launcher: SwarmLauncher;
 	write: (runId: string, text: string, valid: () => boolean) => Promise<boolean>;
 	stop: (runId: string) => Promise<void>;

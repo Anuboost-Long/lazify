@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { AgentDoneToast } from "@/features/agents/components/AgentDoneToast";
+import { AssistantPill } from "@/features/agents/components/assistant/AssistantPill";
 import { SwarmBridge } from "@/features/agents/components/swarm/SwarmBridge";
 import { useAgentActivityRecorder } from "@/features/agents/hooks/use-agent-activity";
 import { BrowserSurface } from "@/features/browser/components/BrowserSurface";
@@ -206,6 +207,7 @@ export function AppShell() {
 		<main className="flex h-screen bg-bg text-text">
 			<FailureToastHost />
 			<SwarmBridge projects={syncedWorkspaceProjects} />
+			<AssistantPill projects={syncedWorkspaceProjects} />
 
 			{/* min-w-0 is load-bearing: without it this flex item cannot shrink below
           its content's min-content width, so any page holding one long

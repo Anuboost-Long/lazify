@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import { Provider } from "jotai";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SwarmBridge } from "@/features/agents/components/swarm/SwarmBridge";
@@ -113,7 +114,9 @@ afterEach(() => {
 async function mountBridge() {
 	render(
 		<Provider>
-			<SwarmBridge projects={[]} />
+			<MemoryRouter>
+				<SwarmBridge projects={[]} />
+			</MemoryRouter>
 		</Provider>,
 	);
 	await act(() => vi.advanceTimersByTimeAsync(0));

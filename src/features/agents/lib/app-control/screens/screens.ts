@@ -23,7 +23,17 @@ export interface ScreenTarget {
 	params?: Readonly<Record<string, string>>;
 }
 
-const settingsTabs = ["appearance", "behavior", "keyboard", "formatting", "extensions", "language", "browser", "about"];
+const settingsTabs = [
+	"appearance",
+	"behavior",
+	"accounts",
+	"keyboard",
+	"formatting",
+	"extensions",
+	"language",
+	"browser",
+	"about",
+];
 
 const screens: readonly Screen[] = [
 	{ key: "home", pattern: "/home", tabs: [] },

@@ -18,7 +18,8 @@ export type ApprovalRequest =
 			reportsCompletion: boolean;
 			workers: SwarmWorker[];
 	  }
-	| { kind: "message"; projectPath: string; projectName: string; workerName: string; message: string };
+	| { kind: "message"; projectPath: string; projectName: string; workerName: string; message: string }
+	| { kind: "app"; projectPath: string; projectName: string; message: string };
 
 export interface PendingApproval {
 	id: string;

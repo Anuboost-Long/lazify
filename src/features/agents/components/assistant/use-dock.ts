@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 const STORAGE_KEY = "lazify.assistant-dock";
-export const OPEN_WIDTH = 320;
-export const COLLAPSED_WIDTH = 200;
-const HANDLE_HEIGHT = 48;
+export const PILL_WIDTH = 460;
+const PILL_HEIGHT = 52;
 const MARGIN = 8;
 const DRAG_THRESHOLD = 4;
 const NUDGE = 16;
@@ -13,9 +12,9 @@ interface Position {
 	y: number;
 }
 
-const clamp = ({ x, y }: Position, width = OPEN_WIDTH): Position => ({
-	x: Math.min(Math.max(x, MARGIN), Math.max(MARGIN, globalThis.innerWidth - width - MARGIN)),
-	y: Math.min(Math.max(y, MARGIN), Math.max(MARGIN, globalThis.innerHeight - HANDLE_HEIGHT - MARGIN)),
+const clamp = ({ x, y }: Position): Position => ({
+	x: Math.min(Math.max(x, MARGIN), Math.max(MARGIN, globalThis.innerWidth - PILL_WIDTH - MARGIN)),
+	y: Math.min(Math.max(y, MARGIN), Math.max(MARGIN, globalThis.innerHeight - PILL_HEIGHT - MARGIN)),
 });
 
 function load(): Position {
@@ -25,20 +24,18 @@ function load(): Position {
 	} catch {
 		// fall through to the default corner
 	}
-	return clamp({ x: Infinity, y: Infinity });
+	return clamp({ x: (globalThis.innerWidth - PILL_WIDTH) / 2, y: Infinity });
 }
 
 export function useDock() {
 	const [position, setPosition] = useState(load);
-	const [open, setOpen] = useState(true);
-	const width = open ? OPEN_WIDTH : COLLAPSED_WIDTH;
 	const drag = useRef<{ pointer: number; from: Position; startX: number; startY: number; moved: boolean } | null>(null);
 
 	useEffect(() => {
-		const refit = () => setPosition((current) => clamp(current, width));
+		const refit = () => setPosition(clamp);
 		globalThis.addEventListener("resize", refit);
 		return () => globalThis.removeEventListener("resize", refit);
-	}, [width]);
+	}, []);
 
 	const save = (next: Position) => {
 		setPosition(next);
@@ -63,7 +60,7 @@ export function useDock() {
 			const dy = event.clientY - current.startY;
 			if (!current.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
 			current.moved = true;
-			setPosition(clamp({ x: current.from.x + dx, y: current.from.y + dy }, width));
+			setPosition(clamp({ x: current.from.x + dx, y: current.from.y + dy }));
 		},
 		onPointerUp(event: PointerEvent<HTMLButtonElement>) {
 			const current = drag.current;
@@ -83,11 +80,11 @@ export function useDock() {
 			}[event.key];
 			if (!step) return;
 			event.preventDefault();
-			save(clamp({ x: position.x + step.x, y: position.y + step.y }, width));
+			save(clamp({ x: position.x + step.x, y: position.y + step.y }));
 		},
 	};
 
-	return { position, width, open, setOpen, handleProps };
+	return { position, handleProps };
 }
 
 export type Dock = ReturnType<typeof useDock>;

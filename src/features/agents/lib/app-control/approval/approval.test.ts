@@ -51,15 +51,14 @@ describe("guardAction", () => {
 		expect(ask).not.toHaveBeenCalled();
 	});
 
-	it("asks with a message request that cannot hit the allowed-projects list", async () => {
+	it("asks with an app request that cannot hit the allowed-projects list", async () => {
 		const ask = vi.fn().mockResolvedValue("approved");
 		const result = await guardAction({ ...button, label: "Delete project", markedWrite: true }, click, ask);
 		expect(result).toBe("approved");
 		expect(ask).toHaveBeenCalledWith({
-			kind: "message",
+			kind: "app",
 			projectPath: "lazify:app-control",
 			projectName: "Lazify",
-			workerName: "Lazify app",
 			message: 'Click "Delete project"',
 		});
 	});

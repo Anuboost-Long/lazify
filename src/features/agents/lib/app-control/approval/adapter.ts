@@ -30,10 +30,9 @@ export async function guardAction(control: ControlInfo, action: ControlAction, a
 	if (verdict === "refuse") return "refused";
 	if (verdict === "none") return "approved";
 	return ask({
-		kind: "message",
+		kind: "app",
 		projectPath: PROJECT_PATH,
 		projectName: "Lazify",
-		workerName: "Lazify app",
 		message: describeAction(control, action),
 	});
 }

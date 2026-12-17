@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SwarmBridge } from "@/features/agents/components/swarm/SwarmBridge";
@@ -44,7 +45,11 @@ beforeEach(() => {
 		{ name: "A", scope: "a", runId: "run-a", completionCode: CODES.a },
 		{ name: "B", scope: "b", runId: "run-b", completionCode: CODES.b },
 	]);
-	render(<SwarmBridge projects={[]} />);
+	render(
+		<MemoryRouter>
+			<SwarmBridge projects={[]} />
+		</MemoryRouter>,
+	);
 });
 
 afterEach(() => {
@@ -95,7 +100,11 @@ it("re-adopts the workers still on screen after a reload and closes them once th
 		{ runId: "run-a", exited: false },
 		{ runId: "run-b", exited: false },
 	];
-	render(<SwarmBridge projects={[]} />);
+	render(
+		<MemoryRouter>
+			<SwarmBridge projects={[]} />
+		</MemoryRouter>,
+	);
 	await act(() => vi.advanceTimersByTimeAsync(0));
 	expect(swarmReport("swarm")?.workers.map((worker) => worker.completion)).toEqual(["reported", "pending"]);
 	await act(() => vi.advanceTimersByTimeAsync(60_000));
@@ -120,7 +129,11 @@ it("closes a swarm that finished entirely while the page was reloading", async (
 		{ runId: "run-a", exited: false },
 		{ runId: "run-b", exited: false },
 	];
-	render(<SwarmBridge projects={[]} />);
+	render(
+		<MemoryRouter>
+			<SwarmBridge projects={[]} />
+		</MemoryRouter>,
+	);
 	await act(() => vi.advanceTimersByTimeAsync(0));
 	expect(swarmReport("swarm")?.settled).toBe(true);
 	await act(() => vi.advanceTimersByTimeAsync(11_000));

@@ -19,7 +19,6 @@ import { AgentNoProjectState } from "../components/AgentNoProjectState";
 import { AgentRailPanels } from "../components/AgentRailPanels";
 import type { AgentRailTab } from "../components/AgentTabBar";
 import { AgentWorkspace } from "../components/AgentWorkspace";
-import { AssistantDock } from "../components/assistant/AssistantDock";
 import { SendToAgentDialog, type AgentPayload } from "../components/send-to-agent";
 import { SwarmAccess } from "../components/swarm/SwarmAccess";
 import { useAgentTerminals, useFocusAgentRun } from "../hooks/agent-terminals";
@@ -361,15 +360,6 @@ export function AgentsPage({
 								onClick={monitorTour.startTour}
 							/>
 						</PageActions>
-					)}
-
-					{hasProjects && (
-						<AssistantDock
-							projectPath={projectPath}
-							panels={monitorPanels.panels}
-							start={monitorPanels.start}
-							promote={monitorPanels.promote}
-						/>
 					)}
 
 					{monitorTour.touring && monitorMode && <Tour steps={monitorSteps} onClose={monitorTour.endTour} />}

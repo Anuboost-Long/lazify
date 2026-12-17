@@ -5,14 +5,14 @@ import { translation } from "@/i18n/translation";
 
 import type { VoiceState } from "../../hooks/use-voice-input";
 
-type NoticeState = Extract<VoiceState, { phase: "sent" | "failed" }>;
+export type NoticeState = Extract<VoiceState, { phase: "sent" | "failed" }>;
 
 interface VoiceNoticeProps {
 	state: NoticeState;
 	onDismiss: () => void;
 }
 
-function useNoticeText(state: NoticeState) {
+export function useNoticeText(state: NoticeState) {
 	const { t } = useTranslation();
 	if (state.phase === "sent") return t(translation.Agents.VoiceSent);
 	const { failure } = state;

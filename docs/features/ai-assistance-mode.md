@@ -1,31 +1,46 @@
 # AI assistance mode
 
-Status: voice input and the floating assistant are built; real-microphone behaviour is unverified.
+Status: voice input, the global assistant pill and its shortcuts are built; real-microphone behaviour and the pill on screen are unverified.
 
-## Floating assistant
+## The assistant pill
 
-- A floating card on the Agents page (fixed, `z-40`, below modals). Drag it by
-  its header; arrow keys nudge it; the minus button folds it to a pill. Its
-  position is saved in `localStorage` and clamped to the window.
-- No live lead: the card lists leadable agents and starts one in the page's
-  current project. Starting turns swarm access on first.
-- Live lead: **hands-free**. "Start listening" opens the microphone and keeps it
-  open. When you pause for 1.2 s after speaking, the phrase is transcribed and
-  typed into the lead, then listening resumes. No hold, no confirm click.
-  "Stop listening" closes the mic. A transcript that arrives after you stopped
-  is shown for review instead of being sent.
+One pill on every page (mounted by `AppShell`, fixed, `z-40`, below modals).
+It replaces the old card on the Agents page.
+
+- **Handle:** the Lazify logo. Drag it, or nudge with the arrow keys. The
+  position is saved in `localStorage` and clamped to the window. First open: the
+  bottom centre.
+- **No assistant yet:** a choice field (an agent that can lead, or an open
+  session to make the lead) opening the shared menu, and a play button to start.
+  Starting turns swarm access on first. It starts in the project of the current
+  Agents page, otherwise the first synced project. A failure is a short line
+  above the pill.
+- **Live assistant:** a text field with a send button, and a microphone button.
+  Type and press Enter, or turn the microphone on. The microphone is
+  hands-free: when you pause for 1.2 s the phrase is transcribed and sent, then
+  it keeps listening. A phrase that finishes transcribing after you turned the
+  microphone off is put in the text field to edit, not sent.
+- **Hide:** the minus button, or the shortcut. Hiding closes the microphone
+  (the live part unmounts). The choice is remembered.
+- **Shortcuts** (changeable in Settings, Keyboard): **Mod+J** shows or hides the
+  assistant and, when shown, focuses the text field; **Mod+Shift+J** mutes or
+  unmutes the microphone.
+- A real failure (microphone refused, busy engine, missing lead) stops
+  listening and says why. "Nothing heard" restarts quietly. A typed message to a
+  lead that is gone keeps the text and says so.
+- Target is the lead itself (`leaderFor` + `isCurrentLeader`), so it works before
+  the lead has started any swarm. A lead that exits or is replaced fails closed.
+  The assistant is the most recently launched live lead.
+- Because nothing is confirmed before sending, misheard text goes straight to
+  the lead. `swarm_start` and message approvals still gate everything it does.
 - Silence detection is `src/platform/speech-gate.ts` (level threshold, 300 ms
   minimum speech, 20 s wait before a silent clip is dropped and restarted).
   Speech while a phrase is being transcribed is not captured (file-based
   engine); the gap is short for brief phrases.
-- A real failure (microphone refused, busy engine, missing lead) stops
-  listening and says why. "Nothing heard" restarts quietly.
-- Because nothing is confirmed before sending, misheard text goes straight to
-  the lead. `swarm_start` and message approvals still gate everything it does.
-- Target is the lead itself (`leaderFor` + `isCurrentLeader`), so it works before
-  the lead has started any swarm. A lead that exits or is replaced fails closed.
-- The assistant is the most recently launched live lead. The in-tab mic bar was
-  removed; hold-to-talk (`AssistantVoice`, `VoiceControl`) is unused for now.
+- Hold-to-talk (`AssistantVoice`, `VoiceControl`) is unused for now.
+
+Not verified live: the pill on screen, the shortcuts in the running app, the
+real microphone.
 
 ## Intent
 

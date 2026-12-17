@@ -1,8 +1,11 @@
 import type { AgentServerRequest, AgentServerResponse } from "@/platform/agent-server";
 
+import { appTools } from "./app-tools";
 import { SWARM_GUIDE } from "./swarm-guide";
 import { callerFor, type Leader } from "./swarm-leaders";
-import { Refusal, swarmTools, type SwarmHost } from "./swarm-tools";
+import { Refusal, swarmTools as swarmOnlyTools, type SwarmHost } from "./swarm-tools";
+
+const swarmTools = [...swarmOnlyTools, ...appTools];
 
 const PROTOCOL_VERSION = "2024-11-05";
 const SERVER_INFO = { name: "lazify-swarm", version: "0.1.0" };
@@ -85,7 +88,7 @@ export function swarmMcpHandler(token: string, host: SwarmHost, onCall: (call: S
 			case "tools/list":
 				return {
 					tools: swarmTools
-						.filter((tool) => localLaunch || tool.name !== "swarm_summary")
+						.filter((tool) => localLaunch || !(tool.name === "swarm_summary" || tool.name.startsWith("app_")))
 						.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
 				};
 			case "tools/call":
