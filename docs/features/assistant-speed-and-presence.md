@@ -124,7 +124,7 @@ beyond it.
 | 6 One-call app actions | Done | `app_open_settings`, `app_open_tasks`, `app_close_panel`, `app_toggle_fullscreen`. |
 | 7 280 characters, skip redundant notices | Done | `assistant-say.ts`; `agent-notices.ts` skips "finished" when nothing new was read. |
 | 8 End-of-speech pause | Done | `speech-gate.ts`: 1600 ms, dangling-word fragments held. A held fragment waits until more speech or a discard. |
-| 9 Vocabulary | Stopgap only | Name corrections in `speech-gate.ts`. Real fix waits on Chain request 35. |
+| 9 Vocabulary | Done | `ASSISTANT_VOCABULARY` goes to `desktop.speech.transcribe` (Chain request 35, delivered). The name corrections in `speech-gate.ts` stay for engines that report `vocabularyApplied: false`. Project names are not in the list yet. |
 | 10 Working state | Done | Orb pulse and a "Working" chip. |
 | 11 to 13 Pill, hover controls, mic icon | Done | `AssistantPill.tsx`. |
 | 14 Above modals | Done | Top-layer popover; `ContextMenu` `container` prop, `Tooltip` mounts inside it. |

@@ -193,7 +193,7 @@ export function AgentMonitorGrid({
 					</button>
 				</div>
 				{visiblePanels.length > 0 ? (
-					<div className="ml-auto flex min-w-0 max-w-full overflow-x-auto">{rail}</div>
+					<div className="-my-1 ml-auto flex min-w-0 max-w-full overflow-x-auto py-1">{rail}</div>
 				) : null}
 			</div>
 
@@ -210,13 +210,11 @@ export function AgentMonitorGrid({
 				/>
 			)}
 			{activeWorkspace?.leaderManaged && (
-				<>
-					<LeaderContact
-						key={activeWorkspace.id + ":" + (contact?.runId ?? "")}
-						workspace={activeWorkspace}
-						panel={contact || undefined}
-					/>
-				</>
+				<LeaderContact
+					key={activeWorkspace.id + ":" + (contact?.runId ?? "")}
+					workspace={activeWorkspace}
+					panel={contact || undefined}
+				/>
 			)}
 			<div className="flex min-h-0 flex-1">
 				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-3 pt-2 sm:pb-4">

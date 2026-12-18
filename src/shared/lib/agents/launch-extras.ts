@@ -5,7 +5,7 @@ export interface LaunchExtras {
 }
 
 /** Extras for one fresh swarm lead. It only applies to the agent it names. */
-export type LeadExtras = (() => LaunchExtras) & { readonly agentId: string };
+export type LeadExtras = (() => LaunchExtras) & { readonly agentId: string; readonly assistant?: boolean };
 
 type Source = (agentId: string) => LaunchExtras | null;
 

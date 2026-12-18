@@ -95,6 +95,7 @@ function watchSpeech(stream: MediaStream, onEnd: (heard: boolean) => void) {
 
 export function createVoiceRecorder(options?: {
 	locale?: string;
+	vocabulary?: string[];
 	maxMs?: number;
 	onSpeechEnd?: (heard: boolean) => void;
 }): VoiceRecorder {
@@ -196,7 +197,7 @@ export function createVoiceRecorder(options?: {
 
 				const result = await desktop.speech.transcribe(
 					{ path: tempPath },
-					requestedLocale ? { locale: requestedLocale } : undefined,
+					{ ...(requestedLocale && { locale: requestedLocale }), vocabulary: options?.vocabulary },
 				);
 				const text = result.text.trim();
 

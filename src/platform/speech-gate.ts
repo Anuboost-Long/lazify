@@ -55,6 +55,8 @@ const SPEECH_VOCABULARY = [
 	[/\bclaude (and|or|vs|versus) code\b/gi, "Claude $1 Codex"],
 ] as const;
 
+export const ASSISTANT_VOCABULARY = ["Claude", "Codex", "Lazify", "lazify-chain"];
+
 export function correctSpeechVocabulary(text: string) {
 	return SPEECH_VOCABULARY.reduce((value, [pattern, name]) => value.replace(pattern, name), text);
 }

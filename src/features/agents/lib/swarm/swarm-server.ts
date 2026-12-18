@@ -134,6 +134,7 @@ export function leadLaunch(agentId: string, assistant = false, revealed = false)
 	};
 	return Object.assign(launch, {
 		agentId,
+		assistant,
 		attach: (runId: string, path: string) => reservation?.bind(runId, path),
 		cancel: () => {
 			grant = null;

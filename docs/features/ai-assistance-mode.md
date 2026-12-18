@@ -222,6 +222,11 @@ Status: built, typechecked and unit-tested; not tried in a live session.
   session runs (`leaderFor(runId)?.assistant` in `use-monitor-panels.ts`). When
   the session exits, the panel reappears, so a failed start such as Claude's
   folder-trust prompt stays visible instead of failing silently.
+- **One at a time, never restored.** The assistant's terminal is tagged
+  `assistant: "true"`. Its access lives in the page that started it, so after a
+  reload or restart `watchAgents` in `src/platform/agents.ts` closes any tagged
+  session it finds and keeps it out of `listSessions`. Hiding the bar closes the
+  running assistant. Unit-tested; not tried in a live session.
 - **Auto-approved.** For a leader started as the assistant (`leadLaunch(agentId, true)`),
   `agent_start`, `agent_send` and `task_send` skip Lazify's approval popup
   (`requestAssistantApproval`), and Claude is launched with

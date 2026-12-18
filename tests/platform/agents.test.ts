@@ -258,6 +258,36 @@ describe("platform agents", () => {
 		expect(await agents.isHiddenRun("pty-t2")).toBe(true);
 	});
 
+	it("after a reload, closes a leftover assistant instead of listing it", async () => {
+		const before = await load();
+		const kept = await before.agents.openAgentTerminal("claude", "/work/web");
+		const lead = Object.assign(() => ({ args: [], env: {} }), { agentId: "claude", assistant: true });
+		const assistant = await before.agents.openAgentTerminal(
+			"claude",
+			"/work/web",
+			120,
+			30,
+			undefined,
+			false,
+			undefined,
+			lead,
+		);
+		expect((await before.scripts.listSessions()).map((session) => session.runId)).toEqual([
+			kept.runId,
+			assistant.runId,
+		]);
+
+		fake.reloadPage();
+		vi.resetModules();
+		vi.useFakeTimers();
+		const after = await load();
+
+		expect((await after.scripts.listSessions()).map((session) => session.runId)).toEqual([kept.runId]);
+		expect((await fake.api.list()).filter((session) => session.exit === null).map((session) => session.id)).toEqual([
+			"t1",
+		]);
+	});
+
 	it("after a reload, finds agents again and reports one that is still waiting", async () => {
 		const before = await load();
 		const { runId } = await before.agents.openAgentTerminal("claude", "/work/web");

@@ -14,6 +14,7 @@ import { useSearchParams } from "react-router-dom";
 import { Logo } from "@/assets/logo";
 import { translation } from "@/i18n/translation";
 import { createVoiceRecorder } from "@/platform/speech";
+import { ASSISTANT_VOCABULARY } from "@/platform/speech-gate";
 import { useShortcut } from "@/shared/hooks/use-shortcuts";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { ContextMenu, type ContextMenuItem } from "@/shared/ui/ContextMenu";
@@ -219,6 +220,7 @@ function LivePill({
 	const voice = useVoiceInput({
 		recorder: () =>
 			createVoiceRecorder({
+				vocabulary: ASSISTANT_VOCABULARY,
 				onSpeechEnd: (heard) => (heard ? voiceRef.current?.release() : voiceRef.current?.discard()),
 			}),
 		send,
@@ -440,6 +442,7 @@ export function AssistantPill({ projects }: Readonly<{ projects: SyncedWorkspace
 		setShown(next);
 		localStorage.setItem(SHOWN_KEY, String(next));
 		if (next) setFocusSignal((signal) => signal + 1);
+		else if (leader?.assistant) void monitor.clear(leader.runId).catch(() => undefined);
 	};
 	useShortcut("toggle-assistant", () => show(!shown));
 

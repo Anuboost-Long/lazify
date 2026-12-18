@@ -16,7 +16,16 @@ import { prepareSessionLint } from "@/shared/lib/agents/session-lint";
 import { autopilotSettings, isAutopilotActive } from "./autopilot";
 import { formatAfterTurn } from "./formatting";
 import { setAgentBusy } from "./keep-awake";
-import { listPtySessions, onPtyData, onScriptStatus, ptyBacklog, ptySessionTags, ptyWrite, startPty } from "./terminal";
+import {
+	killPty,
+	listPtySessions,
+	onPtyData,
+	onScriptStatus,
+	ptyBacklog,
+	ptySessionTags,
+	ptyWrite,
+	startPty,
+} from "./terminal";
 
 export type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 export { setAgentBudget } from "@/shared/lib/agents/agent-limits-store";
@@ -70,6 +79,7 @@ export interface AutopilotAnsweredEvent extends AgentRunEvent {
 const AGENT_TAG = "agent";
 
 const runs = new Map<string, AgentRunEvent & { hidden: boolean }>();
+const leftoverAssistants = new Set<string>();
 const attentionListeners = new Set<(event: AgentAttentionEvent) => void>();
 const doneListeners = new Set<(event: AgentRunEvent) => void>();
 const focusListeners = new Set<(event: { runId: string; projectPath: string }) => void>();
@@ -195,6 +205,13 @@ function watchAgents(): Promise<void> {
 					const tag = tags.get(session.runId);
 					if (tag?.kind !== AGENT_TAG) return;
 
+					// An assistant's access lived in the page that started it, so one found here can never work again.
+					if (tag.assistant === "true") {
+						leftoverAssistants.add(session.runId);
+						await killPty(session.runId).catch(() => undefined);
+						return;
+					}
+
 					remember(session.runId, session.projectPath, session.scriptName, tag.hidden === "true");
 					const { data } = await ptyBacklog(session.runId);
 					if (detector.restore(session.runId, data)) emitAttention(session.runId, true);
@@ -273,6 +290,7 @@ export async function openAgentTerminal(
 			agentId,
 			hidden: String(hidden),
 			accountId: account,
+			...(swarmLead?.assistant ? { assistant: "true" } : {}),
 			...(pinnedSessionId ? { sessionId: pinnedSessionId } : {}),
 		},
 	});
@@ -294,7 +312,7 @@ export async function isAgentRun(runId: string): Promise<boolean> {
 
 export async function isHiddenRun(runId: string): Promise<boolean> {
 	await watchAgents();
-	return runs.get(runId)?.hidden ?? false;
+	return runs.get(runId)?.hidden ?? leftoverAssistants.has(runId);
 }
 
 export async function isWaiting(runId: string): Promise<boolean> {
