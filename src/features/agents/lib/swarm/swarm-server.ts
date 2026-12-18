@@ -1,6 +1,7 @@
 import { startAgentServer, stopAgentServer } from "@/platform/agent-server";
 import type { LaunchExtras } from "@/shared/lib/agents/launch-extras";
 
+import { ASSISTANT_BRIEF } from "../assistant/assistant-brief";
 import { startAgentNotices } from "../assistant/notices/agent-notices";
 import { declineAllApprovals } from "./swarm-approval";
 import { isCurrentLeader, reserveLeader, type LeadLaunch, type Leader } from "./swarm-leaders";
@@ -88,7 +89,17 @@ const LEAD_WIRING: Record<string, (address: string, assistant: boolean) => strin
 		"features.shell_snapshot=false",
 	],
 	claude: (address, assistant) => [
-		...(assistant ? ["--allowedTools", "mcp__lazify-swarm", "--disable-slash-commands", "--tools", ""] : []),
+		...(assistant
+			? [
+					"--allowedTools",
+					"mcp__lazify-swarm",
+					"--disable-slash-commands",
+					"--tools",
+					"",
+					"--append-system-prompt",
+					ASSISTANT_BRIEF,
+				]
+			: []),
 		"--strict-mcp-config",
 		"--mcp-config",
 		JSON.stringify({

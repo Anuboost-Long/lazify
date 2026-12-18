@@ -94,3 +94,20 @@ Matches the demo recording the user shared (a floating "Talk or type" pill):
 - Status and replies are small rounded chips under (or over) the bar: Working,
   the reply caption, the trust prompt, errors.
 - `FormInput` gained a `bare` variant for the borderless field.
+
+## Decision: the brief is a system prompt, not a typed message
+
+Claude cannot be trained from here, but the brief does not need to be typed
+into it. For a Claude assistant started by Lazify, `ASSISTANT_BRIEF` is passed
+as `--append-system-prompt`, so it is part of the session from the first
+moment, costs no turn, and is cached. A Codex assistant, and an open session
+promoted to assistant, cannot take a system prompt that way and still get the
+brief typed once at start (never per message). To change the assistant's
+behaviour, edit `assistant-brief.ts`.
+
+## The bar opens vertically
+
+The bar no longer opens to the right or left of the orb. It opens above the
+orb when the orb is in the lower half of the window and below it otherwise,
+centred on the orb and clamped to the window, with the status and reply chips
+beyond it.

@@ -81,9 +81,8 @@ function PillFrame({
 	}, []);
 	const above = dock.position.y > globalThis.innerHeight / 2;
 	const width = Math.min(340, globalThis.innerWidth - 16);
-	const fitsRight = dock.position.x + width <= globalThis.innerWidth - 8;
-	const stacked = !fitsRight && dock.position.x < width - PILL_WIDTH + 8;
-	const left = Math.max(8 - dock.position.x, Math.min(0, globalThis.innerWidth - 8 - width - dock.position.x));
+	const centred = (PILL_WIDTH - width) / 2;
+	const left = Math.max(8 - dock.position.x, Math.min(centred, globalThis.innerWidth - 8 - width - dock.position.x));
 	return (
 		<section
 			ref={(element) => {
@@ -96,93 +95,97 @@ function PillFrame({
 			style={{ left: dock.position.x, top: dock.position.y, width: PILL_WIDTH }}
 		>
 			<div
-				style={{ left, width, ...(stacked && (above ? { bottom: 80 } : { top: 80 })) }}
+				style={{ left, width }}
 				className={clsx(
-					"pointer-events-none absolute flex flex-col gap-1.5 overflow-y-auto max-h-[calc(50vh-3rem)] items-start [&>*]:pointer-events-auto [overflow-wrap:anywhere]",
-					above ? "bottom-full pb-1" : "top-full pt-1",
+					"pointer-events-none absolute flex max-h-[calc(50vh-3rem)] flex-col items-center",
+					above ? "bottom-full" : "top-full flex-col-reverse",
 				)}
 			>
-				{activity === "working" && (
-					<span role="status" className={CHIP}>
-						{t(translation.Agents.AssistantWorking)}
-					</span>
-				)}
-				{caption ? (
-					<p
-						role={caption.kind === "question" ? "alert" : "status"}
-						className={clsx(CHIP, "flex items-start gap-1 pr-1")}
-					>
-						<span className="py-0.5">{caption.text}</span>
-						<IconButton
-							icon="xmark"
-							className="size-5 shrink-0 rounded-md!"
-							aria-label={t(translation.Agents.AssistantCaptionDismiss)}
-							onClick={dismissSay}
-						/>
-					</p>
-				) : null}
-				{prompt ? (
-					<div role="alert" className={clsx(CHIP, "rounded-2xl py-2")}>
-						{prompt}
-					</div>
-				) : null}
-				{notice ? (
-					<p role="alert" className={clsx(CHIP, "text-error")}>
-						{notice}
-					</p>
-				) : null}
-			</div>
-			<div className="relative">
-				<button
-					type="button"
-					aria-label={t(translation.Agents.AssistantMove)}
-					{...dock.handleProps}
+				<div className="pointer-events-none flex w-full flex-col items-center gap-1.5 overflow-y-auto [&>*]:pointer-events-auto [overflow-wrap:anywhere]">
+					{activity === "working" && (
+						<span role="status" className={CHIP}>
+							{t(translation.Agents.AssistantWorking)}
+						</span>
+					)}
+					{caption ? (
+						<p
+							role={caption.kind === "question" ? "alert" : "status"}
+							className={clsx(CHIP, "flex items-start gap-1 pr-1")}
+						>
+							<span className="py-0.5">{caption.text}</span>
+							<IconButton
+								icon="xmark"
+								className="size-5 shrink-0 rounded-md!"
+								aria-label={t(translation.Agents.AssistantCaptionDismiss)}
+								onClick={dismissSay}
+							/>
+						</p>
+					) : null}
+					{prompt ? (
+						<div role="alert" className={clsx(CHIP, "rounded-2xl py-2")}>
+							{prompt}
+						</div>
+					) : null}
+					{notice ? (
+						<p role="alert" className={clsx(CHIP, "text-error")}>
+							{notice}
+						</p>
+					) : null}
+				</div>
+				<div
 					className={clsx(
-						"flex size-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-full border border-border",
-						"bg-soft shadow-panel active:cursor-grabbing",
-						activity && "motion-safe:animate-pulse",
-						activity === "working" && "ring-2 ring-accent motion-safe:[animation-duration:1s]",
-						activity === "speaking" && "ring-2 ring-success motion-safe:[animation-duration:650ms]",
-						activity === "listening" && "ring-1 ring-error",
-						FOCUS,
+						"pointer-events-none w-full max-h-0 overflow-hidden opacity-0 motion-safe:transition-[max-height,opacity]",
+						"group-hover:pointer-events-auto group-hover:max-h-14 group-hover:opacity-100",
+						"group-focus-within:pointer-events-auto group-focus-within:max-h-14 group-focus-within:opacity-100",
+						above ? "pt-1.5" : "pb-1.5",
 					)}
 				>
-					<Logo size={26} />
-				</button>
-				<div
-					style={
-						stacked
-							? { left, width, top: above ? -40 : 40 }
-							: {
-									width: width - PILL_WIDTH,
-									...(fitsRight ? { left: "100%" } : { right: "100%" }),
-								}
-					}
-					className="pointer-events-none absolute top-0 flex h-10 items-center gap-1 rounded-full border border-border bg-soft p-1 pl-3 opacity-0 shadow-panel group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-				>
-					{children}
-					<IconButton
-						icon="more"
-						className="size-7 shrink-0 rounded-full!"
-						aria-haspopup="menu"
-						aria-label={t(translation.Agents.AssistantMore)}
-						onClick={(event) => {
-							const box = event.currentTarget.getBoundingClientRect();
-							setMenuAt({ x: box.left, y: box.bottom + 4 });
-						}}
-					/>
-					{action}
-					<ContextMenu
-						position={menuAt}
-						container={frameEl}
-						onClose={() => setMenuAt(null)}
-						items={[
-							...items,
-							{ key: "hide", label: t(translation.Agents.AssistantHide), icon: "xmark", onSelect: onHide },
-						]}
-					/>
+					<div
+						className={clsx(
+							"flex h-10 items-center gap-1 rounded-full border border-border bg-soft p-1 pl-3 shadow-panel",
+							above ? "mb-2" : "mt-2",
+						)}
+					>
+						{children}
+						<IconButton
+							icon="more"
+							className="size-7 shrink-0 rounded-full!"
+							aria-haspopup="menu"
+							aria-label={t(translation.Agents.AssistantMore)}
+							onClick={(event) => {
+								const box = event.currentTarget.getBoundingClientRect();
+								setMenuAt({ x: box.left, y: box.bottom + 4 });
+							}}
+						/>
+						{action}
+						<ContextMenu
+							position={menuAt}
+							container={frameEl}
+							onClose={() => setMenuAt(null)}
+							items={[
+								...items,
+								{ key: "hide", label: t(translation.Agents.AssistantHide), icon: "xmark", onSelect: onHide },
+							]}
+						/>
+					</div>
 				</div>
 			</div>
+			<button
+				type="button"
+				aria-label={t(translation.Agents.AssistantMove)}
+				{...dock.handleProps}
+				className={clsx(
+					"flex size-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-full border border-border",
+					"bg-soft shadow-panel active:cursor-grabbing",
+					activity && "motion-safe:animate-pulse",
+					activity === "working" && "ring-2 ring-accent motion-safe:[animation-duration:1s]",
+					activity === "speaking" && "ring-2 ring-success motion-safe:[animation-duration:650ms]",
+					activity === "listening" && "ring-1 ring-error",
+					FOCUS,
+				)}
+			>
+				<Logo size={26} />
+			</button>
 		</section>
 	);
 }

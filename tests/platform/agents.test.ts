@@ -465,6 +465,9 @@ describe("opt-in Codex swarm lead", () => {
 			await launch(server.leadLaunch("claude", true), "claude");
 			const assistantLead = start.mock.calls[6][0];
 			expect(assistantLead.args).toEqual(expect.arrayContaining(["--allowedTools", "mcp__lazify-swarm"]));
+			expect(assistantLead.args).toEqual(
+				expect.arrayContaining(["--append-system-prompt", expect.stringContaining("Lazify's assistant")]),
+			);
 			expect(() => server.leadLaunch("unknown-agent")).toThrow();
 		} finally {
 			await server.stopSwarmServer();

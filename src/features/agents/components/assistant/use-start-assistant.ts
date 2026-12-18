@@ -60,7 +60,7 @@ export function useStartAssistant(projectPath: string, { panels, start, promote 
 						projectPath,
 						title: `${agent.label} assistant`,
 						swarmLead: leadLaunch(agent.id, true, trustedByUser),
-						instruction: ASSISTANT_BRIEF,
+						instruction: agent.id === "claude" ? undefined : ASSISTANT_BRIEF,
 					});
 			if (!id) setFailed(true);
 		} catch {
