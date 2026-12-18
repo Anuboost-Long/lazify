@@ -1,13 +1,13 @@
 import clsx from "clsx";
 import {
-  cloneElement,
-  useEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-  type MouseEvent,
-  type ReactElement,
-  type ReactNode
+	cloneElement,
+	useEffect,
+	useRef,
+	useState,
+	type FocusEvent,
+	type MouseEvent,
+	type ReactElement,
+	type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -43,178 +43,181 @@ const VIEWPORT_MARGIN = 8;
 export type TooltipSide = "top" | "right" | "bottom" | "left";
 
 interface TooltipProps {
-  /** Usually a string; a fragment when a row needs a title over a description. */
-  content: ReactNode;
-  /** Which way to open. Rails want `right`; toolbars usually want `top`. */
-  side?: TooltipSide;
-  /** The element the tooltip describes. Handlers are composed, not replaced. */
-  children: ReactElement;
+	/** Usually a string; a fragment when a row needs a title over a description. */
+	content: ReactNode;
+	/** Which way to open. Rails want `right`; toolbars usually want `top`. */
+	side?: TooltipSide;
+	/** The element the tooltip describes. Handlers are composed, not replaced. */
+	children: ReactElement;
 }
 
 interface Position {
-  left: number;
-  top: number;
-  /** Set once measured, so the first paint is not a flash in the wrong place. */
-  transform: string;
+	left: number;
+	top: number;
+	/** Set once measured, so the first paint is not a flash in the wrong place. */
+	transform: string;
 }
 
 function place(rect: DOMRect, side: TooltipSide): Position {
-  switch (side) {
-    case "right":
-      return {
-        left: rect.right + OFFSET,
-        top: rect.top + rect.height / 2,
-        transform: "translateY(-50%)"
-      };
-    case "left":
-      return {
-        left: rect.left - OFFSET,
-        top: rect.top + rect.height / 2,
-        transform: "translate(-100%, -50%)"
-      };
-    case "bottom":
-      return {
-        left: rect.left + rect.width / 2,
-        top: rect.bottom + OFFSET,
-        transform: "translateX(-50%)"
-      };
-    default:
-      return {
-        left: rect.left + rect.width / 2,
-        top: rect.top - OFFSET,
-        transform: "translate(-50%, -100%)"
-      };
-  }
+	switch (side) {
+		case "right":
+			return {
+				left: rect.right + OFFSET,
+				top: rect.top + rect.height / 2,
+				transform: "translateY(-50%)",
+			};
+		case "left":
+			return {
+				left: rect.left - OFFSET,
+				top: rect.top + rect.height / 2,
+				transform: "translate(-100%, -50%)",
+			};
+		case "bottom":
+			return {
+				left: rect.left + rect.width / 2,
+				top: rect.bottom + OFFSET,
+				transform: "translateX(-50%)",
+			};
+		default:
+			return {
+				left: rect.left + rect.width / 2,
+				top: rect.top - OFFSET,
+				transform: "translate(-50%, -100%)",
+			};
+	}
 }
 
 export function Tooltip({ content, side = "top", children }: Readonly<TooltipProps>) {
-  const { showTooltips } = useInterfaceSettings();
-  const [position, setPosition] = useState<Position | null>(null);
-  // `ReturnType` rather than `number`: the renderer's tsconfig pulls in the node
-  // typings, where the browser's timer id is a `Timeout` object.
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const bubble = useRef<HTMLDivElement | null>(null);
+	const { showTooltips } = useInterfaceSettings();
+	const [position, setPosition] = useState<Position | null>(null);
+	// `ReturnType` rather than `number`: the renderer's tsconfig pulls in the node
+	// typings, where the browser's timer id is a `Timeout` object.
+	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const bubble = useRef<HTMLDivElement | null>(null);
+	// A trigger inside a top-layer popover needs its bubble there too, or it opens beneath it.
+	const host = useRef<Element | null>(null);
 
-  const cancel = () => {
-    if (timer.current !== null) {
-      globalThis.clearTimeout(timer.current);
-      timer.current = null;
-    }
-  };
+	const cancel = () => {
+		if (timer.current !== null) {
+			globalThis.clearTimeout(timer.current);
+			timer.current = null;
+		}
+	};
 
-  useEffect(() => cancel, []);
+	useEffect(() => cancel, []);
 
-  // Nudge the bubble back inside the window once its real size is known. Doing
-  // this after mount rather than guessing keeps long content — a full sidebar
-  // description — from hanging off the right edge.
-  useEffect(() => {
-    const node = bubble.current;
-    if (!node || !position) return;
+	// Nudge the bubble back inside the window once its real size is known. Doing
+	// this after mount rather than guessing keeps long content — a full sidebar
+	// description — from hanging off the right edge.
+	useEffect(() => {
+		const node = bubble.current;
+		if (!node || !position) return;
 
-    const rect = node.getBoundingClientRect();
-    const overflowRight = rect.right - (globalThis.innerWidth - VIEWPORT_MARGIN);
-    const overflowBottom = rect.bottom - (globalThis.innerHeight - VIEWPORT_MARGIN);
-    const shiftX = Math.max(0, overflowRight) + Math.min(0, rect.left - VIEWPORT_MARGIN);
-    const shiftY = Math.max(0, overflowBottom) + Math.min(0, rect.top - VIEWPORT_MARGIN);
+		const rect = node.getBoundingClientRect();
+		const overflowRight = rect.right - (globalThis.innerWidth - VIEWPORT_MARGIN);
+		const overflowBottom = rect.bottom - (globalThis.innerHeight - VIEWPORT_MARGIN);
+		const shiftX = Math.max(0, overflowRight) + Math.min(0, rect.left - VIEWPORT_MARGIN);
+		const shiftY = Math.max(0, overflowBottom) + Math.min(0, rect.top - VIEWPORT_MARGIN);
 
-    if (shiftX === 0 && shiftY === 0) return;
+		if (shiftX === 0 && shiftY === 0) return;
 
-    setPosition({
-      ...position,
-      left: position.left - shiftX,
-      top: position.top - shiftY
-    });
-    // Only re-run when a fresh open moved the bubble, never on its own correction.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [position?.left, position?.top]);
+		setPosition({
+			...position,
+			left: position.left - shiftX,
+			top: position.top - shiftY,
+		});
+		// Only re-run when a fresh open moved the bubble, never on its own correction.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [position?.left, position?.top]);
 
-  // Off by preference, or nothing to say: hand the child back untouched. No
-  // handlers, no portal, no cost.
-  if (!showTooltips || content == null || content === "") return children;
+	// Off by preference, or nothing to say: hand the child back untouched. No
+	// handlers, no portal, no cost.
+	if (!showTooltips || content == null || content === "") return children;
 
-  const open = (event: MouseEvent | FocusEvent) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+	const open = (event: MouseEvent | FocusEvent) => {
+		const rect = event.currentTarget.getBoundingClientRect();
+		host.current = event.currentTarget.closest("[popover]");
 
-    cancel();
-    timer.current = globalThis.setTimeout(() => setPosition(place(rect, side)), OPEN_DELAY_MS);
-  };
+		cancel();
+		timer.current = globalThis.setTimeout(() => setPosition(place(rect, side)), OPEN_DELAY_MS);
+	};
 
-  const close = () => {
-    cancel();
-    setPosition(null);
-  };
+	const close = () => {
+		cancel();
+		setPosition(null);
+	};
 
-  const childProps = children.props as {
-    onMouseEnter?: (event: MouseEvent) => void;
-    onMouseLeave?: (event: MouseEvent) => void;
-    onFocus?: (event: FocusEvent) => void;
-    onBlur?: (event: FocusEvent) => void;
-    onClick?: (event: MouseEvent) => void;
-    disabled?: boolean;
-  };
+	const childProps = children.props as {
+		onMouseEnter?: (event: MouseEvent) => void;
+		onMouseLeave?: (event: MouseEvent) => void;
+		onFocus?: (event: FocusEvent) => void;
+		onBlur?: (event: FocusEvent) => void;
+		onClick?: (event: MouseEvent) => void;
+		disabled?: boolean;
+	};
 
-  const handlers = {
-    onMouseEnter: (event: MouseEvent) => {
-      childProps.onMouseEnter?.(event);
-      open(event);
-    },
-    onMouseLeave: (event: MouseEvent) => {
-      childProps.onMouseLeave?.(event);
-      close();
-    },
-    // Keyboard users get the same explanation; focus is their hover.
-    onFocus: (event: FocusEvent) => {
-      childProps.onFocus?.(event);
-      open(event);
-    },
-    onBlur: (event: FocusEvent) => {
-      childProps.onBlur?.(event);
-      close();
-    },
-    // A tooltip left hanging over the thing that was just pressed is stale by
-    // definition — the click usually changes what is on screen.
-    onClick: (event: MouseEvent) => {
-      childProps.onClick?.(event);
-      close();
-    }
-  };
+	const handlers = {
+		onMouseEnter: (event: MouseEvent) => {
+			childProps.onMouseEnter?.(event);
+			open(event);
+		},
+		onMouseLeave: (event: MouseEvent) => {
+			childProps.onMouseLeave?.(event);
+			close();
+		},
+		// Keyboard users get the same explanation; focus is their hover.
+		onFocus: (event: FocusEvent) => {
+			childProps.onFocus?.(event);
+			open(event);
+		},
+		onBlur: (event: FocusEvent) => {
+			childProps.onBlur?.(event);
+			close();
+		},
+		// A tooltip left hanging over the thing that was just pressed is stale by
+		// definition — the click usually changes what is on screen.
+		onClick: (event: MouseEvent) => {
+			childProps.onClick?.(event);
+			close();
+		},
+	};
 
-  const bubbleNode = position
-    ? createPortal(
-        <div
-          ref={bubble}
-          role="tooltip"
-          style={{ left: position.left, top: position.top, transform: position.transform }}
-          className={clsx(
-            "pointer-events-none fixed z-60 max-w-xs",
-            "border border-border rounded-lg bg-soft px-2.5 py-1.5 shadow-panel",
-            "text-xs leading-snug text-text",
-            "animate-fadeIn"
-          )}
-        >
-          {content}
-        </div>,
-        document.body
-      )
-    : null;
+	const bubbleNode = position
+		? createPortal(
+				<div
+					ref={bubble}
+					role="tooltip"
+					style={{ left: position.left, top: position.top, transform: position.transform }}
+					className={clsx(
+						"pointer-events-none fixed z-60 max-w-xs",
+						"border border-border rounded-lg bg-soft px-2.5 py-1.5 shadow-panel",
+						"text-xs leading-snug text-text",
+						"animate-fadeIn",
+					)}
+				>
+					{content}
+				</div>,
+				host.current ?? document.body,
+			)
+		: null;
 
-  // A disabled control receives no mouse events at all in Chromium, and the
-  // disabled case is usually the one that needs explaining — why the button
-  // cannot be pressed. So that one gets a wrapper to listen on, which is what
-  // the native attribute was quietly doing all along.
-  if (childProps.disabled) {
-    return (
-      <span className="inline-flex" {...handlers}>
-        {children}
-        {bubbleNode}
-      </span>
-    );
-  }
+	// A disabled control receives no mouse events at all in Chromium, and the
+	// disabled case is usually the one that needs explaining — why the button
+	// cannot be pressed. So that one gets a wrapper to listen on, which is what
+	// the native attribute was quietly doing all along.
+	if (childProps.disabled) {
+		return (
+			<span className="inline-flex" {...handlers}>
+				{children}
+				{bubbleNode}
+			</span>
+		);
+	}
 
-  return (
-    <>
-      {cloneElement(children, handlers as Partial<typeof childProps>)}
-      {bubbleNode}
-    </>
-  );
+	return (
+		<>
+			{cloneElement(children, handlers as Partial<typeof childProps>)}
+			{bubbleNode}
+		</>
+	);
 }

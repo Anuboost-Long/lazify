@@ -461,6 +461,10 @@ describe("opt-in Codex swarm lead", () => {
 			expect(claudeLead.args).toContain("--strict-mcp-config");
 			expect(JSON.stringify(claudeLead.args)).toContain("Bearer ${LAZIFY_SWARM_TOKEN}");
 			expect(JSON.stringify(claudeLead.args)).not.toContain(claudeKey);
+			expect(claudeLead.args).not.toContain("--allowedTools");
+			await launch(server.leadLaunch("claude", true), "claude");
+			const assistantLead = start.mock.calls[6][0];
+			expect(assistantLead.args).toEqual(expect.arrayContaining(["--allowedTools", "mcp__lazify-swarm"]));
 			expect(() => server.leadLaunch("unknown-agent")).toThrow();
 		} finally {
 			await server.stopSwarmServer();

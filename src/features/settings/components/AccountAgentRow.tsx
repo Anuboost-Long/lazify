@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { formatTokens } from "@/features/agents/components/usage/usage-format";
+import { formatResetMoment, windowLabel } from "@/features/agents/components/usage/UsageRows";
 import { translation } from "@/i18n/translation";
 import type { AgentUsageSummary } from "@/shared/types/lazify";
 
@@ -19,8 +20,8 @@ const lastActive = (iso: string | null) => (iso ? new Date(iso).toLocaleDateStri
 export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: AccountAgent; usageReady: boolean }>) {
 	const { t } = useTranslation();
 	const { usage } = agent;
-	const limit = usage?.rateLimit ?? null;
-	const percent = limit ? Math.round(limit.usedPercent) : 0;
+	const windows =
+		usage?.rateLimit?.windows.filter((window) => !window.resetsAt || Date.parse(window.resetsAt) > Date.now()) ?? [];
 	const stats = [
 		{ label: translation.Agents.AccountToday, value: formatTokens(usage?.today.total ?? 0) },
 		{ label: translation.Agents.AccountWeek, value: formatTokens(usage?.week.total ?? 0) },
@@ -52,24 +53,35 @@ export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: Account
 				</dl>
 			) : null}
 
-			{limit ? (
-				<div className="flex items-center gap-3 pl-17 text-xs text-muted">
+			{windows.map((window) => {
+				const used = Math.min(Math.max(Math.round(window.usedPercent), 0), 100);
+				return (
 					<div
-						role="progressbar"
-						aria-label={t(translation.Agents.AccountLimitUsed, { percent })}
-						aria-valuemin={0}
-						aria-valuemax={100}
-						aria-valuenow={percent}
-						className="h-px flex-1 bg-border"
+						key={`${window.kind}-${window.windowMinutes}`}
+						className="flex items-center gap-3 pl-17 text-xs text-muted"
 					>
+						<span className="w-8 shrink-0 tabular-nums">{windowLabel(window)}</span>
 						<div
-							className={clsx("h-px", percent >= 90 ? "bg-error" : "bg-accent")}
-							style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }}
-						/>
+							role="progressbar"
+							aria-label={t(translation.Agents.AccountLimitUsed, { percent: used })}
+							aria-valuemin={0}
+							aria-valuemax={100}
+							aria-valuenow={used}
+							className="h-px flex-1 bg-border"
+						>
+							<div className={clsx("h-px", used >= 90 ? "bg-error" : "bg-accent")} style={{ width: `${used}%` }} />
+						</div>
+						<span className="shrink-0 tabular-nums text-text">
+							{100 - used}% {t(translation.Agents.Left)}
+						</span>
+						{window.resetsAt ? (
+							<span className="w-40 shrink-0 truncate text-right">
+								{t(translation.Agents.ResetsAt)} {formatResetMoment(window.resetsAt)}
+							</span>
+						) : null}
 					</div>
-					<span className="tabular-nums">{t(translation.Agents.AccountLimitUsed, { percent })}</span>
-				</div>
-			) : null}
+				);
+			})}
 		</div>
 	);
 }

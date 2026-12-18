@@ -1,4 +1,10 @@
+import i18n from "i18next";
+
+import { listScreens } from "@/features/agents/lib/app-control/screens";
+import { translation } from "@/i18n/translation";
+
 import { MAX_WAIT_MS } from "../app-control/controller";
+import { requestApproval } from "./swarm-approval";
 import { isCurrentLeader } from "./swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "./swarm-tools";
 
@@ -13,7 +19,7 @@ const required = (args: Record<string, unknown>, key: string) => {
 };
 
 function controlOf(host: SwarmHost) {
-	if (!host.leader || !isCurrentLeader(host.leader))
+	if (host.active?.() === false || !host.leader || !isCurrentLeader(host.leader))
 		throw new Refusal("Only a live lead launched by Lazify can use the app.");
 	const control = host.appControl?.();
 	if (!control) throw new Refusal("Lazify's screen isn't available right now.");
@@ -38,7 +44,93 @@ const act = (
 	run: async (args, host) => ({ result: await controlOf(host).act(required(args, "ref"), toAction(args)) }),
 });
 
+async function approve(host: SwarmHost, message: string) {
+	const decision = await requestApproval({
+		kind: "app",
+		projectPath: "lazify:app-control",
+		projectName: "Lazify",
+		message,
+	});
+	if (decision !== "approved") throw new Refusal(`Action ${decision}.`);
+	controlOf(host);
+}
+
 export const appTools: SwarmTool[] = [
+	{
+		name: "app_open_settings",
+		description: "Open a Settings tab directly.",
+		inputSchema: {
+			type: "object",
+			properties: { tab: { type: "string", enum: listScreens().find((screen) => screen.key === "settings")?.tabs } },
+			required: ["tab"],
+		},
+		run: async (args, host) => {
+			const result = await controlOf(host).navigate({ route: "settings", tab: required(args, "tab") });
+			if (!result.ok) throw new Refusal(result.message);
+			return { result: { screen: result.screen } };
+		},
+	},
+	{
+		name: "app_open_tasks",
+		description: "Open Tasks for a project with a monitor panel. Use its path or unique name.",
+		inputSchema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] },
+		run: async (args, host) => {
+			const control = controlOf(host);
+			const project = required(args, "project");
+			const projects = host.projects();
+			const matches = projects.filter((item) => item.projectName === project);
+			const selected = projects.find((item) => item.projectPath === project) ?? (matches.length === 1 && matches[0]);
+			if (!selected) throw new Refusal("Choose a synced project by its exact path.");
+			if (!(await control.openTasks?.(selected.projectPath)))
+				throw new Refusal("Tasks needs an available monitor panel for that project.");
+			return { result: { opened: true, projectPath: selected.projectPath } };
+		},
+	},
+	{
+		name: "app_close_panel",
+		description: "Ask the user to stop and close an agent panel by runId from agents_overview.",
+		inputSchema: { type: "object", properties: { runId: { type: "string" } }, required: ["runId"] },
+		run: async (args, host) => {
+			controlOf(host);
+			const runId = required(args, "runId");
+			const find = () =>
+				host
+					.sessions?.()
+					?.list()
+					.find((session) => session.runId === runId);
+			const panel = find();
+			if (!panel || runId === host.leader?.runId)
+				throw new Refusal("Choose another open session from agents_overview.");
+			await approve(
+				host,
+				i18n.t(translation.Agents.AssistantClosePanel, {
+					title: panel.title,
+					project: panel.projectPath,
+					id: runId,
+				}),
+			);
+			if (find()?.projectPath !== panel.projectPath) throw new Refusal("The session is no longer available.");
+			await host.release(runId);
+			return { result: { closed: runId } };
+		},
+	},
+	{
+		name: "app_toggle_fullscreen",
+		description: "Toggle full screen for Lazify's web content. Entering requires user approval.",
+		inputSchema: { type: "object", properties: {} },
+		run: async (_args, host) => {
+			controlOf(host);
+			if (document.fullscreenElement) {
+				await document.exitFullscreen();
+				return { result: { fullscreen: false } };
+			}
+			if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen)
+				throw new Refusal("Full screen is unavailable in this webview.");
+			await approve(host, i18n.t(translation.Agents.AssistantFullScreen));
+			await document.documentElement.requestFullscreen();
+			return { result: { fullscreen: true } };
+		},
+	},
 	{
 		name: "app_screens",
 		description: "List Lazify's screens: key, path pattern, params and tabs. Use a key with app_navigate.",

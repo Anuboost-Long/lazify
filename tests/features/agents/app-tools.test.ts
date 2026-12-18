@@ -68,11 +68,15 @@ describe("app tools over swarm MCP", () => {
 		expect(await names(token)).toEqual([]);
 		expect((await names(bearer)).sort()).toEqual([
 			"app_click",
+			"app_close_panel",
 			"app_navigate",
+			"app_open_settings",
+			"app_open_tasks",
 			"app_screens",
 			"app_scroll",
 			"app_select",
 			"app_snapshot",
+			"app_toggle_fullscreen",
 			"app_type",
 			"app_wait",
 		]);

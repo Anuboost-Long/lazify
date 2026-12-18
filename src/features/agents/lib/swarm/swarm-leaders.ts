@@ -6,6 +6,8 @@ export interface Leader {
 	readonly runId: string;
 	readonly agentId: string;
 	readonly projectPath: string;
+	readonly assistant?: boolean;
+	readonly revealed?: boolean;
 }
 export type LeadLaunch = LeadExtras & {
 	attach: (runId: string, projectPath: string) => Leader | undefined;
@@ -32,7 +34,7 @@ export function subscribeLeadership(listener: () => void) {
 	};
 }
 
-export function reserveLeader(key: string, agentId: string) {
+export function reserveLeader(key: string, agentId: string, assistant = false, revealed = false) {
 	if (!key || callers.has(key)) throw new Error("Ambiguous launch.");
 	const slot: Reservation = { leader: null, retired: new Set() };
 	callers.set(key, slot);
@@ -46,7 +48,7 @@ export function reserveLeader(key: string, agentId: string) {
 				revokeLeader(runId);
 				return;
 			}
-			const leader = { runId, agentId, projectPath };
+			const leader = { runId, agentId, projectPath, assistant, revealed };
 			slot.retired.clear();
 			slot.leader = leader;
 			runs.set(runId, leader);

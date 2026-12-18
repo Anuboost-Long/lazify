@@ -1,5 +1,13 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+	type FormEvent,
+	type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
@@ -8,13 +16,14 @@ import { translation } from "@/i18n/translation";
 import { createVoiceRecorder } from "@/platform/speech";
 import { useShortcut } from "@/shared/hooks/use-shortcuts";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
-import { ContextMenu } from "@/shared/ui/ContextMenu";
-import { fieldChromeClassName, TextInput } from "@/shared/ui/form/FormInput";
+import { ContextMenu, type ContextMenuItem } from "@/shared/ui/ContextMenu";
+import { TextInput } from "@/shared/ui/form/FormInput";
 import { IconButton } from "@/shared/ui/IconButton";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { useMonitorPanels } from "../../hooks/use-monitor-panels";
 import { useVoiceInput } from "../../hooks/use-voice-input";
+import { currentSay, dismissSay, subscribeSay, type Say } from "../../lib/assistant/say/assistant-say";
 import { sendWorkerInput } from "../../lib/swarm/swarm-input";
 import {
 	isCurrentLeader,
@@ -29,7 +38,10 @@ import { useHandsFree } from "./use-hands-free";
 import { useStartAssistant } from "./use-start-assistant";
 import { useNoticeText } from "./VoiceNotice";
 
+const INFO_CAPTION_MS = 12_000;
 const SHOWN_KEY = "lazify.assistant-shown";
+const CHIP = "rounded-full border border-border bg-soft px-3 py-1 text-xs text-text shadow-panel";
+const ACTION = "size-8 shrink-0 rounded-full! bg-text! text-bg! hover:bg-text/85!";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 export async function sendToAssistant(leader: Leader, text: string) {
@@ -41,52 +53,135 @@ export async function sendToAssistant(leader: Leader, text: string) {
 
 function PillFrame({
 	dock,
-	recording = false,
+	activity,
 	notice,
+	prompt,
+	caption,
+	items,
+	action,
 	onHide,
 	children,
-}: Readonly<{ dock: Dock; recording?: boolean; notice?: ReactNode; onHide: () => void; children: ReactNode }>) {
+}: Readonly<{
+	dock: Dock;
+	activity?: "working" | "listening" | "speaking";
+	notice?: ReactNode;
+	prompt?: ReactNode;
+	caption?: Say | null;
+	items: ContextMenuItem[];
+	action: ReactNode;
+	onHide: () => void;
+	children: ReactNode;
+}>) {
 	const { t } = useTranslation();
+	const frame = useRef<HTMLElement | null>(null);
+	const [frameEl, setFrameEl] = useState<HTMLElement | null>(null);
+	const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+	useLayoutEffect(() => {
+		frame.current?.showPopover?.();
+	}, []);
+	const above = dock.position.y > globalThis.innerHeight / 2;
+	const width = Math.min(340, globalThis.innerWidth - 16);
+	const fitsRight = dock.position.x + width <= globalThis.innerWidth - 8;
+	const stacked = !fitsRight && dock.position.x < width - PILL_WIDTH + 8;
+	const left = Math.max(8 - dock.position.x, Math.min(0, globalThis.innerWidth - 8 - width - dock.position.x));
 	return (
 		<section
-			aria-label="AI assistant"
-			className="fixed z-40"
+			ref={(element) => {
+				frame.current = element;
+				setFrameEl(element);
+			}}
+			popover="manual"
+			aria-label={t(translation.Agents.AssistantName)}
+			className="group fixed inset-auto z-[2147483647] m-0 overflow-visible border-0 bg-transparent p-0 text-text"
 			style={{ left: dock.position.x, top: dock.position.y, width: PILL_WIDTH }}
 		>
-			{notice ? (
-				<p
-					role="alert"
-					className="absolute bottom-full left-0 mb-2 max-w-full rounded-lg border border-border bg-soft px-3 py-1.5 text-xs text-error"
-				>
-					{notice}
-				</p>
-			) : null}
 			<div
+				style={{ left, width, ...(stacked && (above ? { bottom: 80 } : { top: 80 })) }}
 				className={clsx(
-					"flex items-center gap-1.5 rounded-2xl border bg-soft p-1.5 shadow-panel",
-					recording ? "border-error/60" : "border-border",
+					"pointer-events-none absolute flex flex-col gap-1.5 overflow-y-auto max-h-[calc(50vh-3rem)] items-start [&>*]:pointer-events-auto [overflow-wrap:anywhere]",
+					above ? "bottom-full pb-1" : "top-full pt-1",
 				)}
 			>
+				{activity === "working" && (
+					<span role="status" className={CHIP}>
+						{t(translation.Agents.AssistantWorking)}
+					</span>
+				)}
+				{caption ? (
+					<p
+						role={caption.kind === "question" ? "alert" : "status"}
+						className={clsx(CHIP, "flex items-start gap-1 pr-1")}
+					>
+						<span className="py-0.5">{caption.text}</span>
+						<IconButton
+							icon="xmark"
+							className="size-5 shrink-0 rounded-md!"
+							aria-label={t(translation.Agents.AssistantCaptionDismiss)}
+							onClick={dismissSay}
+						/>
+					</p>
+				) : null}
+				{prompt ? (
+					<div role="alert" className={clsx(CHIP, "rounded-2xl py-2")}>
+						{prompt}
+					</div>
+				) : null}
+				{notice ? (
+					<p role="alert" className={clsx(CHIP, "text-error")}>
+						{notice}
+					</p>
+				) : null}
+			</div>
+			<div className="relative">
 				<button
 					type="button"
 					aria-label={t(translation.Agents.AssistantMove)}
 					{...dock.handleProps}
 					className={clsx(
-						"flex size-9 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-xl",
-						"hover:bg-text/5 active:cursor-grabbing",
-						recording && "motion-safe:animate-pulse",
+						"flex size-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-full border border-border",
+						"bg-soft shadow-panel active:cursor-grabbing",
+						activity && "motion-safe:animate-pulse",
+						activity === "working" && "ring-2 ring-accent motion-safe:[animation-duration:1s]",
+						activity === "speaking" && "ring-2 ring-success motion-safe:[animation-duration:650ms]",
+						activity === "listening" && "ring-1 ring-error",
 						FOCUS,
 					)}
 				>
-					<Logo size={20} />
+					<Logo size={26} />
 				</button>
-				{children}
-				<IconButton
-					icon="minus"
-					className="size-9 shrink-0 rounded-xl"
-					aria-label={t(translation.Agents.AssistantHide)}
-					onClick={onHide}
-				/>
+				<div
+					style={
+						stacked
+							? { left, width, top: above ? -40 : 40 }
+							: {
+									width: width - PILL_WIDTH,
+									...(fitsRight ? { left: "100%" } : { right: "100%" }),
+								}
+					}
+					className="pointer-events-none absolute top-0 flex h-10 items-center gap-1 rounded-full border border-border bg-soft p-1 pl-3 opacity-0 shadow-panel group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+				>
+					{children}
+					<IconButton
+						icon="more"
+						className="size-7 shrink-0 rounded-full!"
+						aria-haspopup="menu"
+						aria-label={t(translation.Agents.AssistantMore)}
+						onClick={(event) => {
+							const box = event.currentTarget.getBoundingClientRect();
+							setMenuAt({ x: box.left, y: box.bottom + 4 });
+						}}
+					/>
+					{action}
+					<ContextMenu
+						position={menuAt}
+						container={frameEl}
+						onClose={() => setMenuAt(null)}
+						items={[
+							...items,
+							{ key: "hide", label: t(translation.Agents.AssistantHide), icon: "xmark", onSelect: onHide },
+						]}
+					/>
+				</div>
 			</div>
 		</section>
 	);
@@ -97,27 +192,52 @@ function LivePill({
 	dock,
 	focusSignal,
 	onHide,
-}: Readonly<{ leader: Leader; dock: Dock; focusSignal: number; onHide: () => void }>) {
+}: Readonly<{
+	leader: Leader;
+	dock: Dock;
+	focusSignal: number;
+	onHide: () => void;
+}>) {
 	const { t } = useTranslation();
+	const [working, setWorking] = useState(false);
 	const [listening, setListening] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [typedFailed, setTypedFailed] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const say = useSyncExternalStore(subscribeSay, currentSay);
+	const send = async (message: string) => {
+		dismissSay();
+		setWorking(true);
+		const result = await sendToAssistant(leader, message).catch(() => "assistant-missing" as const);
+		if (result !== "sent") setWorking(false);
+		return result;
+	};
 	const voiceRef = useRef<ReturnType<typeof useVoiceInput> | null>(null);
 	const voice = useVoiceInput({
 		recorder: () =>
 			createVoiceRecorder({
 				onSpeechEnd: (heard) => (heard ? voiceRef.current?.release() : voiceRef.current?.discard()),
 			}),
-		send: (text) => sendToAssistant(leader, text),
+		send,
 	});
 	voiceRef.current = voice;
 	const { state, discard } = voice;
 	useHandsFree(voice, listening, () => setListening(false));
 
 	useEffect(() => {
-		if (focusSignal > 0) inputRef.current?.focus();
-	}, [focusSignal]);
+		if (focusSignal > 0 || say?.kind === "question") inputRef.current?.focus();
+	}, [focusSignal, say?.kind]);
+
+	useEffect(() => {
+		if (!say) return;
+		setWorking(false);
+		if (say.kind === "question") {
+			inputRef.current?.focus();
+			return;
+		}
+		const timer = setTimeout(dismissSay, INFO_CAPTION_MS);
+		return () => clearTimeout(timer);
+	}, [say]);
 
 	useEffect(() => {
 		if (listening || state.phase !== "review") return;
@@ -136,65 +256,100 @@ function LivePill({
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		if (!draft.trim()) return;
-		const result = await sendToAssistant(leader, draft);
+		const result = await send(draft);
 		setTypedFailed(result !== "sent");
 		if (result === "sent") setDraft("");
 	};
 
 	const failure = state.phase === "failed" && state.failure.kind !== "nothing-heard";
 	const notice = useNoticeText(failure ? state : { phase: "failed", failure: { kind: "assistant-missing" } });
-	const placeholder =
-		listening && state.phase === "transcribing"
+	const recording = listening && state.phase === "recording";
+	const stopRecording = () => {
+		setListening(false);
+		voice.release();
+	};
+	const activity = working
+		? "working"
+		: say
+			? "speaking"
+			: listening && state.phase === "recording"
+				? "listening"
+				: undefined;
+	const placeholder = working
+		? t(translation.Agents.AssistantWorking)
+		: listening && state.phase === "transcribing"
 			? t(translation.Agents.AssistantTranscribing)
-			: listening
+			: listening && !say && state.phase === "recording"
 				? t(translation.Agents.AssistantListening)
 				: t(translation.Agents.AssistantAsk);
 
 	return (
 		<PillFrame
 			dock={dock}
-			recording={listening && state.phase === "recording"}
+			activity={activity}
 			notice={failure || typedFailed ? notice : null}
+			caption={say}
+			items={[
+				{
+					key: "mic",
+					label: listening ? t(translation.Agents.AssistantMicOff) : t(translation.Agents.AssistantMicOn),
+					icon: listening ? "microphone-mute" : "microphone",
+					onSelect: toggleMic,
+				},
+			]}
+			action={
+				<IconButton
+					type={draft.trim() ? "submit" : "button"}
+					form="assistant-form"
+					aria-pressed={draft.trim() ? undefined : listening}
+					icon={draft.trim() ? "arrow-right" : recording ? "stop-circle" : "microphone"}
+					className={ACTION}
+					aria-label={
+						draft.trim()
+							? t(translation.Agents.AssistantSend)
+							: recording
+								? t(translation.Agents.AssistantStopRecording)
+								: listening
+									? t(translation.Agents.AssistantMicOff)
+									: t(translation.Agents.AssistantMicOn)
+					}
+					onClick={draft.trim() ? undefined : recording ? stopRecording : toggleMic}
+				/>
+			}
 			onHide={onHide}
 		>
-			<form className="flex min-w-0 flex-1 items-center gap-1.5" onSubmit={(event) => void submit(event)}>
+			<form id="assistant-form" className="flex min-w-0 flex-1 items-center" onSubmit={(event) => void submit(event)}>
 				<TextInput
 					ref={inputRef}
 					size="sm"
+					variant="bare"
 					aria-label={t(translation.Agents.AssistantAsk)}
 					placeholder={placeholder}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
 					className="min-w-0 flex-1"
 				/>
-				<IconButton
-					type="submit"
-					icon="arrow-right"
-					className="size-9 shrink-0 rounded-xl"
-					aria-label={t(translation.Agents.AssistantSend)}
-					disabled={!draft.trim()}
-				/>
 			</form>
-			<IconButton
-				icon="record"
-				aria-pressed={listening}
-				className={clsx("size-9 shrink-0 rounded-xl", listening && "bg-error/10 text-error hover:bg-error/15")}
-				iconClassName={clsx(listening && "fill-current")}
-				aria-label={listening ? t(translation.Agents.AssistantMicOff) : t(translation.Agents.AssistantMicOn)}
-				onClick={toggleMic}
-			/>
 		</PillFrame>
 	);
 }
 
 function StartPill({
+	caption,
+	activity,
 	projectPath,
 	monitor,
 	dock,
 	onHide,
-}: Readonly<{ projectPath: string; monitor: ReturnType<typeof useMonitorPanels>; dock: Dock; onHide: () => void }>) {
+}: Readonly<{
+	caption?: Say | null;
+	activity?: "working" | "listening" | "speaking";
+	projectPath: string;
+	monitor: ReturnType<typeof useMonitorPanels>;
+	dock: Dock;
+	onHide: () => void;
+}>) {
 	const { t } = useTranslation();
-	const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
 	const assistant = useStartAssistant(projectPath, monitor);
 	const label = assistant.session?.title ?? assistant.agent?.label ?? t(translation.Agents.AssistantChoose);
 	const sourceId = assistant.session?.sourceId ?? assistant.agent?.id;
@@ -203,51 +358,59 @@ function StartPill({
 		<PillFrame
 			dock={dock}
 			onHide={onHide}
+			caption={caption}
+			activity={activity}
 			notice={assistant.failed ? t(translation.Agents.AssistantStartFailed) : null}
+			prompt={
+				assistant.untrusted ? (
+					<div className="flex flex-col gap-1.5">
+						<span>
+							{t(translation.Agents.AssistantTrustAsk, {
+								agent: assistant.agent?.label,
+								project: projectPath.split("/").at(-1),
+							})}
+						</span>
+						<span className="flex gap-2">
+							<LabelButton
+								variant="accent"
+								label={translation.Agents.AssistantTrustOpen}
+								onClick={() => void assistant.confirmTrust()}
+							/>
+							<LabelButton label={translation.GlobalTerm.Cancel} onClick={assistant.dismissTrust} />
+						</span>
+					</div>
+				) : null
+			}
+			items={[
+				...assistant.agents.map((agent) => ({
+					key: agent.id,
+					label: agent.label,
+					selected: !assistant.session && agent.id === assistant.agent?.id,
+					onSelect: () => assistant.chooseAgent(agent.id),
+				})),
+				...assistant.sessions.map((session) => ({
+					key: session.runId,
+					label: t(translation.Agents.AssistantUseSession, { name: session.title }),
+					selected: session.runId === assistant.session?.runId,
+					onSelect: () => assistant.chooseSession(session.runId),
+				})),
+			]}
+			action={
+				<IconButton
+					icon="play"
+					className={ACTION}
+					aria-label={
+						assistant.starting ? t(translation.Agents.AssistantStarting) : t(translation.Agents.AssistantStart)
+					}
+					disabled={!assistant.canStart}
+					onClick={() => void assistant.startAssistant()}
+				/>
+			}
 		>
-			<button
-				type="button"
-				aria-haspopup="menu"
-				disabled={assistant.starting}
-				onClick={(event) => {
-					const box = event.currentTarget.getBoundingClientRect();
-					setMenuAt({ x: box.left, y: box.bottom + 4 });
-				}}
-				className={clsx(
-					"flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-60",
-					fieldChromeClassName("default", "sm"),
-					FOCUS,
-				)}
-			>
+			<span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
 				{sourceId ? <AgentGlyph agentId={sourceId} className="size-4 shrink-0" /> : null}
 				<span className="min-w-0 flex-1 truncate">{label}</span>
-				<UiIcon name="collapse" className="size-3.5 shrink-0 text-muted" />
-			</button>
-			<ContextMenu
-				position={menuAt}
-				onClose={() => setMenuAt(null)}
-				items={[
-					...assistant.agents.map((agent) => ({
-						key: agent.id,
-						label: agent.label,
-						selected: !assistant.session && agent.id === assistant.agent?.id,
-						onSelect: () => assistant.chooseAgent(agent.id),
-					})),
-					...assistant.sessions.map((session) => ({
-						key: session.runId,
-						label: t(translation.Agents.AssistantUseSession, { name: session.title }),
-						selected: session.runId === assistant.session?.runId,
-						onSelect: () => assistant.chooseSession(session.runId),
-					})),
-				]}
-			/>
-			<IconButton
-				icon="play"
-				className="size-9 shrink-0 rounded-xl text-accent"
-				aria-label={assistant.starting ? t(translation.Agents.AssistantStarting) : t(translation.Agents.AssistantStart)}
-				disabled={!assistant.canStart}
-				onClick={() => void assistant.startAssistant()}
-			/>
+			</span>
 		</PillFrame>
 	);
 }

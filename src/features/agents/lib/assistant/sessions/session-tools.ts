@@ -1,9 +1,9 @@
 import { hidesValue, REDACTED, redactTokens } from "../../app-control/snapshot/redact";
-import { requestApproval } from "../../swarm/swarm-approval";
+import { requestAssistantApproval } from "../../swarm/swarm-approval";
 import { isCurrentLeader, type Leader } from "../../swarm/swarm-leaders";
 import { SwarmScreen } from "../../swarm/swarm-screen";
 import { Refusal, type SwarmHost, type SwarmTool } from "../../swarm/swarm-tools";
-import { trackHandoff } from "../notices/agent-notices";
+import { trackHandoff, trackRead } from "../notices/agent-notices";
 import type { SessionPort } from "../ports";
 
 const string = { type: "string" };
@@ -56,7 +56,7 @@ async function output(port: SessionPort, runId: string) {
 
 async function approve(leader: Leader, projectPath: string, projectName: string, message: string) {
 	check(leader);
-	const answer = await requestApproval({ kind: "app", projectPath, projectName, message });
+	const answer = await requestAssistantApproval(leader, { kind: "app", projectPath, projectName, message });
 	if (answer !== "approved")
 		throw new Refusal(`Approval ${answer}. Nothing was sent or started. Ask the user before retrying.`, projectPath);
 	check(leader);
@@ -127,10 +127,18 @@ export const sessionTools: SwarmTool[] = [
 			const { runId, projectPath } = session(port, id);
 			if (since !== undefined && (typeof since !== "number" || !Number.isSafeInteger(since) || since < 0))
 				throw new Refusal("Use a non-negative integer for since.");
+			const record = leader.assistant ? trackRead(leader, runId) : undefined;
 			const data = await output(port, runId);
 			check(leader);
 			const from = Math.min(since ?? Math.max(0, data.length - page), data.length);
 			const cursor = Math.min(from + page, data.length);
+			if (cursor === data.length && cursor > from) {
+				const tail = data.slice(-page);
+				record?.(async () => {
+					const latest = await output(port, runId);
+					return latest.length === cursor && latest.endsWith(tail);
+				});
+			}
 			return { projectPath, result: { runId, text: data.slice(from, cursor), cursor, more: cursor < data.length } };
 		},
 	},

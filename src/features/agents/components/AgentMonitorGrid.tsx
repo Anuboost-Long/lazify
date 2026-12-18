@@ -10,6 +10,7 @@ import { CaptionText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import type { MonitorWorkspace } from "../hooks/monitor-session-registry";
+import { useBusyRunIds } from "../hooks/use-busy-run-ids";
 import type {
 	MonitorColumns,
 	MonitorPanels,
@@ -97,6 +98,7 @@ export function AgentMonitorGrid({
 	onRemoveWorkspace,
 }: Readonly<AgentMonitorGridProps>) {
 	const { t, i18n } = useTranslation();
+	const busyRunIds = useBusyRunIds();
 	const labels = monitorLabels(i18n.resolvedLanguage);
 
 	const [choosing, setChoosing] = useState(false);
@@ -226,6 +228,7 @@ export function AgentMonitorGrid({
 								leader={leaders.has(panel)}
 								selected={panel.runId === targetRunId}
 								waiting={waitingRunIds.includes(panel.runId)}
+								busy={busyRunIds.has(panel.runId)}
 								workspaceName={panel.workspaceId ? groups.get(panel.workspaceId)?.name : undefined}
 								task={!!panel.workspaceId && groups.get(panel.workspaceId)?.kind === "task"}
 								placement={grid.placements[index]}

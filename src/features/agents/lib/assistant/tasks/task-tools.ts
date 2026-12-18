@@ -1,6 +1,6 @@
 import type { TaskInput, TaskStatus } from "@/shared/lib/tasks/types";
 
-import { requestApproval } from "../../swarm/swarm-approval";
+import { requestAssistantApproval } from "../../swarm/swarm-approval";
 import { isCurrentLeader } from "../../swarm/swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "../../swarm/swarm-tools";
 import { trackHandoff } from "../notices/agent-notices";
@@ -151,7 +151,7 @@ async function send(args: Args, host: SwarmHost, tasks: TaskPort) {
 	const built = await tasks.buildPrompt(task.id);
 	if (!built?.prompt.trim()) throw new Refusal("Empty task prompt. Check the task and its preset before sending.");
 	lead(host);
-	const answer = await requestApproval({
+	const answer = await requestAssistantApproval(leader, {
 		kind: "app",
 		projectPath,
 		projectName,

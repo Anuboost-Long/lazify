@@ -658,6 +658,7 @@ export function useMonitorPanels() {
 	const { contact, leaders } = useLeadership(panels, activeWorkspace);
 	const members = panels.filter(
 		(panel) =>
+			!(leaderFor(panel.runId)?.assistant && !leaderFor(panel.runId)?.revealed && !panel.exited) &&
 			(!projectPath || panel.projectPath === projectPath) &&
 			(!activeWorkspace || panel.workspaceId === activeWorkspace.id),
 	);

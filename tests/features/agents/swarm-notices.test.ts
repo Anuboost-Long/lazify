@@ -6,6 +6,7 @@ import { swarmMcpHandler } from "@/features/agents/lib/swarm/swarm-mcp";
 import { COMPLETION_MARKER } from "@/features/agents/lib/swarm/swarm-plan";
 import {
 	forgetRuns,
+	IDLE_NOTICE_MS,
 	onWorkerNotice,
 	swarmReport,
 	trackSwarm,
@@ -160,5 +161,26 @@ describe("swarm_list", () => {
 			);
 		expect(await names("key")).toEqual(["swarm-mine"]);
 		expect(await names()).toEqual(["swarm-1"]);
+	});
+});
+
+describe("quiet notices", () => {
+	it("tells the lead once when a worker that should report goes quiet without reporting", async () => {
+		output("run-a", "working on it\n");
+		await vi.advanceTimersByTimeAsync(IDLE_NOTICE_MS - 1);
+		expect(notices).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(notices).toMatchObject([{ runId: "run-a", state: "idle", quote: expect.stringContaining("working on it") }]);
+		await vi.advanceTimersByTimeAsync(IDLE_NOTICE_MS * 2);
+		expect(notices).toHaveLength(1);
+	});
+
+	it("stays quiet for a worker that reported, and restarts the wait on new output", async () => {
+		output("run-a", done(CODE_A));
+		output("run-b", "still going\n");
+		await vi.advanceTimersByTimeAsync(IDLE_NOTICE_MS - 1_000);
+		output("run-b", "more\n");
+		await vi.advanceTimersByTimeAsync(IDLE_NOTICE_MS - 1_000);
+		expect(notices.map((notice) => notice.state)).toEqual(["reported"]);
 	});
 });

@@ -1,7 +1,7 @@
 import { desktop } from "@chain/sdk";
 import type { ChainError } from "@chain/sdk";
 
-import { createSpeechGate } from "./speech-gate";
+import { createAssistantSpeechGate } from "./speech-gate";
 
 export type VoiceFailure =
 	| { kind: "microphone-refused" }
@@ -77,7 +77,7 @@ function watchSpeech(stream: MediaStream, onEnd: (heard: boolean) => void) {
 	analyser.fftSize = 1024;
 	context.createMediaStreamSource(stream).connect(analyser);
 	const samples = new Uint8Array(analyser.fftSize);
-	const gate = createSpeechGate();
+	const gate = createAssistantSpeechGate();
 	const timer = setInterval(() => {
 		analyser.getByteTimeDomainData(samples);
 		let sum = 0;

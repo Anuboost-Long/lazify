@@ -15,6 +15,8 @@ import { AgentGlyph } from "./AgentGlyph";
 import { AgentStarting } from "./AgentStarting";
 import { AgentThemeNotice } from "./AgentThemeNotice";
 
+const STATE_ICON = { working: "play", standby: "pause", waiting: "bell", stopped: "stop-circle" } as const;
+
 const SIZE_LABEL: Record<MonitorPanelSize, string> = {
 	default: translation.Agents.MonitorSizeDefault,
 	wide: translation.Agents.MonitorSizeWide,
@@ -29,6 +31,7 @@ interface AgentMonitorPanelProps {
 	task?: boolean;
 	selected: boolean;
 	waiting: boolean;
+	busy?: boolean;
 	placement: CSSProperties;
 	dragging: boolean;
 	dropTarget: boolean;
@@ -47,6 +50,7 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 	task,
 	selected,
 	waiting,
+	busy,
 	placement,
 	onSelect,
 	onPickSize,
@@ -61,7 +65,7 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 	const { runId } = panel;
 	const labels = monitorLabels(i18n.resolvedLanguage);
 	const account = useMonitorAccount(panel.kind === "agent" ? runId : null, t(translation.Agents.AccountDefault));
-	const state = panel.exited ? "stopped" : waiting ? "waiting" : "running";
+	const state = panel.exited ? "stopped" : waiting ? "waiting" : busy ? "working" : "standby";
 	const identity = [panel.label, account].filter(Boolean).join(" · ");
 	const scope = leader
 		? `Verified leader · ${runId}`
@@ -129,15 +133,14 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 							"flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium",
 							state === "waiting"
 								? "bg-warning/15 text-warning"
-								: state === "running"
+								: state === "working"
 									? "text-success"
-									: "bg-text/5 text-muted",
+									: state === "standby"
+										? "bg-accent/10 text-accent"
+										: "bg-text/5 text-muted",
 						)}
 					>
-						<UiIcon
-							name={state === "waiting" ? "bell" : state === "running" ? "play" : "stop-circle"}
-							className="size-3 shrink-0"
-						/>
+						<UiIcon name={STATE_ICON[state]} className="size-3 shrink-0" />
 						{labels[state]}
 					</span>
 					<IconButton

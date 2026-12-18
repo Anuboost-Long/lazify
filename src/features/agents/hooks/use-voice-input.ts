@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { VoiceFailure, VoiceRecorder } from "@/platform/speech";
+import { correctSpeechVocabulary, joinSpeech } from "@/platform/speech-gate";
+import { markStage } from "@/shared/lib/agents/assistant-timing";
 
 export type VoiceState =
 	| { phase: "idle" }
@@ -38,6 +40,7 @@ export function useVoiceInput(deps: {
 	const recorderRef = useRef<VoiceRecorder | null>(null);
 	const startedRef = useRef<Promise<void> | null>(null);
 	const releasedRef = useRef(false);
+	const fragmentRef = useRef("");
 	const textRef = useRef("");
 
 	const move = useCallback((next: VoiceState) => {
@@ -83,7 +86,15 @@ export function useVoiceInput(deps: {
 					move({ phase: "failed", failure: { kind: "nothing-heard" } });
 					return;
 				}
-				move({ phase: "review", text: transcript.text });
+				const { fragment, text } = joinSpeech(fragmentRef.current, transcript.text);
+				fragmentRef.current = fragment;
+				if (fragment) {
+					move({ phase: "idle" });
+					return;
+				}
+				const corrected = correctSpeechVocabulary(text);
+				markStage("transcript-ready");
+				move({ phase: "review", text: corrected });
 			} catch (error) {
 				if (run !== runRef.current) return;
 				recorderRef.current = null;
@@ -116,6 +127,7 @@ export function useVoiceInput(deps: {
 		const started = startedRef.current;
 		if (!recorder || !started) return;
 		const run = runRef.current;
+		markStage("speech-end");
 		move({ phase: "transcribing" });
 		started.then(
 			() => {
@@ -127,6 +139,7 @@ export function useVoiceInput(deps: {
 
 	const discard = useCallback(() => {
 		runRef.current += 1;
+		fragmentRef.current = "";
 		sendingRef.current = false;
 		cancelRecorder();
 		move({ phase: "idle" });

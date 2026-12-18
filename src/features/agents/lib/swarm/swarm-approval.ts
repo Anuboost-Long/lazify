@@ -96,6 +96,11 @@ export function requestApproval(request: ApprovalRequest, timeoutMs = APPROVAL_T
 	});
 }
 
+/** The assistant's own start, send and task actions are pre-approved; swarm and app control still ask. */
+export function requestAssistantApproval(leader: { assistant?: boolean }, request: ApprovalRequest): Promise<Approval> {
+	return leader.assistant ? Promise.resolve("approved") : requestApproval(request);
+}
+
 export function answerApproval(id: string, answer: "approved" | "declined") {
 	waiting.find((entry) => entry.id === id)?.settle(answer);
 }

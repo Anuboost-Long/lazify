@@ -21,6 +21,7 @@ interface Run extends SwarmWorker {
 	/** The lead has been told about this assignment's outcome. Re-armed by a follow-up. */
 	noticed?: boolean;
 	noticeTimer?: ReturnType<typeof setTimeout>;
+	idleTimer?: ReturnType<typeof setTimeout>;
 	lastActivity: number;
 	output: string;
 	/** Characters that scrolled out of `output`; a cursor is a count of characters since the start. */
@@ -58,6 +59,7 @@ const swarms = new Map<string, TrackedSwarm>();
 const watchers = new Set<(workspaceId: string, blocked: boolean, done: boolean) => void>();
 const noticeListeners = new Set<(notice: WorkerNotice) => void>();
 const NOTICE_DELAY_MS = 1_000;
+export const IDLE_NOTICE_MS = 60_000;
 export const LATE_START_MS = 20_000;
 
 export interface WorkerNotice {
@@ -65,7 +67,7 @@ export interface WorkerNotice {
 	workspaceId: string;
 	runId: string;
 	name: string;
-	state: "reported" | "finished" | "failed" | "stopped";
+	state: "reported" | "finished" | "failed" | "stopped" | "idle";
 	quote: string;
 }
 
@@ -203,6 +205,26 @@ function noticeQuote(run: Run) {
 		.slice(0, 200);
 }
 
+/** A worker that asked to report went quiet without reporting or blocking: tell the lead once per quiet spell. */
+function watchIdle(run: Run) {
+	clearTimeout(run.idleTimer);
+	run.idleTimer = undefined;
+	const swarm = swarms.get(run.workspaceId);
+	if (!run.completionCode || run.completion || run.blocked || !LIVE.includes(run.state) || !swarm) return;
+	run.idleTimer = setTimeout(() => {
+		if (runs.get(run.runId) !== run || run.completion || run.blocked || !LIVE.includes(run.state)) return;
+		const notice = {
+			swarm,
+			workspaceId: run.workspaceId,
+			runId: run.runId,
+			name: run.name,
+			state: "idle",
+			quote: noticeQuote(run),
+		} as const;
+		for (const listener of [...noticeListeners]) listener(notice);
+	}, IDLE_NOTICE_MS);
+}
+
 function sendNotice(run: Run, state: WorkerNotice["state"]) {
 	clearTimeout(run.noticeTimer);
 	run.noticeTimer = undefined;
@@ -226,6 +248,7 @@ export function rearmNotice(run: Run) {
 	clearTimeout(run.noticeTimer);
 	run.noticeTimer = undefined;
 	run.noticed = false;
+	watchIdle(run);
 	announcedSettled.delete(run.workspaceId);
 }
 
@@ -256,6 +279,7 @@ function endState(run: Run, state: WorkerState) {
 	const ended = ["stopped", "finished", "failed", "released"].includes(run.state);
 	if (ended && !(state === "released" && run.state !== "released")) return;
 	run.state = state;
+	clearTimeout(run.idleTimer);
 	persistTracked();
 	invalidateSummary(run);
 	if (!run.stopping && (state === "finished" || state === "failed" || state === "stopped")) sendNotice(run, state);
@@ -268,6 +292,7 @@ function ingest(run: Run, data: string) {
 	showScreen(run);
 	noteCompletion(run);
 	if (run.state === "waiting") run.state = "running";
+	watchIdle(run);
 }
 
 /** Listens to the sessions the swarm server started, from the moment the server starts. */

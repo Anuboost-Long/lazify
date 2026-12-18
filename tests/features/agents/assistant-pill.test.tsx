@@ -101,7 +101,8 @@ it("keeps the text and says so when the lead is gone", async () => {
 it("hides from its button and from the shortcut, and comes back with the shortcut", () => {
 	startLead();
 	renderPill();
-	fireEvent.click(screen.getByRole("button", { name: text(Agents.AssistantHide) }));
+	fireEvent.click(screen.getByRole("button", { name: text(Agents.AssistantMore) }));
+	fireEvent.click(screen.getByRole("menuitem", { name: text(Agents.AssistantHide) }));
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(localStorage.getItem("lazify.assistant-shown")).toBe("false");
 	press("j");
@@ -122,12 +123,14 @@ it("moves and saves when dragged by the logo handle", () => {
 
 it("opens centred and clamps a saved position into the window", () => {
 	renderPill();
-	expect(frame().style.left).toBe("270px");
+	expect(frame().style.left).toBe("480px");
 	cleanup();
 	localStorage.setItem("lazify.assistant-dock", JSON.stringify({ x: 5000, y: -40 }));
 	renderPill();
-	expect(frame().style.left).toBe("532px");
+	expect(frame().style.left).toBe("952px");
 	expect(frame().style.top).toBe("8px");
+	fireEvent.keyDown(move(), { key: "ArrowLeft" });
+	expect(frame().style.left).toBe("936px");
 });
 
 it("types into a lead that has not started a swarm, and fails closed once it is revoked", async () => {
@@ -147,7 +150,7 @@ it("turns the microphone on and off from the button and from the mute shortcut",
 	});
 	startLead();
 	renderPill();
-	const mic = () => screen.getByRole("button", { name: /microphone/i });
+	const mic = () => screen.getByRole("button", { name: /microphone|recording/i });
 	expect(mic().getAttribute("aria-pressed")).toBe("false");
 	await act(async () => void fireEvent.click(mic()));
 	expect(mic().getAttribute("aria-pressed")).toBe("true");

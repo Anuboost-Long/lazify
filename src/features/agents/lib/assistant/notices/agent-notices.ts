@@ -14,6 +14,7 @@ export interface Handoff {
 interface Entry extends Handoff {
 	seen: Set<string>;
 	revision: number;
+	readUnchanged?: () => Promise<boolean>;
 }
 
 const entries = new Map<string, Entry>();
@@ -26,6 +27,14 @@ export function trackHandoff(handoff: Handoff): void {
 	entries.delete(handoff.runId);
 	entries.set(handoff.runId, { ...handoff, seen: new Set(), revision: 0 });
 	if (entries.size > 50) entries.delete(entries.keys().next().value!);
+}
+
+export function trackRead(leader: Leader, runId: string) {
+	const entry = entries.get(runId);
+	if (entry?.leader !== leader) return;
+	return (unchanged: () => Promise<boolean>) => {
+		entry.readUnchanged = unchanged;
+	};
 }
 
 async function question(runId: string) {
@@ -46,10 +55,13 @@ export function startAgentNotices(tell: (leader: Leader | undefined, text: strin
 	const unsubscribe = subscribeLeadership(() => {
 		for (const [id, entry] of entries) if (!isCurrentLeader(entry.leader)) entries.delete(id);
 	});
-	const done = globalThis.lazify.onAgentDone(({ runId }) => {
+	const done = globalThis.lazify.onAgentDone(async ({ runId }) => {
 		const entry = entries.get(runId);
+		if (!entry || !isCurrentLeader(entry.leader)) return;
+		const unchanged = entry.readUnchanged && (await entry.readUnchanged().catch(() => false));
+		if (entries.get(runId) !== entry) return;
 		entries.delete(runId);
-		if (entry && isCurrentLeader(entry.leader))
+		if (!unchanged && isCurrentLeader(entry.leader))
 			tell(entry.leader, `${prefix(entry)} finished. Read it with agent_read ${line(runId)}`);
 	});
 	const attention = globalThis.lazify.onAgentAttention(async ({ runId, waiting }) => {

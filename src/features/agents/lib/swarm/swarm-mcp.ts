@@ -1,14 +1,15 @@
 import type { AgentServerRequest, AgentServerResponse } from "@/platform/agent-server";
+import { markStage } from "@/shared/lib/agents/assistant-timing";
 
+import { assistantSayTool } from "../assistant/say/assistant-say";
 import { sessionTools } from "../assistant/sessions/session-tools";
 import { taskTools } from "../assistant/tasks/task-tools";
-
 import { appTools } from "./app-tools";
 import { SWARM_GUIDE } from "./swarm-guide";
 import { callerFor, type Leader } from "./swarm-leaders";
 import { Refusal, swarmTools as swarmOnlyTools, type SwarmHost } from "./swarm-tools";
 
-const assistantTools = [...appTools, ...sessionTools, ...taskTools];
+const assistantTools = [...appTools, ...sessionTools, ...taskTools, assistantSayTool];
 const swarmTools = [...swarmOnlyTools, ...assistantTools];
 const leadOnly = new Set<string>(["swarm_summary", ...assistantTools.map((tool) => tool.name)]);
 
@@ -60,6 +61,7 @@ export function swarmMcpHandler(token: string, host: SwarmHost, onCall: (call: S
 		const project = typeof args.project === "string" ? args.project : undefined;
 		const log = (outcome: SwarmCall["outcome"], projectPath = project, detail?: string) =>
 			onCall({ at: Date.now(), tool: tool.name, outcome, project: projectPath, detail });
+		if (leader?.assistant) markStage("tool-call", tool.name);
 		try {
 			const { result, projectPath } = await tool.run(args, { ...host, leader });
 			log("done", projectPath);

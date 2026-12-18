@@ -14,6 +14,7 @@ export type Navigation =
 	(Screen & { ok: true; screen: string }) | { ok: false; error: ScreenError; message: string; valid: string[] };
 
 export interface AppControl {
+	openTasks?(path: string): Promise<boolean>;
 	screens(): ScreenInfo[];
 	navigate(target: ScreenTarget): Promise<Navigation>;
 	look(): Screen;
@@ -22,6 +23,8 @@ export interface AppControl {
 }
 
 export interface AppControlDeps {
+	selectProject?: (path: string) => boolean;
+	tasksLabel?: (path: string) => string | undefined;
 	root: () => Element;
 	goTo: (path: string) => void;
 }
@@ -50,7 +53,7 @@ const captionFor = (action: Action, label: string) => {
 	}
 };
 
-export function createAppControl({ root, goTo }: AppControlDeps): AppControl {
+export function createAppControl({ root, goTo, selectProject, tasksLabel }: AppControlDeps): AppControl {
 	let refs = new Map<Ref, Element>();
 	let version = 0;
 	let queue: Promise<unknown> = Promise.resolve();
@@ -100,12 +103,26 @@ export function createAppControl({ root, goTo }: AppControlDeps): AppControl {
 
 	return {
 		screens: listScreens,
+		openTasks: (path) =>
+			inTurn(async () => {
+				const screen = resolveScreen({ route: "agents" });
+				if (!screen.ok || !selectProject?.(path)) return false;
+				goTo(`${screen.path}?project=${encodeURIComponent(path)}`);
+				await pause(SETTLE_MS);
+				const label = tasksLabel?.(path);
+				if (!label) return false;
+				const buttons = root().querySelectorAll<HTMLButtonElement>('[data-tour="monitor-tools"] button[aria-pressed]');
+				const tasks = Array.from(buttons).find((button) => button.getAttribute("aria-label") === label);
+				if (!tasks || tasks.disabled) return false;
+				if (tasks.getAttribute("aria-pressed") !== "true") tasks.click();
+				return true;
+			}),
 		look,
 		navigate: (target) =>
 			inTurn(async () => {
 				const resolved = resolveScreen(target);
 				if (!resolved.ok) return resolved;
-				goTo(resolved.path);
+				goTo(resolved.tab ? `${resolved.path}?section=${resolved.tab}` : resolved.path);
 				await pause(SETTLE_MS);
 				return { ok: true, screen: resolved.key, ...look() };
 			}),

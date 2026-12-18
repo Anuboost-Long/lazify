@@ -213,3 +213,25 @@ authorization and a disposable project.
    speech model and a model-management step.
 4. **Persistent access.** The proposal adds none: the lead's access stays
    per-launch and in memory. Anything persistent needs your explicit approval.
+
+## Hidden assistant, auto-approval and safety limits
+
+Status: built, typechecked and unit-tested; not tried in a live session.
+
+- **Hidden.** The assistant's panel is filtered out of Live Monitor while its
+  session runs (`leaderFor(runId)?.assistant` in `use-monitor-panels.ts`). When
+  the session exits, the panel reappears, so a failed start such as Claude's
+  folder-trust prompt stays visible instead of failing silently.
+- **Auto-approved.** For a leader started as the assistant (`leadLaunch(agentId, true)`),
+  `agent_start`, `agent_send` and `task_send` skip Lazify's approval popup
+  (`requestAssistantApproval`), and Claude is launched with
+  `--allowedTools mcp__lazify-swarm` so it does not stop to ask before using the
+  Lazify tools. `swarm_*` and `app_*` still ask the user. Codex has no
+  equivalent flag wired and is unverified.
+- **Safety limits.** `assistant-brief.ts` tells the assistant never to delete,
+  overwrite, move or reset app data or data on the computer, never to run or
+  request destructive commands, and to stop and ask before anything important or
+  irreversible. This is a prompt rule, not a code-level block.
+- **Known gap.** The hidden assistant has no on-screen reply surface yet. Its
+  answers stay in its terminal, which the user cannot see.
+

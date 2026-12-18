@@ -57,7 +57,10 @@ it("shows a renamed worker's actual account and exactly one state without remoun
 	expect(await screen.findByText("Codex · Work")).toBeTruthy();
 	expect(screen.getByText("Store / Checkout")).toBeTruthy();
 	expect(screen.getByText("Swarm · Release")).toBeTruthy();
-	expect(screen.getByRole("status").textContent).toBe("Running");
+	expect(screen.getByRole("status").textContent).toBe("Standing by");
+	rerender(<AgentMonitorPanel {...input} workspaceName="Release" busy />);
+	expect(screen.getByRole("status").textContent).toBe("Working");
+	rerender(<AgentMonitorPanel {...input} workspaceName="Release" />);
 	const terminal = screen.getByTestId("terminal");
 	rerender(<AgentMonitorPanel {...input} waiting />);
 	expect(screen.getByRole("status").textContent).toBe("Waiting");

@@ -1,5 +1,7 @@
 import {
 	Activity,
+	Microphone,
+	MicrophoneMute,
 	BellNotification,
 	BellNotificationSolid,
 	Bug,
@@ -154,6 +156,8 @@ export type UiIconName =
 	| "stop-circle"
 	| "pause"
 	| "pin"
+	| "microphone"
+	| "microphone-mute"
 	| "record";
 
 interface UiIconProps extends SVGProps<SVGSVGElement> {
@@ -229,6 +233,8 @@ const iconMap: Record<UiIconName, ComponentType<SVGProps<SVGSVGElement>>> = {
 	trash: Trash,
 	"stop-circle": Pause,
 	pause: Pause,
+	microphone: Microphone,
+	"microphone-mute": MicrophoneMute,
 	record: RecordDot,
 };
 
@@ -264,12 +270,7 @@ const solidIconMap: Partial<Record<UiIconName, ComponentType<SVGProps<SVGSVGElem
 	tools: ToolsSolid,
 };
 
-export default function UiIcon({
-	name,
-	filled = false,
-	className = "",
-	...props
-}: Readonly<UiIconProps>) {
+export default function UiIcon({ name, filled = false, className = "", ...props }: Readonly<UiIconProps>) {
 	const Icon = (filled && solidIconMap[name]) || iconMap[name];
 
 	return <Icon aria-hidden="true" className={className} {...props} />;

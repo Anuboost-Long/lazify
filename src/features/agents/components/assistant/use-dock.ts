@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 const STORAGE_KEY = "lazify.assistant-dock";
-export const PILL_WIDTH = 460;
-const PILL_HEIGHT = 52;
+export const PILL_WIDTH = 40;
+const PILL_HEIGHT = 40;
 const MARGIN = 8;
 const DRAG_THRESHOLD = 4;
 const NUDGE = 16;

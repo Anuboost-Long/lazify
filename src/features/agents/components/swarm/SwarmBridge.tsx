@@ -1,8 +1,11 @@
 import clsx from "clsx";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { sendWorkerInput } from "@/features/agents/lib/swarm/swarm-input";
+import { leaderFor } from "@/features/agents/lib/swarm/swarm-leaders";
+import { translation } from "@/i18n/translation";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
@@ -93,14 +96,32 @@ function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
 export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 	const monitor = useMonitorPanels();
 	const navigate = useNavigate();
-	const latest = useRef({ projects, monitor, navigate });
-	latest.current = { projects, monitor, navigate };
+	const { t } = useTranslation();
+	const latest = useRef({ projects, monitor, navigate, t });
+	latest.current = { projects, monitor, navigate, t };
 	const approvals = useSyncExternalStore(subscribeApprovals, pendingApprovals);
 	const current = approvals[0] ?? null;
 
 	useEffect(() => {
 		const appControl = createAppControl({
 			root: () => document.body,
+			selectProject: (path) => {
+				const { monitor } = latest.current;
+				if (monitor.target?.projectPath === path) return true;
+				const panel = monitor.panels.find((item) => {
+					const lead = leaderFor(item.runId);
+					return item.projectPath === path && (!lead?.assistant || lead.revealed || item.exited);
+				});
+				if (!panel) return false;
+				monitor.setTarget(panel.runId);
+				return true;
+			},
+			tasksLabel: (path) => {
+				const { monitor, t } = latest.current;
+				return monitor.target?.projectPath === path
+					? `${t(translation.Tasks.Title)} — ${monitor.target.projectName}`
+					: undefined;
+			},
 			goTo: (path) => latest.current.navigate(path),
 		});
 		const sessionPort = createSessionPort(
