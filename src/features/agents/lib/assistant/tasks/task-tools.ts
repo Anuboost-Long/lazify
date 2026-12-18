@@ -151,12 +151,16 @@ async function send(args: Args, host: SwarmHost, tasks: TaskPort) {
 	const built = await tasks.buildPrompt(task.id);
 	if (!built?.prompt.trim()) throw new Refusal("Empty task prompt. Check the task and its preset before sending.");
 	lead(host);
-	const answer = await requestAssistantApproval(leader, {
-		kind: "app",
-		projectPath,
-		projectName,
-		message: `Send task "${task.name}" to ${agentLabel} in ${projectName}`,
-	});
+	const answer = await requestAssistantApproval(
+		leader,
+		{
+			kind: "app",
+			projectPath,
+			projectName,
+			message: `Send task "${task.name}" to ${agentLabel} in ${projectName}`,
+		},
+		built.prompt,
+	);
 	if (answer !== "approved")
 		throw new Refusal(`Approval ${answer}. Nothing was sent. Ask the user before retrying.`, projectPath);
 	lead(host);

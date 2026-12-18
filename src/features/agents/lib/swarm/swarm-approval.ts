@@ -1,3 +1,4 @@
+import { dangerousParts } from "../assistant/safety/dangerous-text";
 import type { SwarmWorker } from "./swarm-plan";
 
 export const APPROVAL_TIMEOUT_MS = 120_000;
@@ -79,8 +80,12 @@ export const subscribeAllowed = (listener: () => void) => {
 };
 
 /** Waits for the user to answer in the Lazify window. Projects the user allowed skip the question, and only they do. */
-export function requestApproval(request: ApprovalRequest, timeoutMs = APPROVAL_TIMEOUT_MS): Promise<Approval> {
-	if (allowedProjects().includes(request.projectPath)) return Promise.resolve("approved");
+export function requestApproval(
+	request: ApprovalRequest,
+	timeoutMs = APPROVAL_TIMEOUT_MS,
+	alwaysAsk = false,
+): Promise<Approval> {
+	if (!alwaysAsk && allowedProjects().includes(request.projectPath)) return Promise.resolve("approved");
 
 	return new Promise((resolve) => {
 		const id = crypto.randomUUID();
@@ -96,8 +101,23 @@ export function requestApproval(request: ApprovalRequest, timeoutMs = APPROVAL_T
 	});
 }
 
-/** The assistant's own start, send and task actions are pre-approved; swarm and app control still ask. */
-export function requestAssistantApproval(leader: { assistant?: boolean }, request: ApprovalRequest): Promise<Approval> {
+/**
+ * The assistant's own start, send and task actions are pre-approved, unless the
+ * text they carry looks destructive: then the user is asked, even for a project
+ * they marked allowed. The check is a list of patterns, not a guarantee.
+ */
+export function requestAssistantApproval(
+	leader: { assistant?: boolean },
+	request: ApprovalRequest,
+	carried = "",
+): Promise<Approval> {
+	const danger = dangerousParts(carried);
+	if (danger.length && request.kind === "app")
+		return requestApproval(
+			{ ...request, message: `Looks destructive (${danger.join(", ")}). ${request.message}` },
+			APPROVAL_TIMEOUT_MS,
+			true,
+		);
 	return leader.assistant ? Promise.resolve("approved") : requestApproval(request);
 }
 

@@ -54,9 +54,9 @@ async function output(port: SessionPort, runId: string) {
 	}
 }
 
-async function approve(leader: Leader, projectPath: string, projectName: string, message: string) {
+async function approve(leader: Leader, projectPath: string, projectName: string, message: string, carried = "") {
 	check(leader);
-	const answer = await requestAssistantApproval(leader, { kind: "app", projectPath, projectName, message });
+	const answer = await requestAssistantApproval(leader, { kind: "app", projectPath, projectName, message }, carried);
 	if (answer !== "approved")
 		throw new Refusal(`Approval ${answer}. Nothing was sent or started. Ask the user before retrying.`, projectPath);
 	check(leader);
@@ -150,7 +150,13 @@ export const sessionTools: SwarmTool[] = [
 			const { leader, port } = access(host);
 			const { runId, projectPath, projectName, title } = session(port, args.runId, true);
 			const message = text(args.text, "text");
-			await approve(leader, projectPath, projectName, `Send to ${title} in ${projectName}: "${message.slice(0, 200)}"`);
+			await approve(
+				leader,
+				projectPath,
+				projectName,
+				`Send to ${title} in ${projectName}: "${message.slice(0, 200)}"`,
+				message,
+			);
 			if (session(port, runId, true).projectPath !== projectPath)
 				throw new Refusal("Project changed. Refresh agents_overview.");
 			if (!(await port.write(runId, message, () => isCurrentLeader(leader))))
@@ -186,7 +192,7 @@ export const sessionTools: SwarmTool[] = [
 						`Unknown account. Omit account or choose from: ${accounts.map((a) => a.label).join(", ") || "none"}.`,
 					);
 			}
-			await approve(leader, projectPath, projectName, `Start ${agent.label} in ${projectName}`);
+			await approve(leader, projectPath, projectName, `Start ${agent.label} in ${projectName}`, prompt);
 			const runId = await port.start({ projectPath, agentId, accountId, title });
 			if (!runId) throw new Refusal("Agent failed to start. Check availability with swarm_agents.");
 			if (prompt) {
