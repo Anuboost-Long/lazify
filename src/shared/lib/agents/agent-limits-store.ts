@@ -11,29 +11,36 @@ import { appDataPath, readTextFile, writeTextFile } from "@/platform/folders";
 export type AgentTokenBudgets = Record<string, number>;
 
 async function storeFilePath(): Promise<string> {
-  return `${await appDataPath()}/agent-token-budgets.json`;
+	return `${await appDataPath()}/agent-token-budgets.json`;
+}
+
+async function readBudgets(): Promise<AgentTokenBudgets> {
+	const text = await readTextFile(await storeFilePath());
+	if (text == null) return {};
+	const parsed = JSON.parse(text);
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid token budget store");
+	return parsed;
 }
 
 export async function listAgentBudgets(): Promise<AgentTokenBudgets> {
-  try {
-    const parsed = JSON.parse((await readTextFile(await storeFilePath())) ?? "") as AgentTokenBudgets;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+	try {
+		return await readBudgets();
+	} catch {
+		return {};
+	}
 }
 
 /** A budget of 0 or less clears the entry. */
 export async function setAgentBudget(agentId: string, weeklyTokens: number): Promise<AgentTokenBudgets> {
-  const budgets = await listAgentBudgets();
+	const budgets = await readBudgets();
 
-  if (weeklyTokens > 0) {
-    budgets[agentId] = Math.round(weeklyTokens);
-  } else {
-    delete budgets[agentId];
-  }
+	if (weeklyTokens > 0) {
+		budgets[agentId] = Math.round(weeklyTokens);
+	} else {
+		delete budgets[agentId];
+	}
 
-  await writeTextFile(await storeFilePath(), JSON.stringify(budgets, null, 2));
+	await writeTextFile(await storeFilePath(), JSON.stringify(budgets, null, 2));
 
-  return budgets;
+	return budgets;
 }

@@ -12,6 +12,9 @@ export const shortcuts = [
 	{ id: "go-browser", label: translation.Shortcuts.GoBrowser, combo: "Mod+4" },
 	{ id: "go-templates", label: translation.Shortcuts.GoTemplates, combo: "Mod+5" },
 	{ id: "go-tools", label: translation.Shortcuts.GoTools, combo: "Mod+6" },
+	{ id: "go-atlas", label: translation.Shortcuts.GoAtlas, combo: "Mod+7" },
+	{ id: "toggle-assistant", label: translation.Shortcuts.ToggleAssistant, combo: "Mod+J" },
+	{ id: "mute-assistant", label: translation.Shortcuts.MuteAssistant, combo: "Mod+Shift+J" },
 	{ id: "zoom-in", label: translation.Shortcuts.ZoomIn, combo: "Mod+=" },
 	{ id: "zoom-out", label: translation.Shortcuts.ZoomOut, combo: "Mod+-" },
 	{ id: "reset-zoom", label: translation.Shortcuts.ResetZoom, combo: "Mod+0" },
@@ -90,10 +93,7 @@ export function formatCombo(combo: string) {
 		: parts.map((part) => otherNames[part] ?? part).join("+");
 }
 
-export type ShortcutProblem =
-	| { kind: "no-modifier" }
-	| { kind: "reserved" }
-	| { kind: "taken"; by: ShortcutId };
+export type ShortcutProblem = { kind: "no-modifier" } | { kind: "reserved" } | { kind: "taken"; by: ShortcutId };
 
 export function shortcutProblem(id: ShortcutId, combo: string, bindings: Bindings): ShortcutProblem | null {
 	const parts = combo.split(/\+(?!$)/);

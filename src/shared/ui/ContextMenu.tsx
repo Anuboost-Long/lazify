@@ -19,13 +19,15 @@ interface ContextMenuProps {
 	position: { x: number; y: number } | null;
 	items: ContextMenuItem[];
 	onClose: () => void;
+	/** Where the menu mounts; a surface in the top layer needs its own, or the menu opens beneath it. */
+	container?: Element | null;
 }
 
 const MENU_WIDTH = 200;
 const ROW_HEIGHT = 32;
 const EDGE_GAP = 12;
 
-export function ContextMenu({ position, items, onClose }: Readonly<ContextMenuProps>) {
+export function ContextMenu({ position, items, onClose, container }: Readonly<ContextMenuProps>) {
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	useCoverGuests(position !== null, menuRef);
 
@@ -104,6 +106,6 @@ export function ContextMenu({ position, items, onClose }: Readonly<ContextMenuPr
 				))}
 			</div>
 		</>,
-		document.body,
+		container ?? document.body,
 	);
 }

@@ -37,6 +37,7 @@ beforeEach(() => {
 			listAgents: vi.fn().mockResolvedValue([{ id: "codex", label: "Codex", available: true }]),
 			listScripts: vi.fn().mockResolvedValue({}),
 			listAgentSessions: vi.fn().mockResolvedValue([]),
+			agentRunAccount: vi.fn().mockResolvedValue(null),
 			stopScript: vi.fn().mockResolvedValue(undefined),
 			openAgentTerminal: vi.fn().mockResolvedValue({ runId: "pty-new" }),
 			onScriptStatus: vi.fn().mockReturnValue(() => {}),
@@ -65,8 +66,7 @@ describe("restarting an agent in place", () => {
 
 		const [tab] = result.current.terminals;
 
-		const { restartAgentSession } =
-			await import("@/features/agents/hooks/restart-agent-session");
+		const { restartAgentSession } = await import("@/features/agents/hooks/restart-agent-session");
 
 		const restarted = restartAgentSession({
 			runId: "pty-old",
@@ -100,8 +100,7 @@ describe("restarting an agent in place", () => {
 		result.current.rename("pty-old", "Watching tests");
 		result.current.setSize("pty-old", "wide");
 
-		const { restartAgentSession } =
-			await import("@/features/agents/hooks/restart-agent-session");
+		const { restartAgentSession } = await import("@/features/agents/hooks/restart-agent-session");
 
 		const restarted = restartAgentSession({
 			runId: "pty-old",
@@ -119,4 +118,25 @@ describe("restarting an agent in place", () => {
 		expect(result.current.panels[0].displayName).toBe("Watching tests");
 		expect(result.current.panels[0].size).toBe("wide");
 	});
+});
+
+it("never resumes a leader by recency or selects a worker conversation for its replacement", async () => {
+	const { registerSession } = await import("@/features/agents/hooks/monitor-session-registry");
+	const { restartAgentSession } = await import("@/features/agents/hooks/restart-agent-session");
+	registerSession("lead", 0, undefined, "Same name", "leader");
+	registerSession("worker", 1, "team", "Same name", "worker");
+	const base = { kind: "agent" as const, sourceId: "codex", projectPath: "/work/app" };
+	expect(await restartAgentSession({ ...base, runId: "lead" })).toBeNull();
+	expect(globalThis.lazify.stopScript).not.toHaveBeenCalled();
+	expect(await restartAgentSession({ ...base, runId: "worker" })).toBe("pty-new");
+	expect(globalThis.lazify.listAgentSessions).not.toHaveBeenCalled();
+	expect(globalThis.lazify.openAgentTerminal).toHaveBeenCalledExactlyOnceWith(
+		"codex",
+		"/work/app",
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+	);
 });

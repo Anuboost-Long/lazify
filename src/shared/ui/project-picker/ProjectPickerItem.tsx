@@ -34,8 +34,8 @@ export function ProjectPickerItem({
 		<div
 			{...interactionProps}
 			className={clsx(
-				"group relative flex items-center rounded-xl",
-				active ? "bg-text/8" : "hover:bg-text/4",
+				"group relative flex min-h-16 items-center rounded-xl border",
+				active ? "border-accent/40 bg-accent/8" : "border-border/70 bg-bg/35 hover:border-accent/25 hover:bg-text/4",
 				"transition-colors duration-150",
 				interactionProps?.draggable === true && "cursor-grab active:cursor-grabbing",
 				isDragging && "opacity-40",
@@ -51,13 +51,13 @@ export function ProjectPickerItem({
 				className={clsx(
 					"flex min-w-0 flex-1 items-center gap-3 rounded-xl",
 					"text-left",
-					"px-2.5 py-2",
+					"px-3 py-2",
 					"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 				)}
 			>
 				<span
 					className={clsx(
-						"flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+						"flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
 						"bg-bg",
 						"border",
 						active ? "border-accent/40" : "border-border",

@@ -3,7 +3,7 @@ import { translation } from "@/i18n/translation";
 import type { UiIconName } from "@/shared/ui/icons/UiIcon";
 
 export type SettingsSection =
-	"appearance" | "behavior" | "keyboard" | "formatting" | "extensions" | "language" | "browser" | "about";
+	"appearance" | "behavior" | "accounts" | "keyboard" | "formatting" | "extensions" | "language" | "browser" | "about";
 
 export const settingsNavItems: {
 	id: SettingsSection;
@@ -22,6 +22,12 @@ export const settingsNavItems: {
 		label: translation.Settings.Behavior,
 		icon: "settings",
 		description: translation.Settings.BehaviorDesc,
+	},
+	{
+		id: "accounts",
+		label: translation.Settings.Accounts,
+		icon: "key",
+		description: translation.Settings.AccountsDesc,
 	},
 	{
 		id: "keyboard",

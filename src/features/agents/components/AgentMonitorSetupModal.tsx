@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
@@ -11,6 +11,7 @@ import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { SetupStageBody, type SetupStage } from "./monitor/SetupStageBody";
 import { SetupSteps } from "./monitor/SetupSteps";
+import { useModalHeight } from "./monitor/use-modal-height";
 
 interface AgentMonitorSetupModalProps {
 	open: boolean;
@@ -20,7 +21,11 @@ interface AgentMonitorSetupModalProps {
 	onPickScript: (project: SyncedWorkspaceProject, scriptName: string) => void;
 
 	onPickAgentRoute: (project: SyncedWorkspaceProject) => void;
+	agentPicker?: ReactNode;
+	onBackFromAgentRoute?: () => void;
 }
+
+type ModalStage = SetupStage | "agent";
 
 const STAGE_INDEX: Record<SetupStage, number> = {
 	project: 0,
@@ -48,10 +53,17 @@ export function AgentMonitorSetupModal({
 	onClose,
 	onPickScript,
 	onPickAgentRoute,
+	agentPicker,
+	onBackFromAgentRoute,
 }: Readonly<AgentMonitorSetupModalProps>) {
 	const { t } = useTranslation();
-	const [stage, setStage] = useState<SetupStage>("project");
-	const [project, setProject] = useState<SyncedWorkspaceProject | null>(null);
+	const [chosenStage, setStage] = useState<SetupStage>("project");
+	const [picked, setProject] = useState<SyncedWorkspaceProject | null>(null);
+	const onlyProject = projects.length === 1 ? projects[0] : null;
+	const project = picked ?? onlyProject;
+	const firstStage: SetupStage = onlyProject ? "source" : "project";
+	const stage = chosenStage === "project" ? firstStage : chosenStage;
+	const skippedSteps = onlyProject ? 1 : 0;
 	const [query, setQuery] = useState("");
 
 	const [scripts, setScripts] = useState<Record<string, string> | null>(null);
@@ -85,11 +97,11 @@ export function AgentMonitorSetupModal({
 		onClose();
 	};
 
-	const title = t(STAGE_TITLE[stage]);
+	const modalStage: ModalStage = agentPicker ? "agent" : stage;
+	const title = t(modalStage === "agent" ? translation.Agents.ChooseAgent : STAGE_TITLE[modalStage]);
 
 	const visibleProjects = useMemo(
-		() =>
-			projects.filter((candidate) => matches(query, candidate.projectName, candidate.projectPath)),
+		() => projects.filter((candidate) => matches(query, candidate.projectName, candidate.projectPath)),
 		[projects, query],
 	);
 
@@ -101,25 +113,43 @@ export function AgentMonitorSetupModal({
 	const searchable =
 		(stage === "project" && projects.length >= SEARCH_THRESHOLD) ||
 		(stage === "script" && Object.keys(scripts ?? {}).length >= SEARCH_THRESHOLD);
+	const { bodyRef, headerRef, height } = useModalHeight(open, [
+		modalStage,
+		visibleProjects,
+		visibleScripts,
+		searchable,
+	]);
 
 	return (
 		<BaseModal open={open} onClose={handleClose}>
 			<div
 				className={clsx(
-					"flex max-h-[min(44rem,88vh)] w-[760px] max-w-[calc(100vw-2rem)] flex-col",
-					"overflow-hidden rounded-shell border border-border bg-soft shadow-panel",
+					"flex max-h-[min(44rem,88vh)] w-[640px] max-w-[calc(100vw-2rem)] flex-col",
+					"overflow-hidden rounded-2xl border border-border bg-soft shadow-panel",
+					"motion-safe:transition-[height] motion-safe:duration-240 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)]",
+					"motion-reduce:transition-none",
 				)}
+				style={height === null ? undefined : { height }}
 			>
-				<header className="shrink-0 border-b border-border px-6 pb-4 pt-5">
+				<header ref={headerRef} className="shrink-0 border-b border-border px-5 pb-4 pt-4">
 					<div className="flex items-start justify-between gap-4">
 						<div className="flex min-w-0 items-start gap-3">
-							{stage === "project" ? null : (
+							{modalStage === firstStage ? (
+								<span aria-hidden className="mt-0.5 h-9 w-9 shrink-0" />
+							) : (
 								<button
 									type="button"
-									onClick={() => setStage(stage === "script" ? "source" : "project")}
+									onClick={() => {
+										if (modalStage === "agent") {
+											onBackFromAgentRoute?.();
+											return;
+										}
+
+										setStage(stage === "script" ? "source" : "project");
+									}}
 									aria-label={t(translation.GlobalTerm.Back)}
 									className={clsx(
-										"mt-0.5 shrink-0 rounded-xl border border-border bg-bg p-2",
+										"mt-0.5 shrink-0 rounded-lg border border-border bg-bg p-2",
 										"text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text",
 									)}
 								>
@@ -138,7 +168,7 @@ export function AgentMonitorSetupModal({
 							onClick={handleClose}
 							aria-label={t(translation.GlobalTerm.Close)}
 							className={clsx(
-								"shrink-0 rounded-xl border border-border bg-bg p-2",
+								"shrink-0 rounded-lg border border-border bg-bg p-2",
 								"text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text",
 							)}
 						>
@@ -148,12 +178,12 @@ export function AgentMonitorSetupModal({
 
 					<div className="mt-4">
 						<SetupSteps
-							current={STAGE_INDEX[stage]}
+							current={(modalStage === "agent" ? 2 : STAGE_INDEX[modalStage]) - skippedSteps}
 							steps={[
 								t(translation.Agents.MonitorStepProject),
 								t(translation.Agents.MonitorStepSource),
 								t(translation.Agents.MonitorStepScript),
-							]}
+							].slice(skippedSteps)}
 						/>
 					</div>
 
@@ -175,29 +205,35 @@ export function AgentMonitorSetupModal({
 					) : null}
 				</header>
 
-				<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-5">
-					<SetupStageBody
-						stage={stage}
-						projects={visibleProjects}
-						project={project}
-						scripts={scripts}
-						visibleScripts={visibleScripts}
-						query={query}
-						onPickProject={(candidate) => {
-							setProject(candidate);
-							setStage("source");
-						}}
-						onPickAgentRoute={() => {
-							if (!project) return;
-							onPickAgentRoute(project);
-						}}
-						onPickScriptRoute={() => setStage("script")}
-						onPickScript={(name) => {
-							if (!project) return;
-							reset();
-							onPickScript(project, name);
-						}}
-					/>
+				<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-5">
+					<div key={modalStage} className="motion-safe:animate-monitorStageIn motion-reduce:animate-none">
+						{modalStage === "agent" ? (
+							agentPicker
+						) : (
+							<SetupStageBody
+								stage={modalStage}
+								projects={visibleProjects}
+								project={project}
+								scripts={scripts}
+								visibleScripts={visibleScripts}
+								query={query}
+								onPickProject={(candidate) => {
+									setProject(candidate);
+									setStage("source");
+								}}
+								onPickAgentRoute={() => {
+									if (!project) return;
+									onPickAgentRoute(project);
+								}}
+								onPickScriptRoute={() => setStage("script")}
+								onPickScript={(name) => {
+									if (!project) return;
+									reset();
+									onPickScript(project, name);
+								}}
+							/>
+						)}
+					</div>
 				</div>
 			</div>
 		</BaseModal>

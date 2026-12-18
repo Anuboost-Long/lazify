@@ -23,17 +23,21 @@ export interface PtySessionInfo {
 	projectName: string;
 	pid: number;
 	startedAt: string;
+	sessionId?: string;
 }
 
 export interface StartPtyOptions {
 	command: string;
 	args: string[];
 	cwd: string;
+	/** The project the run belongs to, when that is not its working folder. */
+	projectPath?: string;
 	scriptName: string;
 	cols?: number;
 	rows?: number;
 	env?: Record<string, string>;
 	tags?: Record<string, string>;
+	beforeStart?: () => import("@/shared/lib/agents/launch-extras").LaunchExtras;
 }
 
 const RUN_ID_PREFIX = "pty-";
@@ -72,9 +76,8 @@ function trackExits() {
 	tracking ??= (async () => {
 		desktop.terminal.onExit((sessionId, exit) => void forgetExited(sessionId, exit.code));
 
-		for (const session of await desktop.terminal.list()) {
-			if (session.exit) await desktop.terminal.remove(session.id);
-		}
+		const sessions = await desktop.terminal.list();
+		await Promise.all(sessions.filter((session) => session.exit).map((session) => desktop.terminal.remove(session.id)));
 	})();
 
 	return tracking;
@@ -84,23 +87,27 @@ export async function startPty({
 	command,
 	args,
 	cwd,
+	projectPath = cwd,
 	scriptName,
 	cols = 220,
 	rows = 50,
 	env = {},
 	tags = {},
+	beforeStart,
 }: StartPtyOptions): Promise<string> {
 	await trackExits();
 
+	// Redeem session-only options after asynchronous setup, immediately before dispatch.
+	const extra = beforeStart?.();
 	const session = await desktop.terminal.start({
 		command,
-		args,
+		args: extra ? [...args, ...extra.args] : args,
 		cwd,
-		env: withSessionPath(env),
+		env: withSessionPath(extra ? { ...env, ...extra.env } : env),
 		cols,
 		rows,
 		label: scriptName,
-		metadata: { ...tags, scriptName, projectPath: cwd },
+		metadata: { ...tags, scriptName, projectPath },
 	});
 	const runId = runIdOf(session.id);
 
@@ -123,6 +130,7 @@ export async function listPtySessions(): Promise<PtySessionInfo[]> {
 				projectName: projectPath.slice(projectPath.lastIndexOf("/") + 1),
 				pid: session.pid ?? 0,
 				startedAt: new Date(session.startedAtMs).toISOString(),
+				sessionId: session.metadata.sessionId,
 			};
 		});
 }
@@ -155,7 +163,8 @@ export function ptyResize(runId: string, cols: number, rows: number): void {
 }
 
 export async function killPty(runId: string): Promise<void> {
-	await desktop.terminal.kill(sessionIdOf(runId)).catch(() => undefined);
+	// stopScript announces removal only after the SDK confirms termination.
+	await desktop.terminal.kill(sessionIdOf(runId));
 }
 
 export function onPtyData(callback: (event: PtyDataEvent) => void): () => void {

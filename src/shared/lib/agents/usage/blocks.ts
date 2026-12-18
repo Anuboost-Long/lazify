@@ -1,4 +1,5 @@
 import type { AgentSessionWindow, TokenTotals } from "@/shared/types/agents";
+
 import { addTotals, emptyTotals } from "./totals";
 
 /** Claude Code and Codex both meter usage in rolling 5-hour blocks. */
@@ -40,21 +41,8 @@ export function currentBlock(
 
 	const resetsMs = startMs + BLOCK_HOURS * 3_600_000;
 
-	// The last block has already expired, so nothing is metered right now and the
-	// whole allowance is intact. Report that as an unspent window rather than as
-	// an absence, so the bar keeps showing a percentage between blocks.
-	if (resetsMs <= Date.now()) {
-		return {
-			source: "derived",
-			startsAt: new Date().toISOString(),
-			resetsAt: new Date(Date.now() + BLOCK_HOURS * 3_600_000).toISOString(),
-			hours: BLOCK_HOURS,
-			observedAt: null,
-			totals: emptyTotals(),
-			budget,
-			usedPercent: 0,
-		};
-	}
+	// A local estimate cannot establish the next allowance or reset.
+	if (resetsMs <= Date.now()) return null;
 
 	return {
 		source: "derived",

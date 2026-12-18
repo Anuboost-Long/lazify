@@ -1,10 +1,4 @@
-import type {
-	FileRole,
-	FolderRole,
-	ProjectStack,
-	ProjectTreeNode,
-	StackDetectionResult,
-} from "./project-tree";
+import type { FileRole, FolderRole, ProjectStack, ProjectTreeNode, StackDetectionResult } from "./project-tree";
 
 export interface TemplateCreateOption {
 	key: string;
@@ -19,6 +13,8 @@ export interface TemplateOption {
 	label: string;
 	description: string;
 	createOptions?: TemplateCreateOption[];
+	hasStarter?: boolean;
+	projectType?: string;
 }
 
 export interface ImportedTemplateOption {
@@ -56,8 +52,7 @@ export interface TemplateFolderNode {
 	source?: "imported" | "custom" | "generated";
 }
 
-export type TemplateTreeNode =
-	TemplateFileNode | (TemplateFolderNode & { children: TemplateTreeNode[] });
+export type TemplateTreeNode = TemplateFileNode | (TemplateFolderNode & { children: TemplateTreeNode[] });
 
 export interface ImportedTemplateSnapshot {
 	id: string;

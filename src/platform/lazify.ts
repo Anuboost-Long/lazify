@@ -12,11 +12,11 @@ import * as extensions from "./extensions";
 import * as formatting from "./formatting";
 import * as git from "./git";
 import * as keepAwakeGroup from "./keep-awake";
+import type { LazifyApi } from "./lazify-api";
 import * as lazyShield from "./lazy-shield";
+import * as linting from "./linting";
 import * as packages from "./packages";
 import * as pageWindow from "./page-window";
-import type { LazifyApi } from "./lazify-api";
-import * as linting from "./linting";
 import * as projects from "./projects";
 import * as prompts from "./prompts";
 import * as scripts from "./scripts";
@@ -69,6 +69,13 @@ export const lazify: LazifyApi = {
 	addCustomAgent: agents.addCustomAgent,
 	removeCustomAgent: agents.removeCustomAgent,
 	openAgentTerminal: agents.openAgentTerminal,
+	agentRunAccount: agents.agentRunAccount,
+	listAgentAccounts: agents.listAgentAccounts,
+	setActiveAgentAccount: agents.setActiveAgentAccount,
+	addAgentAccount: agents.addAgentAccount,
+	removeAgentAccount: agents.removeAgentAccount,
+	renameAgentAccount: agents.renameAgentAccount,
+	listAccountDetails: agents.listAccountDetails,
 	onAgentAttention: agents.onAgentAttention,
 	onAgentDone: agents.onAgentDone,
 	onAgentFocus: agents.onAgentFocus,
@@ -185,6 +192,8 @@ export const lazify: LazifyApi = {
 	onPictureInPictureChanged: pageWindow.onPictureInPictureChanged,
 	toggleMediaPictureInPicture: browserView.toggleMediaPictureInPicture,
 	searchNpmPackages: packages.searchNpmPackages,
+	searchPypiPackages: packages.searchPypiPackages,
+	searchNugetPackages: packages.searchNugetPackages,
 	getNpmOutdated: packages.getNpmOutdated,
 	getNpmAudit: packages.getNpmAudit,
 	listProjectPackages: packages.listProjectPackages,

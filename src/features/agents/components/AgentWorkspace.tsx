@@ -167,14 +167,17 @@ export function AgentWorkspace({
 				/>
 
 				<div className="relative flex min-h-0 flex-1">
-					<AgentTerminalStack
-						terminals={terminals}
-						activeTabId={activeTabId}
-						hidden={previewActive}
-						onResolveFilePath={onResolveFilePath}
-						onOpenFilePath={onOpenFilePath}
-						onNewAgent={openPicker}
-					/>
+					{/* A late tab restore would move the shared renderer out of Live Monitor, even under display:none. */}
+					{!hidden && (
+						<AgentTerminalStack
+							terminals={terminals}
+							activeTabId={activeTabId}
+							hidden={previewActive}
+							onResolveFilePath={onResolveFilePath}
+							onOpenFilePath={onOpenFilePath}
+							onNewAgent={openPicker}
+						/>
+					)}
 
 					{railPanels}
 

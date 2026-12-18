@@ -1,10 +1,7 @@
-import {
-	announceReplacement,
-	beginRestart,
-	disposeRun,
-	endRestart,
-	rebindRun,
-} from "@/shared/terminal";
+import { leaderFor } from "@/features/agents/lib/swarm/swarm-leaders";
+import { announceReplacement, beginRestart, disposeRun, endRestart, rebindRun } from "@/shared/terminal";
+
+import { loadWallLayout } from "./monitor-session-registry";
 
 /**
  * Runs an agent's session again in the terminal it is already in.
@@ -34,11 +31,20 @@ export interface RestartableSession {
 export async function restartAgentSession(session: RestartableSession): Promise<string | null> {
 	if (session.kind !== "agent" || !session.runId) return null;
 
+	// The generic newest-conversation heuristic cannot identify a swarm member.
+	const ref = loadWallLayout().refs[session.runId];
+	if (leaderFor(session.runId) || ref?.swarmRole === "leader") return null;
+
 	// Claimed before anything is awaited. Finding the transcript to resume takes
 	// a moment, and the session is already promised to a restart by then.
 	beginRestart(session.runId);
 
-	const transcripts = await globalThis.lazify.listAgentSessions(session.projectPath).catch(() => []);
+	const accountId = (await globalThis.lazify.agentRunAccount(session.runId).catch(() => null)) ?? undefined;
+
+	const transcripts =
+		ref?.swarmRole === "worker" || ref?.workspaceId
+			? []
+			: await globalThis.lazify.listAgentSessions(session.projectPath, undefined, accountId).catch(() => []);
 
 	const resumable = transcripts
 		.filter((transcript) => transcript.agentId === session.sourceId)
@@ -54,6 +60,8 @@ export async function restartAgentSession(session: RestartableSession): Promise<
 			undefined,
 			undefined,
 			resumable?.sessionId,
+			undefined,
+			accountId,
 		);
 
 		rebindRun(session.runId, runId);

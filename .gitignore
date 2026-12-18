@@ -33,3 +33,5 @@ dist-ssr
 /.cached/
 /release/
 /release-updates/
+
+.vitest/

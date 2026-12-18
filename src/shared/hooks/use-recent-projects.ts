@@ -54,5 +54,20 @@ export function useRecentProjects(list: RecentList = "workbench") {
 		[list, setRecent],
 	);
 
-	return { recent, rememberProject };
+	const forgetProjects = useCallback(
+		(projectPaths: ReadonlySet<string>) =>
+			setRecent((current) => {
+				const next = current.filter((path) => !projectPaths.has(path));
+				if (next.length === current.length) return current;
+				try {
+					globalThis.localStorage.setItem(storageKeys[list], JSON.stringify(next));
+				} catch {
+					// A recent list is a convenience, never a reason to fail.
+				}
+				return next;
+			}),
+		[list, setRecent],
+	);
+
+	return { recent, rememberProject, forgetProjects };
 }

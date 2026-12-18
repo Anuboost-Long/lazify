@@ -1,7 +1,6 @@
 import { isPortFree } from "@/platform/ports";
 
 import type { ProjectReader } from "../stack-detection/project-reader";
-
 import type { PackageManager } from "./scanner";
 
 /**
@@ -51,6 +50,24 @@ export async function findFreePort(start: number, maxTries = 100): Promise<numbe
 		port += 1;
 	}
 	return start;
+}
+
+/**
+ * Waits until every port is actually released. Killing the process group is not
+ * quite enough on its own: the listener can outlive the process by a beat, and
+ * rebinding in that window is what produces "address already in use".
+ */
+export async function waitForPortsFree(ports: number[], timeoutMs = 5000): Promise<void> {
+	if (ports.length === 0) return;
+
+	const deadline = Date.now() + timeoutMs;
+
+	while (Date.now() < deadline) {
+		const free = await Promise.all(ports.map((port) => isPortFree(port)));
+		if (free.every(Boolean)) return;
+
+		await new Promise((resolve) => setTimeout(resolve, 150));
+	}
 }
 
 async function readScriptCommand(project: ProjectReader, scriptName: string): Promise<string> {

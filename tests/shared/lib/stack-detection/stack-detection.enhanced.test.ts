@@ -104,9 +104,30 @@ describe("detectProjectStack, signals Electron did not read", () => {
 		]);
 	});
 
+	it("recognises a Chain SDK app instead of calling it a plain vite app", async () => {
+		const result = await detect({
+			...packageJson({
+				scripts: { dev: "chain dev", build: "chain build" },
+				dependencies: { "@chain/sdk": "0.1.0", react: "19.0.0", "react-dom": "19.0.0" },
+				devDependencies: { vite: "7.0.0" },
+			}),
+			".chain/baseline/package.json": "{}",
+			"package-lock.json": "{}",
+		});
+
+		expect(result.stack).toBe("chain");
+		expect(result.framework).toBe("chain");
+		expect(result.metaFramework).toBe("chain");
+		expect(result.reasons).toEqual(["@chain/sdk dependency found", ".chain folder exists"]);
+		expect(result.commands.dev).toBe("npm run dev");
+	});
+
 	it("recognises an electron forge project", async () => {
 		const result = await detect({
-			...packageJson({ scripts: { start: "electron-forge start" }, devDependencies: { "@electron-forge/cli": "7.5.0" } }),
+			...packageJson({
+				scripts: { start: "electron-forge start" },
+				devDependencies: { "@electron-forge/cli": "7.5.0" },
+			}),
 			"package-lock.json": "{}",
 		});
 

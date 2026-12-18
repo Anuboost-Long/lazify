@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { scriptLabel, splitScriptKey } from "@/shared/lib/environment/sub-projects";
 import { uniqueId } from "@/shared/lib/unique-id";
 import { isRestarting, onRunReplaced } from "@/shared/terminal";
 
@@ -29,8 +30,7 @@ export function useAgentTerminals(projectPath: string) {
 	const [waitingByRunId, setWaitingByRunId] = useAtom(waitingProjectByRunIdAtom);
 
 	const [allScripts, setAllScripts] = useState<Record<string, string>>({});
-	const [runScriptOverrides, setRunScriptOverrides] =
-		useState<Record<string, string>>(loadRunScriptOverrides);
+	const [runScriptOverrides, setRunScriptOverrides] = useState<Record<string, string>>(loadRunScriptOverrides);
 
 	const refreshAgents = useCallback(
 		() => globalThis.lazify.listAgents().then(setAvailableAgents),
@@ -46,10 +46,7 @@ export function useAgentTerminals(projectPath: string) {
 		sessionsHydrated = true;
 
 		void (async () => {
-			const [sessions, agents] = await Promise.all([
-				globalThis.lazify.listSessions(),
-				globalThis.lazify.listAgents(),
-			]);
+			const [sessions, agents] = await Promise.all([globalThis.lazify.listSessions(), globalThis.lazify.listAgents()]);
 			if (sessions.length === 0) return;
 
 			const restored = sessionsToTerminals(sessions, agents);
@@ -81,10 +78,7 @@ export function useAgentTerminals(projectPath: string) {
 	}, [setTerminals, setActiveByProject, setWaitingByRunId]);
 
 	const syncSessions = useCallback(async () => {
-		const [sessions, agents] = await Promise.all([
-			globalThis.lazify.listSessions(),
-			globalThis.lazify.listAgents(),
-		]);
+		const [sessions, agents] = await Promise.all([globalThis.lazify.listSessions(), globalThis.lazify.listAgents()]);
 		if (sessions.length === 0) return;
 
 		const adopted = sessionsToTerminals(sessions, agents);
@@ -141,10 +135,11 @@ export function useAgentTerminals(projectPath: string) {
 		void globalThis.lazify.listScripts(projectPath).then(setAllScripts);
 	}, [projectPath]);
 
-	const detectedRunnable = RUNNABLE_SCRIPTS.find((name) => name in allScripts) ?? null;
+	const detectedRunnable =
+		RUNNABLE_SCRIPTS.flatMap((name) => Object.keys(allScripts).filter((key) => splitScriptKey(key).name === name))[0] ??
+		null;
 	const chosenScript = runScriptOverrides[projectPath];
-	const runnableScript =
-		chosenScript && chosenScript in allScripts ? chosenScript : detectedRunnable;
+	const runnableScript = chosenScript && chosenScript in allScripts ? chosenScript : detectedRunnable;
 
 	const setRunnableScript = useCallback(
 		(scriptName: string) => {
@@ -169,9 +164,7 @@ export function useAgentTerminals(projectPath: string) {
 			if (isRestarting(event.runId)) return;
 
 			setTerminals((current) =>
-				current.map((terminal) =>
-					terminal.runId === event.runId ? { ...terminal, exited: true } : terminal,
-				),
+				current.map((terminal) => (terminal.runId === event.runId ? { ...terminal, exited: true } : terminal)),
 			);
 
 			forgetWaiting(event.runId);
@@ -245,10 +238,7 @@ export function useAgentTerminals(projectPath: string) {
 		async (tab: Pick<AgentTerminal, "kind" | "sourceId" | "label">, start: () => Promise<string>) => {
 			const tabId = uniqueId("agent-tab");
 
-			setTerminals((current) => [
-				...current,
-				{ ...tab, tabId, projectPath, runId: null, exited: false },
-			]);
+			setTerminals((current) => [...current, { ...tab, tabId, projectPath, runId: null, exited: false }]);
 			setActiveTab(tabId);
 
 			const runId = await start();
@@ -266,19 +256,16 @@ export function useAgentTerminals(projectPath: string) {
 		async (agentId: string, resumeSessionId?: string) => {
 			const agent = availableAgents.find((candidate) => candidate.id === agentId);
 
-			return await addTerminal(
-				{ kind: "agent", sourceId: agentId, label: agent?.label ?? agentId },
-				async () => {
-					const { runId } = await globalThis.lazify.openAgentTerminal(
-						agentId,
-						projectPath,
-						undefined,
-						undefined,
-						resumeSessionId,
-					);
-					return runId;
-				},
-			);
+			return await addTerminal({ kind: "agent", sourceId: agentId, label: agent?.label ?? agentId }, async () => {
+				const { runId } = await globalThis.lazify.openAgentTerminal(
+					agentId,
+					projectPath,
+					undefined,
+					undefined,
+					resumeSessionId,
+				);
+				return runId;
+			});
 		},
 		[addTerminal, availableAgents, projectPath],
 	);
@@ -286,13 +273,10 @@ export function useAgentTerminals(projectPath: string) {
 	const runProject = useCallback(async () => {
 		if (!runnableScript) return;
 
-		await addTerminal(
-			{ kind: "script", sourceId: runnableScript, label: runnableScript },
-			async () => {
-				const { runId } = await globalThis.lazify.runScript(projectPath, runnableScript);
-				return runId;
-			},
-		);
+		await addTerminal({ kind: "script", sourceId: runnableScript, label: scriptLabel(runnableScript) }, async () => {
+			const { runId } = await globalThis.lazify.runScript(projectPath, runnableScript);
+			return runId;
+		});
 	}, [addTerminal, projectPath, runnableScript]);
 
 	const scriptTerminals = projectTerminals.filter((terminal) => terminal.kind === "script");
@@ -353,9 +337,7 @@ export function useAgentTerminals(projectPath: string) {
 
 	const closeProjectTerminals = useCallback(
 		async (targetProjectPath: string) => {
-			const targets = terminalsRef.current.filter(
-				(terminal) => terminal.projectPath === targetProjectPath,
-			);
+			const targets = terminalsRef.current.filter((terminal) => terminal.projectPath === targetProjectPath);
 			if (targets.length === 0) return;
 
 			await Promise.allSettled(
@@ -364,9 +346,7 @@ export function useAgentTerminals(projectPath: string) {
 					.map((terminal) => globalThis.lazify.stopScript(terminal.runId as string)),
 			);
 
-			setTerminals((current) =>
-				current.filter((terminal) => terminal.projectPath !== targetProjectPath),
-			);
+			setTerminals((current) => current.filter((terminal) => terminal.projectPath !== targetProjectPath));
 			setActiveByProject((current) => ({ ...current, [targetProjectPath]: null }));
 
 			for (const terminal of targets) {
@@ -429,9 +409,7 @@ export function useAgentTerminals(projectPath: string) {
 	}, {});
 
 	const openAgentIds = [
-		...new Set(
-			terminals.filter((terminal) => terminal.kind === "agent").map((terminal) => terminal.sourceId),
-		),
+		...new Set(terminals.filter((terminal) => terminal.kind === "agent").map((terminal) => terminal.sourceId)),
 	].sort((left, right) => left.localeCompare(right));
 
 	return {

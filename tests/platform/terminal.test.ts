@@ -142,7 +142,7 @@ describe("platform terminal", () => {
 		expect(fake.sessions.get("t1")).toMatchObject({ input: ["q"], cols: 120, rows: 40 });
 	});
 
-	it("stops a session and resolves even when it outlives the timeout", async () => {
+	it("stops a session and propagates timeout when termination is unconfirmed", async () => {
 		const terminal = await loadPage();
 		const statuses: ScriptStatusEvent[] = [];
 		terminal.onScriptStatus((event) => statuses.push(event));
@@ -155,6 +155,7 @@ describe("platform terminal", () => {
 
 		const stubborn = await terminal.startPty(project);
 		fake.makeKillTimeOut();
-		await expect(terminal.killPty(stubborn)).resolves.toBeUndefined();
+		await expect(terminal.killPty(stubborn)).rejects.toMatchObject({ code: "TIMEOUT" });
+		expect(fake.sessions.get("t2")?.exit).toBeNull();
 	});
 });

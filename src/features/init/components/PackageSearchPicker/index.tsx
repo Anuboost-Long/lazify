@@ -5,14 +5,22 @@ import { translation } from "@/i18n/translation";
 import type { PackageOption } from "@/shared/types/lazify";
 import { TextInput } from "@/shared/ui/form/FormInput";
 
+import { REGISTRIES } from "./registries";
 import { SearchResultsList } from "./SearchResultsList";
 import { SelectedPackageList } from "./SelectedPackageList";
 import { TemplatePackagesPanel } from "./TemplatePackagesPanel";
 import type { PackageSearchPickerProps, TemplatePackagePreview } from "./types";
 import { getFallbackPackageOption, parsePackageNames, resolveTemplatePackagePreviews } from "./utils";
 
-export function PackageSearchPicker({ value, selectedTemplateId, busy, onChange }: Readonly<PackageSearchPickerProps>) {
+export function PackageSearchPicker({
+	value,
+	selectedTemplateId,
+	registry,
+	busy,
+	onChange,
+}: Readonly<PackageSearchPickerProps>) {
 	const { t } = useTranslation();
+	const source = REGISTRIES[registry];
 	const selectedPackages = useMemo(() => parsePackageNames(value), [value]);
 	const [query, setQuery] = useState("");
 	const [results, setResults] = useState<PackageOption[]>([]);
@@ -50,7 +58,7 @@ export function PackageSearchPicker({ value, selectedTemplateId, busy, onChange 
 			setErrorMessage("");
 
 			try {
-				const packages = await globalThis.lazify.searchNpmPackages(normalizedQuery);
+				const packages = await source.search(normalizedQuery);
 
 				if (!cancelled) {
 					setResults(packages);
@@ -69,7 +77,7 @@ export function PackageSearchPicker({ value, selectedTemplateId, busy, onChange 
 			} catch (error) {
 				if (!cancelled) {
 					setResults([]);
-					setErrorMessage(error instanceof Error ? error.message : t(translation.PackageSearch.NpmError));
+					setErrorMessage(error instanceof Error ? error.message : t(source.error));
 				}
 			} finally {
 				if (!cancelled) setLoading(false);
@@ -137,19 +145,21 @@ export function PackageSearchPicker({ value, selectedTemplateId, busy, onChange 
 
 	return (
 		<div className="flex flex-col gap-4">
-			<TemplatePackagesPanel
-				loading={templatePackagesLoading}
-				error={templatePackagesError}
-				packages={templatePackages}
-			/>
+			{registry === "npm" ? (
+				<TemplatePackagesPanel
+					loading={templatePackagesLoading}
+					error={templatePackagesError}
+					packages={templatePackages}
+				/>
+			) : null}
 
 			<div className="flex flex-col gap-2">
 				<TextInput
 					size="md"
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
-					placeholder={t(translation.PackageSearch.SearchPlaceholder)}
-					aria-label={t(translation.PackageSearch.NpmPackages)}
+					placeholder={t(source.placeholder)}
+					aria-label={t(source.title)}
 					icon="search"
 				/>
 

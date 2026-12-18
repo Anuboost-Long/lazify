@@ -149,18 +149,14 @@ describe("WorkspacePage empty state", () => {
 
 		await user.click(screen.getByRole("button", { name: "workspace.sync_project" }));
 
-		expect(
-			(screen.getByRole("button", { name: "workspace.sync_project" }) as HTMLButtonElement).disabled,
-		).toBe(true);
-		expect(
-			(screen.getByRole("button", { name: "workspace.sync_existing" }) as HTMLButtonElement).disabled,
-		).toBe(true);
+		expect((screen.getByRole("button", { name: "workspace.sync_project" }) as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByRole("button", { name: "workspace.sync_existing" }) as HTMLButtonElement).disabled).toBe(true);
 
 		finish?.(null);
 		await waitFor(() =>
-			expect(
-				(screen.getByRole("button", { name: "workspace.sync_project" }) as HTMLButtonElement).disabled,
-			).toBe(false),
+			expect((screen.getByRole("button", { name: "workspace.sync_project" }) as HTMLButtonElement).disabled).toBe(
+				false,
+			),
 		);
 	});
 
@@ -191,6 +187,21 @@ describe("WorkspacePage empty state", () => {
 });
 
 describe("WorkspacePage synced project controls", () => {
+	it("exposes the selected project sort to assistive technology", async () => {
+		const user = userEvent.setup();
+		renderPage({ projects: [project()] });
+
+		const recent = screen.getByRole("button", { name: "workspace.sort_by_recent" });
+		const name = screen.getByRole("button", { name: "workspace.sort_by_name" });
+		expect(recent.getAttribute("aria-pressed")).toBe("true");
+		expect(name.getAttribute("aria-pressed")).toBe("false");
+
+		await user.click(name);
+
+		expect(recent.getAttribute("aria-pressed")).toBe("false");
+		expect(name.getAttribute("aria-pressed")).toBe("true");
+	});
+
 	it("opens a project card at its encoded workspace route", async () => {
 		const user = userEvent.setup();
 		renderPage({ projects: [project()] });
@@ -224,7 +235,7 @@ describe("WorkspacePage synced project controls", () => {
 		const user = userEvent.setup();
 		const { onSyncProject } = renderPage({ projects: [project()] });
 
-		await user.click(screen.getByRole("button", { name: "Resync" }));
+		await user.click(screen.getByRole("button", { name: "workspace.resync" }));
 
 		expect(onSyncProject).toHaveBeenCalledWith("/workspace/demo project");
 		expect(navigate).not.toHaveBeenCalled();
@@ -241,7 +252,7 @@ describe("WorkspacePage synced project controls", () => {
 		const user = userEvent.setup();
 		renderPage({ projects: [project()], onSyncProject });
 
-		const resync = screen.getByRole("button", { name: "Resync" }) as HTMLButtonElement;
+		const resync = screen.getByRole("button", { name: "workspace.resync" }) as HTMLButtonElement;
 		await user.click(resync);
 		expect(resync.disabled).toBe(true);
 

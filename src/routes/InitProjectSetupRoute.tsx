@@ -29,6 +29,8 @@ export function InitProjectSetupRoute() {
 		createProject,
 		createOptionValues,
 		setCreateOptionValues,
+		createRoute,
+		setCreateRoute,
 	} = useLazifyStore();
 	const hasSelection = initSourceMode === "stack" ? Boolean(selectedTemplateId) : Boolean(selectedImportedTemplateId);
 
@@ -58,6 +60,8 @@ export function InitProjectSetupRoute() {
 			selectedTemplateId={selectedTemplateId}
 			templateOptions={templateOptions}
 			createOptionValues={createOptionValues}
+			createRoute={createRoute}
+			onCreateRouteChange={setCreateRoute}
 			onChangeSelection={() => {
 				if (initSourceMode === "stack") {
 					setSelectedTemplateId("");

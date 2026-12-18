@@ -10,20 +10,35 @@ import { Tooltip } from "@/shared/ui/Tooltip";
 
 import { barToneClass, formatReset, formatTokens, remainingOf, STALE_READING_MS } from "./usage-format";
 
-export function Stat({ label, value }: Readonly<{ label: string; value: number }>) {
+export function Stat({ label, value, period }: Readonly<{ label: string; value: number; period?: string }>) {
 	return (
-		<div className="min-w-0 flex-1 px-3 py-2 first:pl-0">
+		<div className="min-w-0 flex-1 py-2" title={value.toLocaleString()}>
 			<SmallText as="span" className="text-muted! block truncate">
 				{label}
 			</SmallText>
 			<MonoText as="span" className="text-text! block text-[11px]">
 				{formatTokens(value)}
 			</MonoText>
+			{period ? (
+				<SmallText as="span" className="text-muted! block text-[10px]">
+					{period}
+				</SmallText>
+			) : null}
 		</div>
 	);
 }
 
 type UsageHistory = AgentUsageSummary["history"];
+
+/** Keep calendar gaps empty. A single recorded day should occupy one column. */
+function calendar(history: UsageHistory, length: number) {
+	const byDate = new Map(history.map((day) => [day.date, day]));
+	const today = Date.now();
+	return Array.from({ length }, (_, i) => {
+		const date = new Date(today - (length - i - 1) * 86_400_000).toISOString().slice(0, 10);
+		return { date, entry: byDate.get(date) };
+	});
+}
 
 function usageTooltip(day: UsageHistory[number], tokensLabel: string): string {
 	return `${day.date} · ${formatTokens(day.total)} ${tokensLabel}`;
@@ -31,10 +46,10 @@ function usageTooltip(day: UsageHistory[number], tokensLabel: string): string {
 
 export function Sparkline({ history, onExpand }: Readonly<{ history: UsageHistory; onExpand?: () => void }>) {
 	const { t } = useTranslation();
-	const recent = history.slice(-14);
-	const peak = Math.max(...recent.map((day) => day.total), 1);
+	const recent = calendar(history, 14);
+	const peak = Math.max(...recent.map(({ entry }) => entry?.total ?? 0), 1);
 
-	if (recent.length === 0) return null;
+	if (history.length === 0) return null;
 
 	const chart = (
 		<>
@@ -48,14 +63,18 @@ export function Sparkline({ history, onExpand }: Readonly<{ history: UsageHistor
 			</div>
 
 			<div className="flex min-w-0 flex-1 items-end gap-0.5">
-				{recent.map((day) => (
-					<Tooltip key={day.date} content={usageTooltip(day, t(translation.Agents.Tokens))}>
-						<div
-							className="h-full min-h-3 flex-1 rounded-xs bg-accent/60 hover:bg-accent"
-							style={{ height: `${Math.max((day.total / peak) * 100, 4)}%` }}
-						/>
-					</Tooltip>
-				))}
+				{recent.map(({ date, entry: day }) =>
+					!day?.total ? (
+						<div className="flex-1" key={date} />
+					) : (
+						<Tooltip key={day.date} content={usageTooltip(day, t(translation.Agents.Tokens))}>
+							<div
+								className="h-full min-h-px flex-1 rounded-xs bg-accent/60 hover:bg-accent"
+								style={{ height: `${Math.max((day.total / peak) * 100, 4)}%` }}
+							/>
+						</Tooltip>
+					),
+				)}
 			</div>
 		</>
 	);
@@ -78,9 +97,8 @@ export function UsageHistoryChart({ history }: Readonly<{ history: UsageHistory 
 	const { t } = useTranslation();
 	const peak = Math.max(...history.map((day) => day.total), 1);
 	const ticks = Array.from({ length: 5 }, (_, index) => (peak * (4 - index)) / 4);
-	const dateLabels = [...new Set([0, Math.floor((history.length - 1) / 2), history.length - 1])]
-		.map((index) => history.at(index))
-		.filter((day): day is UsageHistory[number] => day !== undefined);
+	const days = calendar(history, 30);
+	const dateLabels = [days[0], days[14], days[29]];
 
 	return (
 		<div className="min-w-0">
@@ -100,14 +118,18 @@ export function UsageHistoryChart({ history }: Readonly<{ history: UsageHistory 
 						))}
 					</div>
 
-					{history.map((day) => (
-						<Tooltip key={day.date} content={usageTooltip(day, t(translation.Agents.Tokens))}>
-							<div
-								className="relative min-h-1 rounded-xs bg-accent/65 transition-colors hover:bg-accent"
-								style={{ height: `${Math.max((day.total / peak) * 100, day.total ? 1 : 0)}%` }}
-							/>
-						</Tooltip>
-					))}
+					{days.map(({ date, entry: day }) =>
+						!day?.total ? (
+							<div key={date} />
+						) : (
+							<Tooltip key={day.date} content={usageTooltip(day, t(translation.Agents.Tokens))}>
+								<div
+									className="relative min-h-1 rounded-xs bg-accent/65 transition-colors hover:bg-accent"
+									style={{ height: `${Math.max((day.total / peak) * 100, day.total ? 1 : 0)}%` }}
+								/>
+							</Tooltip>
+						),
+					)}
 				</div>
 			</div>
 
@@ -161,12 +183,20 @@ export function BlockRow({ agent }: Readonly<{ agent: AgentUsageSummary }>) {
 	const { t } = useTranslation();
 
 	const block = agent.sessionWindow;
-	const remainingPercent = remainingOf(block?.usedPercent ?? null);
+	// An estimated token block is not a provider quota. Avoid a competing
+	// countdown when Codex reports its own session window.
+	if (!block || Date.parse(block.resetsAt) <= Date.now()) return null;
+	if (block.source === "derived" && (!block.budget || agent.rateLimit?.windows.some((w) => w.kind === "session")))
+		return null;
+	const remainingPercent = remainingOf(block.usedPercent);
 	const leftSuffix =
 		remainingPercent === null ? "" : ` · ${Math.round(remainingPercent)}% ${t(translation.Agents.Left)}`;
-	const windowLabel = block ? t(translation.Agents.BlockWindow) : t(translation.Agents.BlockIdle);
-	const windowValue = block ? `${formatTokens(block.totals.total)}${leftSuffix}` : "—";
-	const resetTooltip = block ? `${t(translation.Agents.ResetsAt)} ${formatResetMoment(block.resetsAt)}` : undefined;
+	const windowLabel =
+		block.source === "reported"
+			? t(translation.Agents.BlockWindow)
+			: `${t(translation.Agents.BlockWindow)} · ${formatTokens(block.budget ?? 0)} ${t(translation.Agents.Tokens)}`;
+	const windowValue = `${formatTokens(block.totals.total)}${leftSuffix}`;
+	const resetTooltip = `${t(translation.Agents.ResetsAt)} ${formatResetMoment(block.resetsAt)}`;
 
 	return (
 		<div title={resetTooltip}>
@@ -179,16 +209,16 @@ export function BlockRow({ agent }: Readonly<{ agent: AgentUsageSummary }>) {
 				</MonoText>
 			</div>
 
-			{block && remainingPercent !== null ? (
+			{remainingPercent !== null ? (
 				<div className="mt-1 h-1 overflow-hidden rounded-full bg-text/10">
 					<div
 						className={clsx("h-full rounded-full", barToneClass(remainingPercent))}
-						style={{ width: `${Math.max(remainingPercent, 2)}%` }}
+						style={{ width: `${remainingPercent}%` }}
 					/>
 				</div>
 			) : null}
 
-			{block ? <ResetLine resetsAt={block.resetsAt} /> : null}
+			<ResetLine resetsAt={block.resetsAt} />
 		</div>
 	);
 }
@@ -232,7 +262,8 @@ export function LimitBar({
 		);
 	}
 
-	if (!agent.rateLimit) {
+	const windows = agent.rateLimit?.windows.filter((w) => !w.resetsAt || Date.parse(w.resetsAt) > Date.now());
+	if (!agent.rateLimit || !windows?.length) {
 		return (
 			<button
 				type="button"
@@ -249,7 +280,7 @@ export function LimitBar({
 		);
 	}
 
-	const { usedPercent, source, planType, observedAt, windows, limitReached } = agent.rateLimit;
+	const { usedPercent, source, planType, observedAt, limitReached } = agent.rateLimit;
 	const observedMs = observedAt ? Date.parse(observedAt) : Number.NaN;
 	const staleSince =
 		source === "reported" && Number.isFinite(observedMs) && Date.now() - observedMs > STALE_READING_MS
@@ -267,18 +298,25 @@ export function LimitBar({
 			}}
 			disabled={source === "reported"}
 			title={staleSince ? `${t(translation.Agents.ReadingStale)} ${staleSince}` : undefined}
-			className="w-full space-y-2 text-left disabled:cursor-default"
+			className="@container grid w-full grid-cols-1 gap-2 text-left disabled:cursor-default"
 		>
-			{windows.map((window, index) => (
-				<LimitWindowRow
-					key={`${window.kind}-${window.windowMinutes}`}
-					window={window}
-					source={source}
-					plan={index === 0 ? planType : null}
-					reached={limitReached && window.usedPercent === usedPercent}
-					stale={staleSince !== null}
-				/>
-			))}
+			<div className="grid gap-3 @min-[25rem]:grid-cols-2">
+				{windows.map((window, index) => (
+					<LimitWindowRow
+						key={`${window.kind}-${window.windowMinutes}`}
+						window={window}
+						source={source}
+						plan={index === 0 ? planType : null}
+						reached={limitReached && window.usedPercent === usedPercent}
+						stale={staleSince !== null}
+					/>
+				))}
+			</div>
+			{source === "reported" && Number.isFinite(observedMs) ? (
+				<SmallText as="span" className="text-muted! block text-[10px]">
+					{t(translation.Agents.ReadingStale)} {formatResetMoment(observedAt)}
+				</SmallText>
+			) : null}
 		</button>
 	);
 }
@@ -328,7 +366,7 @@ function LimitWindowRow({
 			<div className="mt-1 h-1 overflow-hidden rounded-full bg-text/10">
 				<div
 					className={clsx("h-full rounded-full", barToneClass(remainingPercent), stale && "opacity-50")}
-					style={{ width: `${Math.max(remainingPercent, 2)}%` }}
+					style={{ width: `${remainingPercent}%` }}
 				/>
 			</div>
 

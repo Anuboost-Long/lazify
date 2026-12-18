@@ -65,3 +65,12 @@ An untested OS is `Not tested`, never `Pass`.
   ever remembered the last project or tool, and kept reopening it after the
   user had left it for the list. Requested by the owner 2026-10-21
   (`src/shared/hooks/use-route-memory.ts`).
+- Agent usage estimates are **Different by design** (requested 2026-12-17).
+  Chain adds only an optional per-row `uncertain: true` warning to the
+  report shape exercised by the Electron golden. The anonymous Claude
+  messages and unidentified Codex rollout in these inputs require the
+  warning. The custom agent must omit it. The
+  [usage golden test](../../tests/shared/lib/agents/agent-usage.golden.test.ts)
+  checks the exact set of flagged rows and values in every scenario, then
+  compares every other field and the entire budget map to the original
+  recorded Electron snapshots. The inputs and snapshots remain unchanged.

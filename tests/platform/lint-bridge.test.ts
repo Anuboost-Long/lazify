@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentServerHandler } from "@chain/sdk";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The agent's client script, run by Node, against the bridge's handler served
@@ -33,6 +33,13 @@ vi.mock("@chain/sdk", () => ({
 								headers: request.headers as Record<string, string>,
 								body,
 							});
+							if ("defer" in answer || "stream" in answer) {
+								// The client can silently ignore HTTP errors, so fail the test too.
+								expect.soft(answer, "Expected an immediate lint-bridge response").toHaveProperty("status");
+								response.writeHead(501);
+								response.end();
+								return;
+							}
 							response.writeHead(answer.status, answer.headers);
 							response.end(answer.body);
 						});
@@ -51,7 +58,19 @@ vi.mock("@/shared/lib/linting/lint-paths", () => ({
 			path: filePath,
 			diagnostics: filePath.endsWith("clean.ts")
 				? []
-				: [{ source: "sonarlint", rule: "sonarlint/S1854", code: "S1854", message: "Remove this useless assignment.", url: null, line: 2, column: 3, endLine: 2, endColumn: 8 }],
+				: [
+						{
+							source: "sonarlint",
+							rule: "sonarlint/S1854",
+							code: "S1854",
+							message: "Remove this useless assignment.",
+							url: null,
+							line: 2,
+							column: 3,
+							endLine: 2,
+							endColumn: 8,
+						},
+					],
 		}));
 	},
 }));
@@ -62,7 +81,7 @@ vi.stubGlobal("sessionStorage", {
 	setItem: (key: string, value: string) => storage.set(key, value),
 });
 
-const { ensureLintBridge } = await import("@/platform/lint-bridge");
+const { ensureLintBridge, mountBridgeRoute, unmountBridgeRoute } = await import("@/platform/lint-bridge");
 const { LINT_CLIENT_SOURCE } = await import("@/shared/lib/linting/bridge/client-source");
 
 const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "lazify-bridge-")));
@@ -132,7 +151,9 @@ describe("the lint bridge", () => {
 	it("answers nothing to a program without this run's token", async () => {
 		const bridge = await ensureLintBridge();
 
-		expect(await runClient({ LAZIFY_LINT_URL: bridge!.url, LAZIFY_LINT_TOKEN: "guess" }, ["/work/shop/src/cart.ts"])).toBe("");
+		expect(
+			await runClient({ LAZIFY_LINT_URL: bridge!.url, LAZIFY_LINT_TOKEN: "guess" }, ["/work/shop/src/cart.ts"]),
+		).toBe("");
 
 		const response = await fetch(`${bridge!.url}/lint`, { method: "POST", body: JSON.stringify({ paths: ["/a.ts"] }) });
 		expect(response.status).toBe(403);
@@ -141,5 +162,22 @@ describe("the lint bridge", () => {
 	it("exits quietly when Lazify is not there", async () => {
 		expect(await runClient({ LAZIFY_LINT_URL: "http://127.0.0.1:9", LAZIFY_LINT_TOKEN: "x" }, ["/a.ts"])).toBe("");
 		expect(await runClient({ LAZIFY_LINT_URL: "" }, ["/a.ts"])).toBe("");
+	});
+
+	it("shares its server with another feature's route without losing either", async () => {
+		const bridge = await ensureLintBridge();
+		const port = await mountBridgeRoute("/mcp", async (request) => ({
+			status: 200,
+			body: `mcp:${request.headers.authorization ?? "none"}`,
+		}));
+		expect(port).toBe(Number(new URL(bridge?.url ?? "").port));
+
+		const route = await fetch(`${bridge?.url}/mcp?x=1`, { headers: { authorization: "Bearer abc" } });
+		expect(await route.text()).toBe("mcp:Bearer abc");
+		const lint = await fetch(`${bridge?.url}/lint`, { method: "POST", body: "{}" });
+		expect(lint.status).toBe(403);
+
+		unmountBridgeRoute("/mcp");
+		expect((await fetch(`${bridge?.url}/mcp`)).status).toBe(403);
 	});
 });

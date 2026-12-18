@@ -1,6 +1,6 @@
+import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
-import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { MonitorPanels } from "../hooks/use-monitor-panels";
 import { AgentMonitorGrid } from "./AgentMonitorGrid";
 import { AgentMonitorRail } from "./AgentMonitorRail";
@@ -45,10 +45,10 @@ export function AgentMonitorWall({
 			onStart={monitor.start}
 			onClear={monitor.clear}
 			onSetSize={monitor.setSize}
+			onSetDimensions={monitor.setDimensions}
 			onRename={monitor.rename}
-			onClearAll={monitor.clearAll}
 			onReorder={monitor.reorder}
-			onTidyUp={(columns) => monitor.tidyUp(waitingRunIds, columns)}
+			onTidyUp={(columns, runIds) => monitor.tidyUp(waitingRunIds, columns, runIds)}
 			columns={monitor.columns}
 			onColumnsChange={monitor.setColumns}
 			waitingRunIds={waitingRunIds}
@@ -68,6 +68,11 @@ export function AgentMonitorWall({
 			availableAgents={availableAgents}
 			onCreateAgent={onCreateAgent}
 			onDeleteAgent={onDeleteAgent}
+			workspaces={monitor.workspaces}
+			scope={monitor.scope}
+			onSelectWorkspace={monitor.setActiveWorkspace}
+			onCreateWorkspace={monitor.createWorkspace}
+			onRemoveWorkspace={monitor.removeWorkspace}
 		/>
 	);
 }

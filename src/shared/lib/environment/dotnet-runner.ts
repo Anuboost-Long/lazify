@@ -1,7 +1,6 @@
 import { detectDotnetProject } from "../stack-detection/dotnet-detector";
 import { joinPath, type ProjectReader } from "../stack-detection/project-reader";
-
-import { isPortFree } from "./dev-port";
+import { waitForPortsFree } from "./dev-port";
 
 /**
  * Makes a .NET project runnable through the same Scripts pane as a Node one.
@@ -34,8 +33,7 @@ const SCRIPTS: Array<{
 	{ name: "test", args: (target) => (target ? ["test", target] : ["test"]) },
 	{
 		name: "publish",
-		args: (_target, project) =>
-			project ? ["publish", project, "-c", "Release"] : ["publish", "-c", "Release"],
+		args: (_target, project) => (project ? ["publish", project, "-c", "Release"] : ["publish", "-c", "Release"]),
 	},
 	{ name: "clean", args: (target) => (target ? ["clean", target] : ["clean"]) },
 ];
@@ -114,34 +112,16 @@ export async function resolveDotnetPorts(project: ProjectReader): Promise<number
 	}
 }
 
-/**
- * Waits until every port the app will bind is actually released. Killing the
- * process group is not quite enough on its own: the listener can outlive the
- * process by a beat, and rebinding in that window is what produces
- * "address already in use" on restart.
- */
+/** Waits for the ports Kestrel will bind to be released, so a restart can rebind them. */
 export async function waitForDotnetPortsFree(project: ProjectReader, timeoutMs = 5000): Promise<void> {
-	const ports = await resolveDotnetPorts(project);
-	if (ports.length === 0) return;
-
-	const deadline = Date.now() + timeoutMs;
-
-	while (Date.now() < deadline) {
-		const free = await Promise.all(ports.map((port) => isPortFree(port)));
-		if (free.every(Boolean)) return;
-
-		await new Promise((resolve) => setTimeout(resolve, 150));
-	}
+	await waitForPortsFree(await resolveDotnetPorts(project), timeoutMs);
 }
 
 /**
  * What to spawn for a `dotnet:*` script. Null when the name is unknown or the
  * project has since gone away, so the caller can fall back to the npm path.
  */
-export async function resolveDotnetLaunch(
-	project: ProjectReader,
-	scriptName: string,
-): Promise<DotnetLaunch | null> {
+export async function resolveDotnetLaunch(project: ProjectReader, scriptName: string): Promise<DotnetLaunch | null> {
 	if (!isDotnetScript(scriptName)) return null;
 
 	const verb = scriptName.slice(DOTNET_SCRIPT_PREFIX.length);

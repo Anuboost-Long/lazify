@@ -5,22 +5,13 @@ import { useTranslation } from "react-i18next";
 import { PageActions } from "@/app/components/PageChrome";
 import { translation } from "@/i18n/translation";
 import { AlreadySyncedError } from "@/shared/hooks/lazify-store/use-workspace-projects";
-import { useShortcut, useShortcutCombo } from "@/shared/hooks/use-shortcuts";
-import { formatCombo } from "@/shared/lib/shortcuts";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
-import {
-	CodeQualityActionsProvider,
-	type CodeQualityActions,
-} from "@/shared/ui/code/diagnostics/quality-actions";
-import type {
-	CodeSelectionAction,
-	CodeSelectionContext,
-} from "@/shared/ui/code/menu/code-selection";
+import { CodeQualityActionsProvider, type CodeQualityActions } from "@/shared/ui/code/diagnostics/quality-actions";
+import type { CodeSelectionAction, CodeSelectionContext } from "@/shared/ui/code/menu/code-selection";
 import { CodeSelectionActionsProvider } from "@/shared/ui/code/menu/selection-actions";
 import { IconButton } from "@/shared/ui/IconButton";
-import { SegmentedTabs } from "@/shared/ui/SegmentedTabs";
-import { Tour, useFirstTimeTour, type TourStep } from "@/shared/ui/Tour";
 import { Toast } from "@/shared/ui/toast/Toast";
+import { Tour, useFirstTimeTour, type TourStep } from "@/shared/ui/Tour";
 
 import { AgentFileModal } from "../components/AgentFileModal";
 import { AgentMonitorWall } from "../components/AgentMonitorWall";
@@ -29,6 +20,7 @@ import { AgentRailPanels } from "../components/AgentRailPanels";
 import type { AgentRailTab } from "../components/AgentTabBar";
 import { AgentWorkspace } from "../components/AgentWorkspace";
 import { SendToAgentDialog, type AgentPayload } from "../components/send-to-agent";
+import { SwarmAccess } from "../components/swarm/SwarmAccess";
 import { useAgentTerminals, useFocusAgentRun } from "../hooks/agent-terminals";
 import { revealRunIdAtom } from "../hooks/agent-terminals/terminal-store";
 import { useAgentActivity } from "../hooks/use-agent-activity";
@@ -79,17 +71,14 @@ export function AgentsPage({
 
 	const monitorPanels = useMonitorPanels();
 
-	const { monitorMode, setMonitorMode } = monitorPanels;
+	const monitorMode = true;
 
 	const [previewOpen, setPreviewOpen] = useState(false);
 
 	const monitorProjectPath = monitorPanels.target?.projectPath ?? "";
 	const railProjectPath = monitorMode ? monitorProjectPath : projectPath;
 
-	const { sessionChanges, loading, refresh, resetBaseline } = useAgentChanges(
-		railProjectPath,
-		railTab === "changes",
-	);
+	const { sessionChanges, loading, refresh, resetBaseline } = useAgentChanges(railProjectPath, railTab === "changes");
 
 	const {
 		entries: activityEntries,
@@ -154,15 +143,7 @@ export function AgentsPage({
 		setProjectPath(terminal.projectPath);
 		focusAgentRun(revealRunId);
 		setRevealRunId(null);
-	}, [
-		revealRunId,
-		monitorMode,
-		allTerminals,
-		focusAgentRun,
-		setMonitorTarget,
-		setProjectPath,
-		setRevealRunId,
-	]);
+	}, [revealRunId, monitorMode, allTerminals, focusAgentRun, setMonitorTarget, setProjectPath, setRevealRunId]);
 
 	const isScriptRunning = Boolean(scriptTerminal) && !scriptTerminal?.exited;
 
@@ -183,9 +164,7 @@ export function AgentsPage({
 	const terminalRunId = activeTerminal?.runId ?? null;
 	const activeRunId = monitorMode ? monitorRunId : terminalRunId;
 
-	const sendToTerminal = activeRunId
-		? (text: string) => globalThis.lazify.ptyWrite(activeRunId, text)
-		: null;
+	const sendToTerminal = activeRunId ? (text: string) => globalThis.lazify.ptyWrite(activeRunId, text) : null;
 
 	const [sendingSelection, setSendingSelection] = useState<CodeSelectionContext | null>(null);
 
@@ -235,8 +214,7 @@ export function AgentsPage({
 		setPreviewOpen(false);
 		if (activeTabId !== PREVIEW_TAB_ID) return;
 
-		const fallback =
-			terminals.find((terminal) => terminal.tabId === previousTabIdRef.current) ?? terminals[0];
+		const fallback = terminals.find((terminal) => terminal.tabId === previousTabIdRef.current) ?? terminals[0];
 		setActiveTab(fallback?.tabId ?? null);
 	};
 
@@ -273,29 +251,16 @@ export function AgentsPage({
 
 	const hasProjects = projects.length > 0;
 	const showMonitorWall = hasProjects && monitorMode;
-	const viewCombo = formatCombo(useShortcutCombo("switch-agent-view"));
-
-	useShortcut("switch-agent-view", () => setMonitorMode(!monitorMode), hasProjects);
-
-	const tabsTour = useFirstTimeTour("agents-tabs", hasProjects && !monitorMode);
 	const monitorTour = useFirstTimeTour("agents-monitor", hasProjects && monitorMode);
 	const step = (target: string, title: string, body: string, values?: Record<string, string>): TourStep => ({
 		target,
 		title: t(title),
 		body: t(body, values),
 	});
-	const tabsSteps = [
-		step("agent-view", translation.Agents.TourViewTitle, translation.Agents.TourViewBody, { combo: viewCombo }),
-		step("agent-projects", translation.Agents.TourProjectsTitle, translation.Agents.TourProjectsBody),
-		step("agent-new", translation.Agents.TourNewTitle, translation.Agents.TourNewBody),
-		step("agent-tools", translation.Agents.TourToolsTitle, translation.Agents.TourToolsBody),
-		step("agent-tour", translation.Agents.TourReplayTitle, translation.Agents.TourReplayBody),
-	];
 	const monitorSteps = [
 		step("monitor-slot", translation.Agents.TourSlotTitle, translation.Agents.TourSlotBody),
 		step("monitor-layout", translation.Agents.TourLayoutTitle, translation.Agents.TourLayoutBody),
 		step("monitor-tools", translation.Agents.TourMonitorToolsTitle, translation.Agents.TourMonitorToolsBody),
-		step("agent-view", translation.Agents.TourBackTitle, translation.Agents.TourBackBody),
 	];
 	const branches = gitStatus?.isGitRepo ? gitStatus.branches : [];
 
@@ -365,11 +330,7 @@ export function AgentsPage({
 			<CodeQualityActionsProvider actions={qualityActions}>
 				<div className="flex h-full min-h-0 flex-col gap-4">
 					{syncError && (
-						<Toast
-							title={syncError.title}
-							message={syncError.message}
-							onClose={() => setSyncError(null)}
-						/>
+						<Toast title={syncError.title} message={syncError.message} onClose={() => setSyncError(null)} />
 					)}
 
 					{attention && (
@@ -385,47 +346,26 @@ export function AgentsPage({
 
 					{hasProjects && (
 						<PageActions>
+							<SwarmAccess
+								projects={projects}
+								panels={monitorPanels.panels}
+								start={monitorPanels.start}
+								promote={monitorPanels.promote}
+							/>
 							<IconButton
 								icon="chat-question"
 								data-tour="agent-tour"
 								title={t(translation.Agents.ShowTour)}
 								aria-label={t(translation.Agents.ShowTour)}
-								onClick={monitorMode ? monitorTour.startTour : tabsTour.startTour}
+								onClick={monitorTour.startTour}
 							/>
-							<div data-tour="agent-view">
-								<SegmentedTabs
-									size="compact"
-									tabs={[
-										{
-											id: "tabs",
-											label: translation.Agents.ViewTabs,
-											icon: "terminal",
-											hint: `${t(translation.Agents.ViewTabsHint)}  ${viewCombo}`,
-										},
-										{
-											id: "monitor",
-											label: translation.Agents.LiveMonitor,
-											icon: "multi-window",
-											badge: monitorPanels.panels.length,
-											hint: `${t(translation.Agents.ViewMonitorHint)}  ${viewCombo}`,
-										},
-									]}
-									active={monitorMode ? "monitor" : "tabs"}
-									onSelect={(view) => setMonitorMode(view === "monitor")}
-								/>
-							</div>
 						</PageActions>
 					)}
 
-					{tabsTour.touring && !monitorMode && <Tour steps={tabsSteps} onClose={tabsTour.endTour} />}
 					{monitorTour.touring && monitorMode && <Tour steps={monitorSteps} onClose={monitorTour.endTour} />}
 
 					{!hasProjects && (
-						<AgentNoProjectState
-							agents={availableAgents}
-							syncing={syncing}
-							onSync={() => void handleSyncProject()}
-						/>
+						<AgentNoProjectState agents={availableAgents} syncing={syncing} onSync={() => void handleSyncProject()} />
 					)}
 
 					{hasProjects && (

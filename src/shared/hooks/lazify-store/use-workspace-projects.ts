@@ -1,10 +1,12 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback } from "react";
 
+import { FsError, stat } from "@/platform/fs";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
-import { statusMessageAtom, syncedWorkspaceProjectsAtom, workflowStatusAtom } from "./atoms";
-import { persistWorkspaceProjects } from "./storage";
+import { useRecentProjects } from "../use-recent-projects";
+import { activeProjectPathAtom, statusMessageAtom, syncedWorkspaceProjectsAtom, workflowStatusAtom } from "./atoms";
+import { persistActiveProjectPath, persistWorkspaceProjects } from "./storage";
 
 /** Every picked folder is already in the workspace — told apart from a sync that failed. */
 export class AlreadySyncedError extends Error {
@@ -20,6 +22,9 @@ export class AlreadySyncedError extends Error {
 export function useWorkspaceProjects() {
 	const syncedWorkspaceProjects = useAtomValue(syncedWorkspaceProjectsAtom);
 	const setSyncedWorkspaceProjects = useSetAtom(syncedWorkspaceProjectsAtom);
+	const setActiveProjectPath = useSetAtom(activeProjectPathAtom);
+	const { forgetProjects: forgetWorkbenchProject } = useRecentProjects("workbench");
+	const { forgetProjects: forgetAgentProject } = useRecentProjects("agents");
 	const setStatusMessage = useSetAtom(statusMessageAtom);
 	const setWorkflowStatus = useSetAtom(workflowStatusAtom);
 
@@ -91,6 +96,40 @@ export function useWorkspaceProjects() {
 		[setSyncedWorkspaceProjects],
 	);
 
+	const removeMissingWorkspaceProjects = useCallback(async () => {
+		const checked = await Promise.all(
+			syncedWorkspaceProjects.map(async ({ projectPath }) => {
+				try {
+					await stat(projectPath);
+					return null;
+				} catch (error) {
+					return error instanceof FsError && error.code === "ENOENT" ? projectPath : null;
+				}
+			}),
+		);
+		const missing = new Set(checked.filter((path) => path !== null));
+		if (missing.size === 0) return;
+
+		setSyncedWorkspaceProjects((current) => {
+			const nextProjects = current.filter((item) => !missing.has(item.projectPath));
+			persistWorkspaceProjects(nextProjects);
+			return nextProjects;
+		});
+		setActiveProjectPath((active) => {
+			if (!missing.has(active)) return active;
+			persistActiveProjectPath("");
+			return "";
+		});
+		forgetWorkbenchProject(missing);
+		forgetAgentProject(missing);
+	}, [
+		forgetAgentProject,
+		forgetWorkbenchProject,
+		setActiveProjectPath,
+		setSyncedWorkspaceProjects,
+		syncedWorkspaceProjects,
+	]);
+
 	/**
 	 * Moves one project to another's position. The stored array *is* the order
 	 * the lists render in, so persisting it is all the reorder has to do — no
@@ -135,6 +174,7 @@ export function useWorkspaceProjects() {
 		syncedWorkspaceProjects,
 		syncWorkspaceProject,
 		removeSyncedWorkspaceProject,
+		removeMissingWorkspaceProjects,
 		reorderSyncedWorkspaceProjects,
 		updateProjectNodeVersion,
 	};

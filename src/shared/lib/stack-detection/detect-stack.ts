@@ -56,12 +56,7 @@ function detectCandidates(
 ) {
 	const candidates: Array<{ stack: ProjectStack; confidence: number; reasons: string[] }> = [];
 
-	const push = (
-		stack: ProjectStack,
-		confidence: number,
-		reasons: string[],
-		identified = reasons.length > 0,
-	) => {
+	const push = (stack: ProjectStack, confidence: number, reasons: string[], identified = reasons.length > 0) => {
 		if (identified) {
 			candidates.push({ stack, confidence, reasons });
 		}
@@ -75,6 +70,12 @@ function detectCandidates(
 	// all means Swift owns the top of the repository — a React Native app's
 	// `ios/` project never gets this far.
 	push(swift.ui === "swiftui" ? "swift-ui" : "swift", swiftConfidence(swift), swift.reasons);
+
+	const chainReasons = reasonsFrom([
+		[hasDependency(packageJson, "@chain/sdk"), "@chain/sdk dependency found"],
+		[projectRootDetector.hasFolder(".chain"), ".chain folder exists"],
+	]);
+	push("chain", 0.95, chainReasons, hasDependency(packageJson, "@chain/sdk"));
 
 	const electronReasons = reasonsFrom([
 		[hasDependency(packageJson, "electron"), "electron dependency found"],
@@ -181,14 +182,10 @@ function detectCandidates(
 		viteReasons,
 		hasDependency(packageJson, "vite") ||
 			hasDependency(packageJson, "@vitejs/plugin-react") ||
-			["js", "ts", "mjs", "mts", "cts"].some((extension) =>
-				projectRootDetector.hasFile(`vite.config.${extension}`),
-			),
+			["js", "ts", "mjs", "mts", "cts"].some((extension) => projectRootDetector.hasFile(`vite.config.${extension}`)),
 	);
 
-	const craReasons = reasonsFrom([
-		[hasDependency(packageJson, "react-scripts"), "react-scripts dependency found"],
-	]);
+	const craReasons = reasonsFrom([[hasDependency(packageJson, "react-scripts"), "react-scripts dependency found"]]);
 	push("react-cra", craReasons.length > 0 ? 0.95 : 0, craReasons);
 
 	const nodeApiReasons = reasonsFrom(
@@ -224,24 +221,26 @@ function stackPriority(stack: ProjectStack) {
 			return 1;
 		case "swift":
 			return 2;
-		case "electron":
+		case "chain":
 			return 3;
-		case "react-native-expo":
+		case "electron":
 			return 4;
-		case "react-native-cli":
+		case "react-native-expo":
 			return 5;
-		case "react-next":
+		case "react-native-cli":
 			return 6;
-		case "react-vite":
+		case "react-next":
 			return 7;
-		case "react-cra":
+		case "react-vite":
 			return 8;
-		case "node-api":
+		case "react-cra":
 			return 9;
-		case "react-unknown":
+		case "node-api":
 			return 10;
-		default:
+		case "react-unknown":
 			return 11;
+		default:
+			return 12;
 	}
 }
 
@@ -285,6 +284,10 @@ function applyFrameworkIdentity(
 		case "react-cra":
 			result.framework = "react";
 			result.metaFramework = "cra";
+			break;
+		case "chain":
+			result.framework = "chain";
+			result.metaFramework = "chain";
 			break;
 		case "electron":
 			result.framework = "electron";
@@ -358,10 +361,7 @@ function swiftWarnings(result: StackDetectionResult, swift: SwiftDetectionResult
 }
 
 /** What the classification promised but the project has no command for. */
-function missingCommandWarnings(
-	result: StackDetectionResult,
-	dotnet: DotnetDetectionResult,
-): string[] {
+function missingCommandWarnings(result: StackDetectionResult, dotnet: DotnetDetectionResult): string[] {
 	const warnings: string[] = [];
 	const hasEntryCommand = Boolean(result.commands.dev || result.commands.start);
 
@@ -381,10 +381,7 @@ function missingCommandWarnings(
 		warnings.push("Node API detected but no dev/start script found.");
 	}
 
-	const isReactApp =
-		result.stack === "react-next" ||
-		result.stack === "react-vite" ||
-		result.stack === "react-unknown";
+	const isReactApp = result.stack === "react-next" || result.stack === "react-vite" || result.stack === "react-unknown";
 
 	if (isReactApp && !hasEntryCommand) {
 		warnings.push("Detected React but no dev/start script found.");
@@ -402,20 +399,16 @@ export async function detectProjectStack(project: ProjectReader): Promise<StackD
 		rootDetector.hasFile,
 		packageJsonResult.packageJson?.packageManager,
 	);
-	const isDotnetOnly =
-		claimsRoot(dotnet, packageJsonResult.packageJson) && !packageJsonResult.packageJson;
+	const isDotnetOnly = claimsRoot(dotnet, packageJsonResult.packageJson) && !packageJsonResult.packageJson;
 
 	// A .NET-only repo has no lock file to find, so that warning is just noise.
 	const warnings = [
 		...(isDotnetOnly ? [] : packageJsonResult.warnings),
 		...(isDotnetOnly ? [] : packageManagerResult.warnings),
 	];
-	const candidates = detectCandidates(
-		rootDetector,
-		packageJsonResult.packageJson,
-		dotnet,
-		swift,
-	).sort((left, right) => stackPriority(left.stack) - stackPriority(right.stack));
+	const candidates = detectCandidates(rootDetector, packageJsonResult.packageJson, dotnet, swift).sort(
+		(left, right) => stackPriority(left.stack) - stackPriority(right.stack),
+	);
 
 	const selected = candidates[0];
 	const result = baseResult();

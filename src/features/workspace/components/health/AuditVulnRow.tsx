@@ -11,15 +11,14 @@ export function AuditVulnRow({ vuln }: Readonly<{ vuln: AuditVulnerability }>) {
 	const { t } = useTranslation();
 
 	const isFixable =
-		vuln.fixAvailable === true ||
-		(typeof vuln.fixAvailable === "object" && !vuln.fixAvailable.isSemVerMajor);
+		vuln.fixAvailable === true || (typeof vuln.fixAvailable === "object" && !vuln.fixAvailable.isSemVerMajor);
 	const isForceFixable = typeof vuln.fixAvailable === "object" && vuln.fixAvailable.isSemVerMajor;
 
 	const firstVia = vuln.via[0];
 	const title = typeof firstVia === "object" && "title" in firstVia ? firstVia.title : null;
 
 	return (
-		<div className={clsx("rounded-xl border px-3.5 py-2.5", SEVERITY_ROW[vuln.severity])}>
+		<div className={clsx("border-b px-2 py-2 last:border-b-0", SEVERITY_ROW[vuln.severity])}>
 			<div className="flex items-start gap-2">
 				<div className="min-w-0 flex-1">
 					<div className="flex flex-wrap items-center gap-2">

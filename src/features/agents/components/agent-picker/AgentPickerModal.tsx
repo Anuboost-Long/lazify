@@ -3,12 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
+import type { AgentSessionSummary } from "@/shared/lib/agents/agent-sessions";
 import { OverlineText, SectionTitle } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
-import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
-import type { AgentSessionSummary } from "@/shared/lib/agents/agent-sessions";
+import { SetupSteps } from "../monitor/SetupSteps";
+import { useModalHeight } from "../monitor/use-modal-height";
 import { AgentChoiceList } from "./AgentChoiceList";
 import { CustomAgentForm } from "./CustomAgentForm";
 import { ResumeSessionList } from "./ResumeSessionList";
@@ -30,6 +32,8 @@ interface AgentPickerModalProps {
 	onCreate: (input: CustomAgentInput) => Promise<void>;
 	onDelete: (agentId: string) => Promise<void>;
 	onBack?: () => void;
+	monitorFlow?: boolean;
+	embedded?: boolean;
 }
 
 const ACCENT_LINE = {
@@ -46,6 +50,8 @@ export function AgentPickerModal({
 	onCreate,
 	onDelete,
 	onBack,
+	monitorFlow = false,
+	embedded = false,
 }: Readonly<AgentPickerModalProps>) {
 	const { t } = useTranslation();
 	const [creating, setCreating] = useState(false);
@@ -106,6 +112,12 @@ export function AgentPickerModal({
 	};
 
 	const canSubmit = label.trim().length > 0 && command.trim().length > 0 && !busy;
+	const pickerStage = creating ? "create" : browsing ? "resume" : "agents";
+	const { bodyRef, headerRef, height } = useModalHeight(!embedded && open, [
+		pickerStage,
+		agents.length,
+		resumable.length,
+	]);
 
 	const handleCreate = async () => {
 		if (!canSubmit) return;
@@ -165,16 +177,38 @@ export function AgentPickerModal({
 		);
 	};
 
+	const content = (
+		<div key={pickerStage} className="motion-safe:animate-monitorStageIn motion-reduce:animate-none">
+			{body()}
+		</div>
+	);
+
+	if (embedded) {
+		return content;
+	}
+
 	return (
 		<BaseModal open={open} onClose={handleClose}>
 			<div
 				className={clsx(
-					"w-[480px] max-w-[calc(100vw-2rem)] overflow-hidden",
-					"rounded-shell border border-border bg-soft shadow-panel",
+					monitorFlow ? "w-[640px]" : "w-[500px]",
+					"max-w-[calc(100vw-2rem)] overflow-hidden",
+					"rounded-2xl border border-border bg-soft shadow-panel",
+					"motion-safe:transition-[height] motion-safe:duration-240 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)]",
+					"motion-reduce:transition-none",
 				)}
+				style={height === null ? undefined : { height }}
 			>
-				<div className="relative overflow-hidden border-b border-border px-6 py-5">
-					<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
+				<header
+					ref={headerRef}
+					className={clsx(
+						"relative overflow-hidden border-b border-border px-5 pb-4 pt-4",
+						!monitorFlow && "px-5 py-4",
+					)}
+				>
+					{!monitorFlow ? (
+						<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
+					) : null}
 					<div className="flex items-center justify-between gap-4">
 						<div className="flex items-center gap-3">
 							{creating || browsing || onBack ? (
@@ -183,7 +217,7 @@ export function AgentPickerModal({
 									onClick={creating || browsing ? resetForm : onBack}
 									aria-label={t(translation.GlobalTerm.Back)}
 									className={clsx(
-										"rounded-xl border border-border bg-bg p-2 transition-colors duration-150",
+										"rounded-lg border border-border bg-bg p-2 transition-colors duration-150",
 										"text-muted hover:border-accent/30 hover:text-text",
 									)}
 								>
@@ -191,7 +225,9 @@ export function AgentPickerModal({
 								</button>
 							) : null}
 							<div>
-								<OverlineText className="text-muted">{t(translation.Agents.Eyebrow)}</OverlineText>
+								<OverlineText className="text-muted">
+									{t(monitorFlow ? translation.Agents.LiveMonitor : translation.Agents.Eyebrow)}
+								</OverlineText>
 								<SectionTitle className="mt-1 text-2xl">{title()}</SectionTitle>
 							</div>
 						</div>
@@ -200,16 +236,29 @@ export function AgentPickerModal({
 							onClick={handleClose}
 							aria-label={t(translation.GlobalTerm.Close)}
 							className={clsx(
-								"rounded-xl border border-border bg-bg p-2 transition-colors duration-150",
+								"rounded-lg border border-border bg-bg p-2 transition-colors duration-150",
 								"text-muted hover:border-accent/30 hover:text-text",
 							)}
 						>
 							<UiIcon name="xmark" className="h-4 w-4" />
 						</button>
 					</div>
-				</div>
 
-				{body()}
+					{monitorFlow ? (
+						<div className="mt-4">
+							<SetupSteps
+								current={2}
+								steps={[
+									t(translation.Agents.MonitorStepProject),
+									t(translation.Agents.MonitorStepSource),
+									t(translation.Agents.ChooseAgent),
+								]}
+							/>
+						</div>
+					) : null}
+				</header>
+
+				<div ref={bodyRef}>{content}</div>
 			</div>
 		</BaseModal>
 	);

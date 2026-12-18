@@ -1,16 +1,14 @@
 import { scanEnvironment } from "../../environment/scanner";
+import { isToolStackTemplate } from "../harmonizer";
 import { finalizeProject } from "./finalize";
 import { createProjectFromImportedTemplate, prepareProject } from "./prepare";
 import type { CreateProjectPayload, WorkflowContext, WorkflowResult } from "./types";
 
-export async function createProject(
-	ctx: WorkflowContext,
-	payload: CreateProjectPayload,
-): Promise<WorkflowResult> {
+export async function createProject(ctx: WorkflowContext, payload: CreateProjectPayload): Promise<WorkflowResult> {
 	const workflowId = `create-${Date.now()}`;
-	const environment = await scanEnvironment();
+	const environment = isToolStackTemplate(payload.templateId) ? null : await scanEnvironment();
 
-	if (environment.issues.length > 0) {
+	if (environment?.issues.length) {
 		throw new Error(environment.issues.join(" "));
 	}
 
@@ -26,5 +24,5 @@ export async function createProject(
 		return { success: false, message: prepared.message, reason: prepared.reason };
 	}
 
-	return finalizeProject(ctx, { projectPath: prepared.projectPath });
+	return finalizeProject(ctx, { projectPath: prepared.projectPath, packages: payload.packages });
 }

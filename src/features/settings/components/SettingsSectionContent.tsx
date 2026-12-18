@@ -1,4 +1,5 @@
 import { AboutSection } from "./AboutSection";
+import { AgentAccountsSection } from "./AgentAccountsSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { BehaviorSection } from "./BehaviorSection";
 import { BrowserSection } from "./BrowserSection";
@@ -17,6 +18,7 @@ export function SettingsSectionContent({ activeSection }: Readonly<SettingsSecti
 		<div className="min-w-0 flex-1">
 			{activeSection === "appearance" && <AppearanceSection />}
 			{activeSection === "behavior" && <BehaviorSection />}
+			{activeSection === "accounts" && <AgentAccountsSection />}
 			{activeSection === "keyboard" && <KeyboardSection />}
 			{activeSection === "formatting" && <FormatterSection />}
 			{activeSection === "extensions" && <ExtensionsSection />}

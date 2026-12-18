@@ -52,12 +52,7 @@ export function SetupStageBody({
 						{t(translation.Agents.MonitorChooseProjectDesc)}
 					</CaptionText>
 
-					<ProjectPickerPanel
-						projects={projects}
-						selectedPath={project?.projectPath}
-						inset
-						onSelect={onPickProject}
-					/>
+					<ProjectPickerPanel projects={projects} selectedPath={project?.projectPath} inset onSelect={onPickProject} />
 				</>
 			) : null}
 
@@ -95,6 +90,7 @@ export function SetupStageBody({
 					<SetupScriptChoices
 						scripts={scripts}
 						visibleScripts={visibleScripts}
+						isSearching={searching}
 						onPickScript={onPickScript}
 					/>
 				</>
@@ -103,9 +99,7 @@ export function SetupStageBody({
 			{noMatches ? (
 				<div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
 					<UiIcon name="search" className="h-5 w-5 text-muted/50" />
-					<CaptionText tone="muted">
-						{t(translation.Agents.MonitorNoMatches, { query: query.trim() })}
-					</CaptionText>
+					<CaptionText tone="muted">{t(translation.Agents.MonitorNoMatches, { query: query.trim() })}</CaptionText>
 				</div>
 			) : null}
 		</>

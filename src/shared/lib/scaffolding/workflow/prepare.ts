@@ -1,17 +1,14 @@
+import { execFile } from "@/platform/exec";
 import { createFolder, deletePath, pathExists, projectReader } from "@/platform/folders";
 import path from "@/shared/lib/path";
 
 import { choosePackageManager, scanEnvironment } from "../../environment/scanner";
 import type { CommandBinary } from "../../environment/scanner";
 import type { StarterSource } from "../catalog";
-import { getTemplate } from "../harmonizer";
-import type { TemplateDefinition } from "../harmonizer";
+import { getTemplate, isToolStack, isToolStackTemplate } from "../harmonizer";
+import type { TemplateDefinition, ToolStack } from "../harmonizer";
 import { getImportedTemplate } from "../imported-template-store";
-import {
-	createStagingRoot,
-	materializePreparedProject,
-	rememberPreparedProject,
-} from "../prepared-projects";
+import { createStagingRoot, materializePreparedProject, rememberPreparedProject } from "../prepared-projects";
 import type { PreparedProject } from "../prepared-projects";
 import type { StarterDescriptor } from "../starter-descriptor";
 import { StarterError, provisionStarter } from "../starter-provisioner";
@@ -19,6 +16,26 @@ import { reconcileProjectStructure } from "../tree-reconciler";
 import { runPlainInstall } from "./installers";
 import { resolveTemplateCommand, resolveUserPath } from "./paths";
 import type { CreateProjectPayload, PrepareProjectResult, WorkflowContext, WorkflowResult } from "./types";
+
+const TOOLS = {
+	python: { command: "uv", missing: "uv isn't installed or isn't on PATH. Install uv to create a Python project." },
+	dotnet: {
+		command: "dotnet",
+		missing: "The .NET SDK isn't installed or isn't on PATH. Install it to create a .NET project.",
+	},
+} as const;
+
+async function requireTool(stack: ToolStack) {
+	const { command, missing } = TOOLS[stack];
+
+	try {
+		await execFile(command, ["--version"], { timeout: 5000 });
+	} catch {
+		throw new Error(missing);
+	}
+
+	return command;
+}
 
 /**
  * Step one of two. Produces a temporary project tree — a starter clone or the
@@ -31,9 +48,9 @@ export async function prepareProject(
 	payload: CreateProjectPayload,
 ): Promise<PrepareProjectResult> {
 	const workflowId = `create-${Date.now()}`;
-	const environment = await scanEnvironment();
+	const environment = isToolStackTemplate(payload.templateId) ? null : await scanEnvironment();
 
-	if (environment.issues.length > 0) {
+	if (environment?.issues.length) {
 		throw new Error(environment.issues.join(" "));
 	}
 
@@ -56,7 +73,7 @@ export async function prepareProject(
 
 	// Tier 1: the stack has a starter repo, so the project is a clone of a real
 	// application rather than CLI output with a tree synthesized over it.
-	if (template.starter) {
+	if (template.starter && payload.route !== "cli") {
 		return prepareFromStarter(ctx, {
 			workflowId,
 			template,
@@ -68,10 +85,12 @@ export async function prepareProject(
 		});
 	}
 
-	let createCommand: CommandBinary;
+	let createCommand: CommandBinary | "uv" | "dotnet";
 
 	try {
-		createCommand = await resolveTemplateCommand(template);
+		createCommand = isToolStack(template.projectType)
+			? await requireTool(template.projectType)
+			: await resolveTemplateCommand(template);
 	} catch (error) {
 		await deletePath(stagingRoot);
 		throw error;
@@ -142,6 +161,7 @@ export async function prepareProject(
 		destinationPath,
 		stagingRoot,
 		templateId: template.id,
+		route: "cli",
 		optionalFolders: [],
 		required: [],
 	});
@@ -168,8 +188,7 @@ export async function prepareFromStarter(
 		projectName: string;
 	},
 ): Promise<PrepareProjectResult> {
-	const { workflowId, template, starter, projectPath, destinationPath, stagingRoot, projectName } =
-		options;
+	const { workflowId, template, starter, projectPath, destinationPath, stagingRoot, projectName } = options;
 
 	ctx.emitProgress({
 		workflowId,
@@ -195,10 +214,7 @@ export async function prepareFromStarter(
 			projectName,
 		});
 	} catch (error) {
-		const failure =
-			error instanceof StarterError
-				? error
-				: new StarterError("clone-failed", (error as Error).message);
+		const failure = error instanceof StarterError ? error : new StarterError("clone-failed", (error as Error).message);
 
 		// A partial clone is worse than none, and all of it lives in staging.
 		await deletePath(stagingRoot);
@@ -220,6 +236,7 @@ export async function prepareFromStarter(
 		destinationPath,
 		stagingRoot,
 		templateId: template.id,
+		route: "starter",
 		optionalFolders: descriptor.optionalFolders,
 		required: descriptor.required,
 	});
@@ -250,8 +267,7 @@ export async function createProjectFromImportedTemplate(
 	const importedTemplate = await getImportedTemplate(payload.importedTemplateId);
 	const baseDirectory = await resolveUserPath(payload.baseDirectory);
 	const projectPath = path.resolve(baseDirectory, payload.name);
-	const structureTree =
-		payload.structureTree.length > 0 ? payload.structureTree : importedTemplate.tree;
+	const structureTree = payload.structureTree.length > 0 ? payload.structureTree : importedTemplate.tree;
 
 	ctx.emitProgress({
 		workflowId,
@@ -312,10 +328,7 @@ export async function createProjectFromImportedTemplate(
 }
 
 /** Places the reviewed tree in the selected workspace only when Create Project is pressed. */
-export async function materializePrepared(
-	_ctx: WorkflowContext,
-	prepared: PreparedProject,
-): Promise<void> {
+export async function materializePrepared(_ctx: WorkflowContext, prepared: PreparedProject): Promise<void> {
 	if (await pathExists(prepared.destinationPath)) {
 		throw new Error(
 			`A project already exists at ${prepared.destinationPath}. Open it from Workspace instead of creating a new one.`,
@@ -325,4 +338,3 @@ export async function materializePrepared(
 	await createFolder(path.dirname(prepared.destinationPath));
 	await materializePreparedProject(prepared);
 }
-

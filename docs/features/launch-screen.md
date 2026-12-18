@@ -48,9 +48,7 @@ the launch screen covers that window instead.
 ## Source
 
 - `index.html` — the markup and CSS, inline, so it paints before any
-  script or stylesheet loads. Only `transform` and `opacity` animate,
-  each on its own element, so WebKit runs the intro on the GPU while the
-  app boots on the main thread. The ribbon is one animated path in its
+  script or stylesheet loads. The ribbon is one animated path in its
   own svg root — not two (a stroke outline plus a fill) sharing one:
   WebKit rendered a faint white border or lines around an svg root that
   shared its layer promotion across more than one animated path. An

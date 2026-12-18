@@ -2,7 +2,8 @@ import { createFolder, deletePath, projectReader, writeTextFile } from "@/platfo
 import path from "@/shared/lib/path";
 
 import { choosePackageManager } from "../../environment/scanner";
-import { getTemplate } from "../harmonizer";
+import { getTemplate, isToolStack } from "../harmonizer";
+import type { ToolStack } from "../harmonizer";
 import { forgetPreparedProject, getPreparedProject } from "../prepared-projects";
 import type { PreparedProject } from "../prepared-projects";
 import {
@@ -21,10 +22,7 @@ import type { FinalizeProjectPayload, WorkflowContext, WorkflowResult } from "./
  * repository. Everything here used to run straight after creation, before
  * anyone could look at the tree.
  */
-export async function finalizeProject(
-	ctx: WorkflowContext,
-	payload: FinalizeProjectPayload,
-): Promise<WorkflowResult> {
+export async function finalizeProject(ctx: WorkflowContext, payload: FinalizeProjectPayload): Promise<WorkflowResult> {
 	const workflowId = `finalize-${Date.now()}`;
 	const prepared = getPreparedProject(payload.projectPath);
 
@@ -41,8 +39,12 @@ export async function finalizeProject(
 	// structure to reconcile and no manifest to apply — its own package.json is
 	// the dependency list, and overlaying a synthesized tree here would
 	// reintroduce exactly the drift the starter repos exist to remove.
-	if (template.starter) {
-		return finalizeStarterProject(ctx, prepared, workflowId);
+	if (isToolStack(template.projectType)) {
+		return finalizeToolProject(ctx, prepared, workflowId, template.projectType, payload.packages);
+	}
+
+	if (prepared.route === "starter") {
+		return finalizeStarterProject(ctx, prepared, workflowId, payload.packages);
 	}
 
 	if (template.postInstallDependencies?.length) {
@@ -167,6 +169,10 @@ export async function finalizeProject(
 		}
 	}
 
+	const chosenResult = await installChosenPackages(ctx, { workflowId, projectPath, packages: payload.packages });
+
+	if (!chosenResult.success) return chosenResult;
+
 	await materializePrepared(ctx, prepared);
 	forgetPreparedProject(payload.projectPath);
 
@@ -196,9 +202,7 @@ export async function applyPickerChoices(
 	prepared: PreparedProject,
 	workflowId: string,
 ): Promise<void> {
-	const removals = (payload.removePaths ?? []).filter(
-		(relativePath) => !prepared.required.includes(relativePath),
-	);
+	const removals = (payload.removePaths ?? []).filter((relativePath) => !prepared.required.includes(relativePath));
 
 	if (removals.length > 0) {
 		ctx.emitProgress({
@@ -226,6 +230,7 @@ export async function finalizeStarterProject(
 	ctx: WorkflowContext,
 	prepared: PreparedProject,
 	workflowId: string,
+	packages?: string[],
 ): Promise<WorkflowResult> {
 	const { projectPath } = prepared;
 
@@ -257,6 +262,10 @@ export async function finalizeStarterProject(
 		};
 	}
 
+	const chosenResult = await installChosenPackages(ctx, { workflowId, projectPath, packages });
+
+	if (!chosenResult.success) return chosenResult;
+
 	// The starter's history was dropped during provisioning, so without this the
 	// project has no repository at all — worse than what the CLI tier produces.
 	await initializeRepository(ctx, projectPath, workflowId);
@@ -268,6 +277,90 @@ export async function finalizeStarterProject(
 	ctx.emitProgress({ workflowId, status: "success", step: "complete", message });
 
 	return { success: true, message, projectPath: prepared.destinationPath };
+}
+
+interface Step {
+	command: string;
+	args: string[];
+}
+
+/** `uv add --no-sync` skips the venv, whose absolute paths a move out of staging would break. */
+const TOOL_STACK_STEPS: Record<ToolStack, { setup: Step[]; add: (packages: string[]) => Step[] }> = {
+	python: {
+		setup: [],
+		add: (packages) => [{ command: "uv", args: ["add", "--no-sync", ...packages] }],
+	},
+	dotnet: {
+		setup: [{ command: "dotnet", args: ["new", "gitignore"] }],
+		add: (packages) => packages.map((name) => ({ command: "dotnet", args: ["add", "package", name] })),
+	},
+};
+
+async function runSteps(ctx: WorkflowContext, steps: Step[], cwd: string) {
+	for (const step of steps) {
+		const result = await ctx.commandRunner.runCommand({ ...step, cwd });
+
+		if (!result.success) return result;
+	}
+
+	return { success: true };
+}
+
+async function finalizeToolProject(
+	ctx: WorkflowContext,
+	prepared: PreparedProject,
+	workflowId: string,
+	stack: ToolStack,
+	packages?: string[],
+): Promise<WorkflowResult> {
+	const { projectPath } = prepared;
+
+	await runSteps(ctx, TOOL_STACK_STEPS[stack].setup, projectPath).catch(() => undefined);
+
+	const chosenResult = await installChosenPackages(ctx, { workflowId, projectPath, packages, stack });
+
+	if (!chosenResult.success) return chosenResult;
+
+	await initializeRepository(ctx, projectPath, workflowId);
+	await materializePrepared(ctx, prepared);
+	forgetPreparedProject(projectPath);
+
+	const message = `Project created successfully at ${prepared.destinationPath}.`;
+	ctx.emitProgress({ workflowId, status: "success", step: "complete", message });
+
+	return { success: true, message, projectPath: prepared.destinationPath };
+}
+
+async function installChosenPackages(
+	ctx: WorkflowContext,
+	input: { workflowId: string; projectPath: string; packages?: string[]; stack?: ToolStack },
+): Promise<WorkflowResult> {
+	const { workflowId, projectPath, packages = [], stack } = input;
+
+	if (packages.length === 0) return { success: true, message: "", projectPath };
+
+	ctx.emitProgress({
+		workflowId,
+		status: "running",
+		step: "install-chosen-packages",
+		message: `Installing ${packages.join(", ")}.`,
+	});
+
+	const result = stack
+		? await runSteps(ctx, TOOL_STACK_STEPS[stack].add(packages), projectPath)
+		: await installPackagesWithAutoFix(ctx, {
+				workflowId,
+				packageManager: await choosePackageManager(projectReader(projectPath)),
+				projectPath,
+				packages,
+			});
+
+	if (result.success) return { success: true, message: "", projectPath };
+
+	const message = `Project preparation succeeded, but installing ${packages.join(", ")} failed.`;
+	ctx.emitProgress({ workflowId, status: "error", step: "install-chosen-packages", message });
+
+	return { success: false, message, projectPath };
 }
 
 /**

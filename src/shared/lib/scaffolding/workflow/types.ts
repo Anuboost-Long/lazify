@@ -1,6 +1,7 @@
-import type { ProjectTreeNode } from "@/shared/types/project-tree";
 import type { CommandRunner } from "@/platform/command-runner";
 import type { StarterOptionalFolder } from "@/shared/lib/scaffolding/starter-descriptor";
+import type { ProjectTreeNode } from "@/shared/types/project-tree";
+
 import type { StarterFailureReason } from "../starter-provisioner";
 
 export interface WorkflowProgressEvent {
@@ -27,7 +28,11 @@ export interface CreateProjectPayload {
 	structureTree: ProjectTreeNode[];
 	/** Keyed by TemplateCreateOption.key; missing keys fall back to the option default. */
 	createOptions?: Record<string, boolean>;
+	route?: ProjectRoute;
+	packages?: string[];
 }
+
+export type ProjectRoute = "starter" | "cli";
 
 export interface PrepareProjectResult {
 	success: boolean;
@@ -46,6 +51,7 @@ export interface FinalizeProjectPayload {
 	removePaths?: string[];
 	/** Project-relative optional folders the user ticked, each created with a .gitkeep. */
 	optionalFolderPaths?: string[];
+	packages?: string[];
 }
 
 export interface InstallPackagePayload {

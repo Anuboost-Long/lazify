@@ -16,6 +16,8 @@ interface InitProjectSetupPageProps {
 	selectedTemplateId: string;
 	templateOptions: TemplateOption[];
 	createOptionValues: Record<string, boolean>;
+	createRoute: "starter" | "cli";
+	onCreateRouteChange: (route: "starter" | "cli") => void;
 	onChangeSelection: () => void;
 	onProjectNameChange: (value: string) => void;
 	onPackageNameChange: (value: string) => void;

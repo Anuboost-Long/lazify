@@ -32,6 +32,7 @@ export type ProjectStack =
 	| "react-native-expo"
 	| "react-native-cli"
 	| "node-api"
+	| "chain"
 	| "electron"
 	| "dotnet"
 	/** Swift with SwiftUI views — the split matters, the tooling does not. */
@@ -40,8 +41,7 @@ export type ProjectStack =
 	| "swift"
 	| "unknown";
 
-export type DetectedPackageManager =
-	"npm" | "yarn" | "pnpm" | "bun" | "dotnet" | "swiftpm" | "cocoapods" | "unknown";
+export type DetectedPackageManager = "npm" | "yarn" | "pnpm" | "bun" | "dotnet" | "swiftpm" | "cocoapods" | "unknown";
 
 export interface PackageOption {
 	name: string;
@@ -63,7 +63,7 @@ export interface ProjectTreeNode {
 
 export interface StackDetectionResult {
 	stack: ProjectStack;
-	framework: "react" | "react-native" | "node" | "electron" | "dotnet" | "swift" | "unknown";
+	framework: "react" | "react-native" | "node" | "chain" | "electron" | "dotnet" | "swift" | "unknown";
 	metaFramework:
 		| "vite"
 		| "nextjs"
@@ -71,6 +71,7 @@ export interface StackDetectionResult {
 		| "react-native-cli"
 		| "cra"
 		| "express"
+		| "chain"
 		| "electron"
 		| "aspnet"
 		| "blazor"

@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import type { NpmPackageSearchResult } from "@/shared/lib/scaffolding/npm-registry";
 import type { InstalledPackage } from "@/shared/types/lazify";
 import { BodyText, CardTitle, OverlineText, PillText } from "@/shared/typography";
 import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
-import type { NpmPackageSearchResult } from "@/shared/lib/scaffolding/npm-registry";
 import { PackageRow } from "./dependency/PackageRow";
 import { SearchResultRow } from "./dependency/SearchResultRow";
 
@@ -158,13 +158,10 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 	return (
 		<div>
 			{/* ── Header ── */}
-			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-4 py-2">
+			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-2 py-1.5">
 				<div className="flex items-center gap-2">
 					{!loading && packages.length > 0 && (
-						<PillText
-							as="span"
-							className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] text-muted"
-						>
+						<PillText as="span" className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] text-muted">
 							{t(translation.DependencyPane.PackagesCount, { count: packages.length })}
 						</PillText>
 					)}
@@ -184,10 +181,10 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 				</div>
 			</div>
 
-			<div className="space-y-4 p-4">
+			<div className="space-y-3 p-2">
 				{/* ── Error banner ── */}
 				{actionError && (
-					<div className="flex items-center justify-between gap-3 rounded-2xl border border-red-300/40 bg-red-50/60 px-4 py-2.5 text-sm dark:border-red-400/20 dark:bg-red-950/30">
+					<div className="flex items-center justify-between gap-3 border-l-2 border-red-400 bg-red-50/40 px-3 py-2 text-sm dark:bg-red-950/20">
 						<BodyText className="text-red-700 dark:text-red-400">{actionError}</BodyText>
 						<IconButton
 							icon="xmark"
@@ -208,17 +205,13 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 
 				{/* ── Load error ── */}
 				{!loading && loadError && (
-					<div className="rounded-2xl border border-border bg-soft/40 px-4 py-3 text-sm text-muted">
-						{loadError}
-					</div>
+					<div className="border-l-2 border-border bg-soft/30 px-3 py-2 text-sm text-muted">{loadError}</div>
 				)}
 
 				{/* ── Add Package panel ── */}
 				{showAddPanel && !loading && (
-					<div className="rounded-2xl border border-accent/20 bg-accent/3 p-4">
-						<OverlineText className="mb-3 text-accent">
-							{t(translation.DependencyPane.AddPanelTitle)}
-						</OverlineText>
+					<div className="border-y border-accent/20 bg-accent/2 px-2 py-3">
+						<OverlineText className="mb-2 text-accent">{t(translation.DependencyPane.AddPanelTitle)}</OverlineText>
 
 						{/* Search input */}
 						<div className="relative">
@@ -257,17 +250,14 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 								</div>
 							)}
 
-							{!searching &&
-								!searchError &&
-								searchQuery.trim().length >= 2 &&
-								searchResults.length === 0 && (
-									<div className="rounded-xl border border-dashed border-border/60 px-4 py-4 text-center text-sm text-muted">
-										{t(translation.DependencyPane.AddPanelNoResults)}
-									</div>
-								)}
+							{!searching && !searchError && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+								<div className="rounded-xl border border-dashed border-border/60 px-4 py-4 text-center text-sm text-muted">
+									{t(translation.DependencyPane.AddPanelNoResults)}
+								</div>
+							)}
 
 							{!searching && searchResults.length > 0 && (
-								<div className="grid gap-2">
+								<div className="border-y border-border">
 									{searchResults.map((pkg) => (
 										<SearchResultRow
 											key={pkg.name}
@@ -334,7 +324,7 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 								{t(translation.DependencyPane.Empty)}
 							</div>
 						) : (
-							<div className="grid gap-1.5">
+							<div className="border-y border-border">
 								{filteredPackages.map((pkg) => (
 									<PackageRow
 										key={pkg.name}

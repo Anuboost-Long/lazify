@@ -13,11 +13,7 @@ import type {
 	WorkflowStatus,
 } from "@/shared/types/lazify";
 
-import {
-	readStoredActiveProjectPath,
-	readStoredProjectDirectory,
-	readStoredWorkspaceProjects,
-} from "./storage";
+import { readStoredActiveProjectPath, readStoredProjectDirectory, readStoredWorkspaceProjects } from "./storage";
 
 export const projectNameAtom = atom("lazify-starter");
 
@@ -34,6 +30,8 @@ export const selectedTemplateIdAtom = atom("");
 
 /** Scaffolder toggles chosen in the pre-flight panel, keyed by option key. */
 export const createOptionValuesAtom = atom<Record<string, boolean>>({});
+
+export const createRouteAtom = atom<"starter" | "cli">("starter");
 
 export const selectedImportedTemplateIdAtom = atom("");
 
@@ -65,9 +63,7 @@ export const templateOptionsAtom = atom<TemplateOption[]>([
 
 export const importedTemplateOptionsAtom = atom<ImportedTemplateOption[]>([]);
 
-export const syncedWorkspaceProjectsAtom = atom<SyncedWorkspaceProject[]>(
-	readStoredWorkspaceProjects(),
-);
+export const syncedWorkspaceProjectsAtom = atom<SyncedWorkspaceProject[]>(readStoredWorkspaceProjects());
 
 export const toolScanReportAtom = atom<ToolScanReport | null>(null);
 

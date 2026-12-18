@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { groupScriptsByApp, splitScriptKey } from "@/shared/lib/environment/sub-projects";
 import { MonoText, PillText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
+import { ScriptAppTabs } from "@/shared/ui/ScriptAppTabs";
 
 import { ScriptRow } from "./scripts-pane/ScriptRow";
 import { ScriptTerminalBodies } from "./scripts-pane/ScriptTerminalBodies";
@@ -26,19 +28,12 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 	const [scripts, setScripts] = useState<Record<string, string>>({});
 	const [loading, setLoading] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
+	const [selectedFolder, setSelectedFolder] = useState("");
 
 	// Tab layout lives outside the component (keyed by project) so leaving this
 	// page and returning does not forget scripts that are still running.
-	const {
-		tabs,
-		activeTabId,
-		setActiveTabId,
-		handleAddTab,
-		handleRun,
-		handleRestart,
-		handleStop,
-		handleCloseTab,
-	} = useScriptRuns(projectPath);
+	const { tabs, activeTabId, setActiveTabId, handleAddTab, handleRun, handleRestart, handleStop, handleCloseTab } =
+		useScriptRuns(projectPath);
 
 	const terminal = useTerminalHeight();
 
@@ -62,6 +57,13 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 	// ── Derived state ────────────────────────────────────────────────────────────
 
 	const scriptEntries = Object.entries(scripts);
+	const scriptGroups = groupScriptsByApp(scriptEntries);
+	const selectedGroup = scriptGroups.find((group) => group.folder === selectedFolder) ?? scriptGroups[0];
+	const runningFolders = new Set(
+		tabs
+			.filter((tab) => (tab.status === "running" || tab.status === "pending") && tab.scriptName)
+			.map((tab) => splitScriptKey(tab.scriptName ?? "").folder),
+	);
 	const activeTab = tabs.find((t) => t.tabId === activeTabId);
 	const isActiveTabBusy = activeTab?.status === "running" || activeTab?.status === "pending";
 	const runningCount = tabs.filter((t) => t.status === "running").length;
@@ -69,13 +71,10 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 	return (
 		<div>
 			{/* ── Header ── */}
-			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-4 py-2">
+			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-2 py-1.5">
 				<div className="flex items-center gap-2">
 					{!loading && scriptEntries.length > 0 && (
-						<PillText
-							as="span"
-							className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] text-muted"
-						>
+						<PillText as="span" className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] text-muted">
 							{t(translation.ScriptsPane.ScriptsCount, {
 								count: scriptEntries.length,
 							})}
@@ -99,7 +98,7 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 				</div>
 			</div>
 
-			<div className="space-y-4 p-4">
+			<div className="space-y-3 p-2">
 				{/* ── Loading ── */}
 				{loading && (
 					<div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
@@ -110,9 +109,7 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 
 				{/* ── Load error ── */}
 				{!loading && loadError && (
-					<div className="rounded-2xl border border-border bg-soft/40 px-4 py-3 text-sm text-muted">
-						{loadError}
-					</div>
+					<div className="rounded-2xl border border-border bg-soft/40 px-4 py-3 text-sm text-muted">{loadError}</div>
 				)}
 
 				{/* ── Empty ── */}
@@ -129,24 +126,37 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 
 				{/* ── Script list ── */}
 				{!loading && !loadError && scriptEntries.length > 0 && (
-					<div className="grid gap-1.5">
-						{scriptEntries.map(([name, command]) => (
-							<ScriptRow
-								key={name}
-								name={name}
-								command={command}
-								isRunningHere={isActiveTabBusy && activeTab?.scriptName === name}
-								isDisabled={isActiveTabBusy && activeTab?.scriptName !== name}
-								onRun={() => void handleRun(name)}
-								onStop={() => void handleStop()}
-								onRestart={() => void handleRestart(name)}
+					<div className="overflow-hidden border-y border-border">
+						{scriptGroups.length > 1 && (
+							<ScriptAppTabs
+								apps={scriptGroups.map(({ folder, label }) => ({
+									folder,
+									label,
+									isRunning: runningFolders.has(folder),
+								}))}
+								selectedFolder={selectedGroup.folder}
+								onSelect={setSelectedFolder}
 							/>
-						))}
+						)}
+						<div className="grid gap-1 py-1">
+							{selectedGroup.entries.map(([key, command]) => (
+								<ScriptRow
+									key={key}
+									name={splitScriptKey(key).name}
+									command={command}
+									isRunningHere={isActiveTabBusy && activeTab?.scriptName === key}
+									isDisabled={isActiveTabBusy && activeTab?.scriptName !== key}
+									onRun={() => void handleRun(key)}
+									onStop={() => void handleStop()}
+									onRestart={() => void handleRestart(key)}
+								/>
+							))}
+						</div>
 					</div>
 				)}
 
 				{/* ── Terminal panel — always visible, tabs separate from script runs ── */}
-				<div className="overflow-hidden rounded-2xl border border-black/6 dark:border-white/4">
+				<div className="overflow-hidden border-y border-border">
 					<ScriptTerminalTabs
 						tabs={tabs}
 						activeTabId={activeTabId}
@@ -173,7 +183,7 @@ export function ScriptsPane({ projectPath }: Readonly<ScriptsPaneProps>) {
 							terminal.resizeBy(event.key === "ArrowUp" ? -RESIZE_STEP : RESIZE_STEP);
 						}}
 						className={clsx(
-							"flex h-[11px] cursor-ns-resize select-none items-center justify-center",
+							"flex h-2.75 cursor-ns-resize select-none items-center justify-center",
 							"border-t border-border bg-soft focus-visible:outline-hidden focus-visible:bg-accent/20",
 							terminal.isDragging ? "bg-accent/20" : "hover:bg-text/4",
 							"transition-colors duration-100",
