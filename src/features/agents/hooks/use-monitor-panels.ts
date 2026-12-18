@@ -118,6 +118,10 @@ function toPanel(
 	};
 }
 
+// A listing can land before the restarted session shows up, or be dropped for a newer one.
+const LISTING_ATTEMPTS = 6;
+const LISTING_RETRY_MS = 300;
+
 const EMPTY_TAB_GRACE_MS = 10 * 60 * 1000;
 const EMPTY_TAB_RECHECK_MS = 30_000;
 
@@ -390,17 +394,29 @@ export function useMonitorPanels() {
 				rebindRun(runId, nextRunId);
 				announceReplacement(runId, nextRunId);
 
-				const renamed = loadWallLayout();
-				const nextRef = renamed.refs[nextRunId] ?? { runId: nextRunId, size: "default", order: nextWallOrder(renamed) };
-				commitLayout({ ...renamed, refs: { ...renamed.refs, [nextRunId]: { ...nextRef, swarmRole: "leader" } } });
-				await sync();
-				const leader = matchingPanel(store.get(panelsAtom), {
-					runId: nextRunId,
-					agentId: panel.sourceId,
-					projectPath: panel.projectPath,
-				})
-					? lead.attach(nextRunId, panel.projectPath)
-					: undefined;
+				const markLeader = () => {
+					const renamed = loadWallLayout();
+					if (renamed.refs[nextRunId]?.swarmRole === "leader") return;
+					const nextRef = renamed.refs[nextRunId] ?? {
+						runId: nextRunId,
+						size: "default",
+						order: nextWallOrder(renamed),
+					};
+					commitLayout({ ...renamed, refs: { ...renamed.refs, [nextRunId]: { ...nextRef, swarmRole: "leader" } } });
+				};
+				const cameBack = () =>
+					matchingPanel(store.get(panelsAtom), {
+						runId: nextRunId,
+						agentId: panel.sourceId,
+						projectPath: panel.projectPath,
+					});
+				for (let attempt = 0; attempt < LISTING_ATTEMPTS; attempt++) {
+					if (attempt) await new Promise((resolve) => setTimeout(resolve, LISTING_RETRY_MS));
+					markLeader();
+					await sync();
+					if (cameBack()) break;
+				}
+				const leader = cameBack() ? lead.attach(nextRunId, panel.projectPath) : undefined;
 				if (!leader) return refuse("The session restarted but didn't come back as the lead. Check Live Monitor.");
 				adoptSwarms(leader, runId);
 				if (instruction) sendWorkerInput(nextRunId, instruction, true, () => isCurrentLeader(leader));

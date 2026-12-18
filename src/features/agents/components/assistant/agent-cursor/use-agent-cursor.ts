@@ -3,9 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 type Point = Readonly<{ x: number; y: number }>;
 
 const PULSE_MS = 600;
+const REST_INSET = 40;
+const CURSOR_SIZE = 20;
 const TAKEOVER_EVENTS = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
 
-export function useAgentCursor(target: Element | null, onTakeover: () => void) {
+export function useAgentCursor(target: Element | null, onTakeover: () => void, resting: boolean) {
 	const [point, setPoint] = useState<Point | null>(null);
 	const [pulseId, setPulseId] = useState(0);
 	const [pulsing, setPulsing] = useState(false);
@@ -18,6 +20,7 @@ export function useAgentCursor(target: Element | null, onTakeover: () => void) {
 	useLayoutEffect(() => {
 		if (!target) return;
 		const place = () => {
+			if (!target.isConnected) return;
 			const { left, top, width, height } = target.getBoundingClientRect();
 			setPoint({ x: left + width / 2, y: top + height / 2 });
 		};
@@ -29,6 +32,21 @@ export function useAgentCursor(target: Element | null, onTakeover: () => void) {
 			globalThis.removeEventListener("scroll", place, true);
 		};
 	}, [target]);
+
+	useLayoutEffect(() => {
+		if (target || !resting) return;
+		const rest = () =>
+			setPoint((last) => {
+				const { innerWidth, innerHeight } = globalThis;
+				if (!last) return { x: innerWidth - REST_INSET, y: innerHeight - REST_INSET };
+				const x = Math.max(0, Math.min(last.x, innerWidth - CURSOR_SIZE));
+				const y = Math.max(0, Math.min(last.y, innerHeight - CURSOR_SIZE));
+				return x === last.x && y === last.y ? last : { x, y };
+			});
+		rest();
+		globalThis.addEventListener("resize", rest);
+		return () => globalThis.removeEventListener("resize", rest);
+	}, [target, resting]);
 
 	useEffect(() => {
 		if (!target) return;

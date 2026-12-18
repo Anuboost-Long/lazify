@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { memo, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 
+import { HandoffMenu } from "@/features/agents/components/handoff/HandoffMenu";
 import { monitorLabels } from "@/features/agents/components/monitor/monitor-labels";
 import { useMonitorAccount } from "@/features/agents/hooks/use-monitor-account";
 import { XTermPanel } from "@/features/workspace/components/XTermPanel";
@@ -154,6 +155,14 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 						onClick={() => onPickSize(runId)}
 					/>
 
+					{panel.kind === "agent" && panel.sessionId && ["claude", "codex"].includes(panel.sourceId) ? (
+						<HandoffMenu
+							runId={runId}
+							agentId={panel.sourceId}
+							sessionId={panel.sessionId}
+							projectPath={panel.projectPath}
+						/>
+					) : null}
 					<IconButton
 						icon="xmark"
 						title={t(translation.Agents.MonitorClearPanel)}

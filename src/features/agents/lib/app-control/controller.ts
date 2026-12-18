@@ -3,6 +3,7 @@ import { act, bindRefSource, type Action } from "./actions";
 import { guardAction } from "./approval/adapter";
 import { hideCursor, showCursor, wasTakenOver } from "./cursor";
 import { listScreens, resolveScreen, type ScreenError, type ScreenInfo, type ScreenTarget } from "./screens";
+import { takeScreenshot, type Screenshot, type ScreenshotOptions } from "./screenshot";
 import { isCurrent, snapshot, type Ref } from "./snapshot";
 
 export type ActionOutcome =
@@ -18,6 +19,7 @@ export interface AppControl {
 	screens(): ScreenInfo[];
 	navigate(target: ScreenTarget): Promise<Navigation>;
 	look(): Screen;
+	screenshot(options?: ScreenshotOptions): Promise<Screenshot | null>;
 	act(ref: Ref, action: Action): Promise<{ outcome: ActionOutcome } & Screen>;
 	wait(ms: number): Promise<Screen>;
 }
@@ -118,6 +120,7 @@ export function createAppControl({ root, goTo, selectProject, tasksLabel }: AppC
 				return true;
 			}),
 		look,
+		screenshot: (options) => inTurn(() => takeScreenshot(root(), options)),
 		navigate: (target) =>
 			inTurn(async () => {
 				const resolved = resolveScreen(target);

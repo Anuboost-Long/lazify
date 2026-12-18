@@ -5,10 +5,14 @@ import { useAgentCursor } from "./use-agent-cursor";
 export function AgentCursor({
 	target,
 	caption,
+	name,
+	started,
 	onTakeover,
-}: Readonly<{ target: Element | null; caption: string; onTakeover: () => void }>) {
-	const { point, pulsing, pulseId } = useAgentCursor(target, onTakeover);
-	const visible = target !== null && point !== null;
+}: Readonly<{ target: Element | null; caption: string; name?: string; started?: boolean; onTakeover: () => void }>) {
+	const resting = started === true && target === null;
+	const { point, pulsing, pulseId } = useAgentCursor(target, onTakeover, resting);
+	const visible = (target !== null || resting) && point !== null;
+	const tag = caption || (resting ? name : "");
 
 	return (
 		<div className="pointer-events-none fixed inset-0 z-110">
@@ -46,7 +50,7 @@ export function AgentCursor({
 							strokeWidth="1.5"
 						/>
 					</svg>
-					{caption && (
+					{tag && (
 						<span
 							className={clsx(
 								"absolute left-5 top-5 max-w-64 truncate whitespace-nowrap",
@@ -54,7 +58,7 @@ export function AgentCursor({
 								"text-xs text-muted",
 							)}
 						>
-							{caption}
+							{tag}
 						</span>
 					)}
 				</div>

@@ -9,16 +9,16 @@ import type { SessionPort } from "../ports";
 const string = { type: "string" };
 const page = 4000;
 
-function text(value: unknown, key: string) {
+export function text(value: unknown, key: string) {
 	if (typeof value !== "string" || !value.trim()) throw new Refusal(`Provide non-empty text for "${key}".`);
 	return value;
 }
 
-function check(leader?: Leader): asserts leader is Leader {
+export function check(leader?: Leader): asserts leader is Leader {
 	if (!leader || !isCurrentLeader(leader)) throw new Refusal("Only a live lead launched by Lazify can use the app.");
 }
 
-function access(host: SwarmHost) {
+export function access(host: SwarmHost) {
 	const { leader } = host;
 	check(leader);
 	const port = host.sessions?.();
@@ -26,7 +26,7 @@ function access(host: SwarmHost) {
 	return { leader, port };
 }
 
-function session(port: SessionPort, id: unknown, send = false) {
+export function session(port: SessionPort, id: unknown, send = false) {
 	const runId = text(id, "runId");
 	const found = port.list().find((s) => s.runId === runId);
 	if (!found) throw new Refusal("Unknown runId. Choose an open session from agents_overview.");
@@ -54,7 +54,7 @@ async function output(port: SessionPort, runId: string) {
 	}
 }
 
-async function approve(leader: Leader, projectPath: string, projectName: string, message: string, carried = "") {
+export async function approve(leader: Leader, projectPath: string, projectName: string, message: string, carried = "") {
 	check(leader);
 	const answer = await requestAssistantApproval(leader, { kind: "app", projectPath, projectName, message }, carried);
 	if (answer !== "approved")

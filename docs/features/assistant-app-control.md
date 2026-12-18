@@ -33,6 +33,7 @@ cursor, so the user's real mouse is never used.
 | `app_screens` | List routes and their tabs | none |
 | `app_navigate` `{ route, tab? }` | Go to a screen or tab | none |
 | `app_snapshot` | Text snapshot of the current screen with refs | none |
+| `app_screenshot` `{ scale?, region? }` | The window as an image, sensitive areas blanked | none |
 | `app_click` `{ ref }` | Click a control | by control risk |
 | `app_type` `{ ref, text }` | Type into an input | yes |
 | `app_select` `{ ref, value }` | Pick an option | by control risk |
@@ -126,7 +127,70 @@ Where it differs from the plan above:
   while the cursor is shown stops the action and returns `interrupted`. The
   cursor is hidden while an approval is open, so answering it is not a takeover.
 
+- The cursor stays on screen while a lead is live, not only during an action
+  (`AgentCursorLayer` reads `liveLeaders()`). Before its first action it rests
+  40 px in from the bottom-right corner, tagged with the assistant's name.
+  After an action, a takeover or an approval prompt it stays where it last
+  pointed, with that tag, until the next action moves it; it does not follow
+  the control after that, and a control that leaves the screen mid-action
+  leaves it in place. Shrinking the window pulls it back inside. It is hidden
+  once no lead is live.
+  The layer is `z-110`, above every modal, but below the assistant pill, which
+  is in the browser's top layer: a pill docked in that corner covers it.
+
+## Screenshot (`app_screenshot`)
+
+The snapshot is text only, so the assistant could not tell layout, colour or
+visual state. `app_screenshot` returns the window as an MCP image block (JPEG),
+followed by a text block with the image's `width`, `height`, the `scale` used
+and the `region` asked for.
+
+- **How it is captured.** Chain has no window-capture capability, and none was
+  requested: `lib/app-control/screenshot.ts` renders a copy of the page's DOM to
+  a canvas with `modern-screenshot` (the one new dependency; it has none of its
+  own). Like the rest of app control it needs nothing native and no screen
+  recording permission. It is a re-render, not the pixels on screen: see the
+  limits below.
+- **Size.** `scale` is image pixels per window pixel, default 1, at most 2. It
+  is lowered so the longest side is at most 1280 px. `region`
+  (`{ x, y, width, height }` in window pixels) crops, so a small region at
+  `scale: 2` reads as a zoom. A region is clipped to the window; one wholly
+  outside it is refused.
+- **Dialogs.** The whole window is drawn, so an open dialog appears over the
+  dimmed page behind it. (The snapshot lists only the dialog.)
+- **Sensitive areas: masked, by the snapshot's own rules.** `mask` runs on the
+  copy, never the live page, and reuses `isOmittedSubtree`, `hidesValue` and
+  `safeText`:
+  - terminals and editors are emptied and labelled "contents not shared", and
+    are not rendered at all (`isRendered`);
+  - password, one-time-code and card fields, file inputs, and fields whose name
+    looks secret (token, key, password, …) are drawn empty;
+  - token-shaped text and text inside `data-agent-redact` becomes `[redacted]`.
+- **What the image shows that the snapshot does not.** Every other visible
+  text: paragraphs, table cells, task descriptions, file names. The snapshot
+  lists only headings, dialogs and controls. This is the point of the tool and
+  is accepted; it runs without approval, like the other reads. A screen whose
+  body text must not reach the agent should mark it `data-agent-redact`.
+- **Limits of a re-render.** Embedded browser views are native and not in the
+  DOM, so their cutouts are blank. Native title-bar chrome is not included.
+  `::backdrop` and browser top-layer ordering are not reproduced. A WebGL
+  canvas may come out blank.
+- **Failure.** If rendering throws, the tool refuses with "The window couldn't
+  be captured. Use app_snapshot instead."
+
+Tests: `tests/features/agents/app-control/screenshot.test.ts` (masking, region
+and scale maths, the capture call) and `tests/features/agents/app-tools.test.ts`
+(the image block over MCP, argument refusals, lead-only access).
+
 ## Not verified yet
+
+`app_screenshot` was rendered once in headless Chrome against `npm run dev:web`
+(Home screen plus a fixture terminal, password field, token text and dialog):
+layout matched a real capture and the masks held, in about 0.4 s. It has not
+run in the app's own webview (WebKit), where SVG-to-canvas rendering has
+historically been stricter, nor been called by a live lead, nor been tried on
+a screen with a real terminal, editor or embedded browser view.
+
 
 A real lead driving the app, the cursor on screen, the approval dialog wording,
 and takeover with a real mouse. Needs a live lead and a disposable project.

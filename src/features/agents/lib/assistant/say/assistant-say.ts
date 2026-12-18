@@ -3,6 +3,7 @@ import { markStage } from "@/shared/lib/agents/assistant-timing";
 
 import { isCurrentLeader } from "../../swarm/swarm-leaders";
 import { Refusal, type SwarmTool } from "../../swarm/swarm-tools";
+import { speak } from "./spoken-replies";
 
 export type SayKind = "info" | "question";
 
@@ -54,6 +55,7 @@ export const assistantSayTool: SwarmTool = {
 		publish({ id: nextId++, text: line, kind: kind ?? "info" });
 		markStage("reply-shown");
 		void notifyWhenAway(line).catch(() => undefined);
+		void speak(line);
 		return { result: { shown: true } };
 	},
 };

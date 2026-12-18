@@ -39,6 +39,7 @@ it.each([
 		},
 		onAgentAttention: () => vi.fn(),
 		onSessionKilled: () => vi.fn(),
+		onScriptStatus: () => vi.fn(),
 	});
 	const tell = vi.fn();
 	const stop = startAgentNotices(tell);

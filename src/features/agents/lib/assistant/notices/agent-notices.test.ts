@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearLeaders, reserveLeader, revokeLeader, type Leader } from "../../swarm/swarm-leaders";
 import { startAgentNotices, trackHandoff } from "./agent-notices";
 
-type Listener = (event: { runId: string; waiting?: boolean }) => void;
+type Listener = (event: { runId: string; waiting?: boolean; status?: string; exitCode?: number | null }) => void;
 const listeners = new Map<string, Listener>();
 const on = (name: string) => (listener: Listener) => {
 	listeners.set(name, listener);
@@ -17,12 +17,14 @@ let stop: () => void;
 const track = (runId = "r", label = "Fix") => trackHandoff({ leader, runId, label, projectName: "App" });
 const done = (runId = "r") => listeners.get("done")!({ runId });
 const ask = (waiting = true) => listeners.get("attention")!({ runId: "r", waiting });
+const exit = (status: string, exitCode: number | null) => listeners.get("status")!({ runId: "r", status, exitCode });
 
 beforeEach(() => {
 	vi.stubGlobal("lazify", {
 		onAgentDone: on("done"),
 		onAgentAttention: on("attention"),
 		onSessionKilled: on("killed"),
+		onScriptStatus: on("status"),
 		ptyBacklog: backlog,
 	});
 	leader = reserveLeader("key", "claude").bind("lead", "/p")!;
@@ -80,6 +82,33 @@ it("forgets killed sessions", () => {
 	listeners.get("killed")!({ runId: "r" });
 	done();
 	expect(tell).not.toHaveBeenCalled();
+});
+
+it("reports a session that exits mid-task once, and nothing after it", () => {
+	track();
+	exit("running", null);
+	expect(tell).not.toHaveBeenCalled();
+	exit("done", 0);
+	exit("done", 0);
+	done();
+	expect(tell).toHaveBeenCalledTimes(1);
+	expect(tell).toHaveBeenCalledWith(
+		leader,
+		'[Lazify] "Fix" in App: the agent exited before reporting a finished turn. Read it with agent_read r',
+	);
+});
+
+it("reports a failed exit with its code", () => {
+	track();
+	exit("error", 1);
+	expect(tell).toHaveBeenCalledWith(leader, expect.stringContaining("the agent exited with a failure (code 1) before"));
+});
+
+it("says nothing when a session exits after its turn was reported", () => {
+	track();
+	done();
+	exit("done", 0);
+	expect(tell).toHaveBeenCalledTimes(1);
 });
 
 it("unsubscribes and forgets handoffs on stop", () => {

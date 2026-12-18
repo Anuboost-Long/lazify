@@ -11,6 +11,7 @@ import { CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { useMonitorPanels } from "../../hooks/use-monitor-panels";
+import { useTaskCompletion } from "../../hooks/use-task-completion";
 import { createAppControl } from "../../lib/app-control/controller";
 import { createSessionPort, taskPort } from "../../lib/assistant/bridge-ports";
 import {
@@ -95,6 +96,7 @@ function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
  */
 export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 	const monitor = useMonitorPanels();
+	useTaskCompletion();
 	const navigate = useNavigate();
 	const { t } = useTranslation();
 	const latest = useRef({ projects, monitor, navigate, t });

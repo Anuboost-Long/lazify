@@ -63,8 +63,58 @@ and are in use by `src/platform/agents.ts` (see
 
 ## Not in scope
 
-Spoken replies (text to speech) and showing a history of replies. Both are
-reasonable next steps; see the end of this file when they are decided.
+Showing a history of replies.
+
+## Spoken replies
+
+Status: built and unit-tested, not tried live.
+
+- Every accepted `assistant_say` line (info and question) is also read aloud
+  when spoken replies are on. Off by default; the choice is kept in
+  `localStorage` (`lazify.assistant-spoken-replies`).
+- The voice is Chain's `desktop.tts` (on-device sherpa-onnx), the capability
+  Mneme's read-aloud uses, with a Piper voice pack from sherpa-onnx's
+  `tts-models` release (`en_US-lessac-medium` by default; `src/platform/tts.ts`
+  pins five by size and SHA-256), installed through `desktop.models`. No new
+  provider, key or dependency.
+- `desktop.tts` only exists in a build with `"chain": { "gpl": true }` in
+  `package.json`, because it links espeak-ng (GPL-3.0). That flag is now set:
+  a release built with it must be offered under GPL-3.0 terms. See
+  `chain-sdk/agent-docs/capabilities/models/research/LICENSING.md`. Remove the
+  flag and turning spoken replies on reports that the voice couldn't load.
+- The pill's "More options" menu has "Turn spoken replies on/off". Turning it
+  on without the voice installed asks before the 67 MB download, shows the
+  percentage, then loads the voice. A failed download or load says which, and
+  the setting stays off.
+- Settings has an **AI assistant** section
+  (`features/settings/components/AssistantSection.tsx`): the spoken replies
+  switch and the five voices, each with its own Download, Cancel with
+  percentage, Use this voice and Remove. The switch is disabled, with the
+  reason, until the voice in use is downloaded. The first voice downloaded
+  becomes the one in use; removing the one in use turns spoken replies off.
+  The choice is kept in `localStorage` (`lazify.assistant-voice`). The
+  assistant can open the section with `app_open_settings` tab `assistant`.
+- A download that fails says why on that voice's row and in the pill: a
+  network failure, or a file that no longer matches its pinned hash
+  (`INTEGRITY_FAILED`), which needs a Lazify update or another voice. A
+  cancelled download says nothing.
+- A newer line, sending a message, toggling the microphone, dismissing the
+  caption or turning the setting off stops the speech.
+- While a line is being prepared or played the hands-free recorder is not
+  running, and a recording open at that moment is dropped, so the reply never
+  reaches the speech recognizer. Listening resumes when the audio ends. The
+  cost: talking over a reply does not interrupt it; the user toggles the
+  microphone (button or shortcut) or types.
+- Code: `src/platform/tts.ts` (the only `@chain/sdk` calls),
+  `lib/assistant/say/spoken-replies.ts` (store, `speak`, `stopSpeaking`),
+  `components/assistant/use-spoken-replies.tsx` (menu item, download prompt,
+  failure text). Tests: `spoken-replies.test.ts`,
+  `assistant-pill-speech.test.tsx`, `assistant-say.test.ts`,
+  `tests/features/settings/assistant-section.test.tsx`,
+  `tests/platform/tts.test.ts`.
+- Unverified: a real `chain dev` build with the flag, the download, audio
+  playing in the window without a click, and how it sounds. The Chinese and
+  Khmer strings need review. The loaded voice is freed after 60 seconds idle.
 
 ## What shipped
 

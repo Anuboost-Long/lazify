@@ -79,11 +79,24 @@ export function startAgentNotices(tell: (leader: Leader | undefined, text: strin
 		tell(entry.leader, `${prefix(entry)} ${message} (runId ${line(runId)})`);
 	});
 	const killed = globalThis.lazify.onSessionKilled(({ runId }) => entries.delete(runId));
+	const exited = globalThis.lazify.onScriptStatus(({ runId, status, exitCode }) => {
+		if (status === "running") return;
+		const entry = entries.get(runId);
+		if (!entry) return;
+		entries.delete(runId);
+		if (!isCurrentLeader(entry.leader)) return;
+		const how = status === "done" && !exitCode ? "exited" : `exited with a failure (code ${exitCode ?? "unknown"})`;
+		tell(
+			entry.leader,
+			`${prefix(entry)} ${how} before reporting a finished turn. Read it with agent_read ${line(runId)}`,
+		);
+	});
 	return () => {
 		unsubscribe();
 		done();
 		attention();
 		killed();
+		exited();
 		entries.clear();
 	};
 }

@@ -82,17 +82,31 @@ Revisit only if measured delay is still the problem (Step 15).
 
 Matches the demo recording the user shared (a floating "Talk or type" pill):
 
-- The Lazify logo is a round orb and the drag handle. It pulses for listening,
-  working and speaking.
+- The Lazify logo is a round orb and the drag handle. It pulses for working and
+  speaking. While the microphone is recording, the logo gives way to five bars
+  (`MicLevel.tsx`) whose height follows the live level of the stream being
+  recorded: `createVoiceRecorder`'s `onLevel` reports it every 100 ms and the
+  bars are written straight to the DOM, with no React render. Under
+  `prefers-reduced-motion` the bars keep their height and fade with the level.
+  When no sound arrives (track muted, audio engine not running, a second of
+  exact silence, or no `AudioContext`) a crossed-out microphone and a line
+  saying so replace the bars. Muted, the logo carries a small crossed-out
+  microphone.
 - Hover or keyboard focus opens one slim rounded bar: a borderless text field
-  ("Ask the assistant"), a **more** button, and one round white action button
-  (mic when idle, stop while recording, send when there is text, play before the
-  assistant has started).
+  ("Ask the assistant"), a **more** button, and one round action button
+  (mute or unmute the microphone, send when there is text, play before the
+  assistant has started). Muting drops the phrase in progress and leaves the
+  assistant's work and replies alone.
 - The more menu (shared `ContextMenu`, mounted inside the top-layer pill via its
-  `container` prop) holds: mute or unmute microphone, the agent choices before
-  start, and Hide assistant. Nothing else is a separate button.
-- Status and replies are small rounded chips under (or over) the bar: Working,
-  the reply caption, the trust prompt, errors.
+  `container` prop) holds: mute or unmute microphone, spoken replies, **Stop
+  current work** while the assistant is working (sends Escape to its terminal),
+  the agent choices before start, and Hide assistant. Nothing else is a
+  separate button.
+- Status and replies sit under (or over) the bar. "Working" is a small
+  fully-rounded chip. The reply caption, prompts and errors can wrap, so they
+  are left-aligned blocks with a `rounded-2xl` corner (`BUBBLE` in
+  `AssistantPill.tsx`); they must not also carry `rounded-full`, which wins
+  over any other radius class in the built stylesheet.
 - `FormInput` gained a `bare` variant for the borderless field.
 
 ## Decision: the brief is a system prompt, not a typed message

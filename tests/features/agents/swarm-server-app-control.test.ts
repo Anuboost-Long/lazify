@@ -45,7 +45,7 @@ beforeEach(() => {
 	setSwarmHost({
 		projects: () => [project] as never,
 		agents: async () => [{ id: "codex", label: "Codex", available: true }] as never,
-		appControl: () => ({ screens, navigate: vi.fn(), look: vi.fn(), act: vi.fn(), wait: vi.fn() }),
+		appControl: () => ({ screens, navigate: vi.fn(), look: vi.fn(), screenshot: vi.fn(), act: vi.fn(), wait: vi.fn() }),
 		launcher: { createWorkspace: (input) => ({ ...input, id: "w", createdAt: "now" }), start: async () => null },
 		write: async () => true,
 		stop: async () => undefined,

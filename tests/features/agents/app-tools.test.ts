@@ -17,6 +17,9 @@ function setup() {
 	const fake = {
 		screens: vi.fn(() => []),
 		look: vi.fn(() => ({ text: "Home" })),
+		screenshot: vi
+			.fn<AppControl["screenshot"]>()
+			.mockResolvedValue({ data: "anBlZw==", mimeType: "image/jpeg", width: 1280, height: 800, scale: 0.8 }),
 		navigate: vi.fn<AppControl["navigate"]>(),
 		act: vi.fn<AppControl["act"]>().mockResolvedValue({ outcome: "ok", text: "Updated" }),
 		wait: vi.fn<AppControl["wait"]>().mockResolvedValue({ text: "Ready" }),
@@ -51,7 +54,7 @@ function setup() {
 				outcome: result.isError ? "refused" : "done",
 			}),
 		);
-		return { isError: result.isError, text: result.content[0].text };
+		return { isError: result.isError, text: result.content.at(-1).text };
 	}
 	return { fake, host, leader, rpc, call };
 }
@@ -73,6 +76,7 @@ describe("app tools over swarm MCP", () => {
 			"app_open_settings",
 			"app_open_tasks",
 			"app_screens",
+			"app_screenshot",
 			"app_scroll",
 			"app_select",
 			"app_snapshot",
@@ -140,6 +144,58 @@ describe("app tools over swarm MCP", () => {
 			text: '"direction" must be "up" or "down".',
 		});
 		expect(fake.act).not.toHaveBeenCalled();
+	});
+
+	it("returns the window as an image with its size", async () => {
+		const { rpc, fake } = setup();
+		const region = { x: 10, y: 20, width: 300, height: 200 };
+		const { result } = await rpc(bearer, "tools/call", { name: "app_screenshot", arguments: { scale: 2, region } });
+		expect(result.isError).toBe(false);
+		expect(result.content[0]).toEqual({ type: "image", data: "anBlZw==", mimeType: "image/jpeg" });
+		expect(JSON.parse(result.content[1].text)).toEqual({ width: 1280, height: 800, scale: 0.8, region });
+		expect(fake.screenshot.mock.calls).toEqual([[{ scale: 2, region }]]);
+	});
+
+	it("takes the whole window when no scale or region is given", async () => {
+		const { call, fake } = setup();
+		expect((await call("app_screenshot")).isError).toBe(false);
+		expect(fake.screenshot.mock.calls).toEqual([[{ scale: undefined, region: undefined }]]);
+	});
+
+	it.each([[{ x: 0, y: 0, width: "wide", height: 10 }], [{ x: 0, y: 0, width: 10 }], [null]])(
+		"refuses the malformed region %j before capturing",
+		async (region) => {
+			const { call, fake } = setup();
+			expect(await call("app_screenshot", { region })).toEqual({
+				isError: true,
+				text: '"region" needs numeric x, y, width and height.',
+			});
+			expect(fake.screenshot).not.toHaveBeenCalled();
+		},
+	);
+
+	it("refuses a region outside the window", async () => {
+		const { call, fake } = setup();
+		fake.screenshot.mockResolvedValue(null);
+		expect(await call("app_screenshot", { region: { x: 9000, y: 0, width: 10, height: 10 } })).toEqual({
+			isError: true,
+			text: '"region" is outside the window.',
+		});
+	});
+
+	it("points to app_snapshot when the capture fails", async () => {
+		const { call, fake } = setup();
+		fake.screenshot.mockRejectedValue(new Error("tainted canvas"));
+		expect(await call("app_screenshot")).toEqual({
+			isError: true,
+			text: "The window couldn't be captured. Use app_snapshot instead.",
+		});
+	});
+
+	it("refuses a screenshot with the plain server token", async () => {
+		const { call, fake } = setup();
+		expect((await call("app_screenshot", {}, token)).isError).toBe(true);
+		expect(fake.screenshot).not.toHaveBeenCalled();
 	});
 
 	it("passes milliseconds to wait", async () => {

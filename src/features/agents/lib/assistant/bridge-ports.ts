@@ -10,6 +10,7 @@ type StartSession = (input: {
 	projectPath: string;
 	accountId?: string;
 	title?: string;
+	resumeSessionId?: string;
 }) => Promise<string | null>;
 
 export function createSessionPort(panels: () => readonly MonitorPanel[], start: StartSession): SessionPort {
@@ -26,6 +27,7 @@ export function createSessionPort(panels: () => readonly MonitorPanel[], start: 
 					title: panel.displayName,
 					exited: panel.exited,
 					swarmRole: panel.swarmRole,
+					sessionId: panel.sessionId,
 				})),
 		backlog: async (runId) => (await globalThis.lazify.ptyBacklog(runId)).data,
 		write: (runId, text, valid) => sendWorkerInput(runId, text.replace(/\n$/, ""), false, valid),
@@ -33,8 +35,8 @@ export function createSessionPort(panels: () => readonly MonitorPanel[], start: 
 			const justStarted = Date.now() - (startedAt.get(runId) ?? 0) < FRESH_SESSION_MS;
 			void sendWorkerInput(runId, text, justStarted);
 		},
-		start: async ({ projectPath, agentId, accountId, title }) => {
-			const runId = await start({ kind: "agent", sourceId: agentId, projectPath, accountId, title });
+		start: async ({ projectPath, agentId, accountId, title, resumeSessionId }) => {
+			const runId = await start({ kind: "agent", sourceId: agentId, projectPath, accountId, title, resumeSessionId });
 			if (runId) startedAt.set(runId, Date.now());
 			return runId;
 		},

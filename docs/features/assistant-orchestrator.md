@@ -154,14 +154,25 @@ refused with the valid names.
 ### Notices (`notices/agent-notices.ts`)
 
 `trackHandoff` keeps one entry per run (a later call replaces the label), capped
-at 50. `startAgentNotices(tell)` subscribes to `onAgentDone`, `onAgentAttention`
-and `onSessionKilled` and, for a tracked run whose leader is still current, tells
-the leader one plain-text line: `[Lazify] "<label>" in <project>: the agent
-finished. Read it with agent_read <runId>` or `… is asking: <question, 200
-chars> (runId <id>)`. Quoted agent text is marked as data, not an instruction,
-as `noticeText` in `swarm-server.ts` does. Done is sent once per handoff; the same
-question is not repeated; entries drop when the leader is gone, the session is
-killed, or the returned stop function runs.
+at 50. `startAgentNotices(tell)` subscribes to `onAgentDone`, `onAgentAttention`,
+`onScriptStatus` and `onSessionKilled` and, for a tracked run whose leader is still
+current, tells the leader one plain-text line: `[Lazify] "<label>" in <project>:
+the agent finished. Read it with agent_read <runId>`, `… is asking: <question, 200
+chars> (runId <id>)`, or `… exited [with a failure (code <n>)] before reporting a
+finished turn`. Quoted agent text is marked as data, not an instruction,
+as `noticeText` in `swarm-server.ts` does. Done or exited is sent once per handoff,
+whichever comes first; the same question is not repeated; entries drop when the
+leader is gone, the session is killed, or the returned stop function runs.
+
+"Finished" comes from `AttentionDetector` (`src/shared/lib/agents/`), which reads
+the terminal. On 2026-12-18 it called two Claude sessions finished five seconds
+into their first shell command: the command's row ended in "done", the idle
+footer drawn before the prompt was still in the buffer, and Claude Code 2.1
+repaints single cells, so no later chunk showed work to cancel the countdown.
+Now a screen reads finished only when the agent's own idle marks come after its
+last sign of work, and the countdown stops as soon as the screen stops reading
+finished. A turn that lands without a timing line is still reported by the
+20-second quiet fallback.
 
 ## Source locations
 

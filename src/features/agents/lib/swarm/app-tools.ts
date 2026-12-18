@@ -4,6 +4,7 @@ import { listScreens } from "@/features/agents/lib/app-control/screens";
 import { translation } from "@/i18n/translation";
 
 import { MAX_WAIT_MS } from "../app-control/controller";
+import { MAX_SCALE, type Region } from "../app-control/screenshot";
 import { requestApproval } from "./swarm-approval";
 import { isCurrentLeader } from "./swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "./swarm-tools";
@@ -16,6 +17,16 @@ const required = (args: Record<string, unknown>, key: string) => {
 	const value = args[key];
 	if (typeof value !== "string" || !value.trim()) throw new Refusal(`"${key}" is required and must be non-empty text.`);
 	return value;
+};
+
+const REGION_SIDES = ["x", "y", "width", "height"] as const;
+
+const regionOf = (value: unknown): Region | undefined => {
+	if (value === undefined) return undefined;
+	const region = value as Region | null;
+	if (!REGION_SIDES.every((side) => Number.isFinite(region?.[side])))
+		throw new Refusal('"region" needs numeric x, y, width and height.');
+	return region ?? undefined;
 };
 
 function controlOf(host: SwarmHost) {
@@ -164,6 +175,40 @@ export const appTools: SwarmTool[] = [
 			"Read the current screen as text: headings, dialogs and controls with their role, name, value, state and ref. Terminal and editor contents are never included; use swarm_read for a worker's output. With a dialog open, only the dialog is listed.",
 		inputSchema: { type: "object", properties: {} },
 		run: async (_args, host) => ({ result: controlOf(host).look() }),
+	},
+	{
+		name: "app_screenshot",
+		description:
+			"See Lazify's window as an image: layout, colours and visual state, with any open dialog. Terminals, editors, secret fields and token-shaped text are blanked, as in app_snapshot. Use it when looks matter; act with refs from app_snapshot. The window is fitted to 1280 px; pass a region for detail.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				scale: {
+					type: "number",
+					exclusiveMinimum: 0,
+					maximum: MAX_SCALE,
+					description: "Image pixels per window pixel. Default 1, lowered to fit 1280 px.",
+				},
+				region: {
+					type: "object",
+					description: "Part of the window, in window pixels from its top-left corner.",
+					properties: Object.fromEntries(REGION_SIDES.map((side) => [side, { type: "number" }])),
+					required: REGION_SIDES,
+				},
+			},
+		},
+		run: async (args, host) => {
+			const control = controlOf(host);
+			const region = regionOf(args.region);
+			const shot = await control
+				.screenshot({ scale: typeof args.scale === "number" ? args.scale : undefined, region })
+				.catch(() => {
+					throw new Refusal("The window couldn't be captured. Use app_snapshot instead.");
+				});
+			if (!shot) throw new Refusal('"region" is outside the window.');
+			const { data, mimeType, ...size } = shot;
+			return { result: { ...size, region }, image: { data, mimeType } };
+		},
 	},
 	act(
 		"app_click",

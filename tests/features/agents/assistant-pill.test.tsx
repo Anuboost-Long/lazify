@@ -70,7 +70,7 @@ it("shows a text field and a microphone once the assistant is live", () => {
 	startLead();
 	renderPill();
 	expect(screen.getByRole("textbox", { name: text(Agents.AssistantAsk) })).toBeTruthy();
-	expect(screen.getByRole("button", { name: text(Agents.AssistantMicOn) })).toBeTruthy();
+	expect(screen.getByRole("button", { name: text(Agents.AssistantMicOff) })).toBeTruthy();
 });
 
 it("types a message to the lead on Enter and clears the field", async () => {
@@ -151,11 +151,11 @@ it("turns the microphone on and off from the button and from the mute shortcut",
 	startLead();
 	renderPill();
 	const mic = () => screen.getByRole("button", { name: /microphone|recording/i });
-	expect(mic().getAttribute("aria-pressed")).toBe("false");
+	expect(mic().getAttribute("aria-pressed")).toBe("true");
 	await act(async () => void fireEvent.click(mic()));
-	expect(mic().getAttribute("aria-pressed")).toBe("true");
-	await act(async () => void press("j", true));
 	expect(mic().getAttribute("aria-pressed")).toBe("false");
 	await act(async () => void press("j", true));
 	expect(mic().getAttribute("aria-pressed")).toBe("true");
+	await act(async () => void press("j", true));
+	expect(mic().getAttribute("aria-pressed")).toBe("false");
 });

@@ -166,8 +166,7 @@ const QUESTION_SIGNALS: Signal[] = [
 	// when you get a chance") do not read as a prompt.
 	{
 		name: "input-request",
-		pattern:
-			/(?:^|\n)[ \t]*(?:please\s+)?(?:enter|type|paste|provide|supply)\b[^\n:]{0,60}:[ \t]*$/im,
+		pattern: /(?:^|\n)[ \t]*(?:please\s+)?(?:enter|type|paste|provide|supply)\b[^\n:]{0,60}:[ \t]*$/im,
 		weight: 3,
 		blocking: true,
 	},
@@ -175,8 +174,7 @@ const QUESTION_SIGNALS: Signal[] = [
 	// cycle") is the idle footer's mode switch, which is the opposite of a menu.
 	{
 		name: "menu-navigation",
-		pattern:
-			/(?<![\w+-])(?:tab|arrow keys?|↑\/↓|up\/down) to (?:navigate|move|cycle|switch|select)\b/i,
+		pattern: /(?<![\w+-])(?:tab|arrow keys?|↑\/↓|up\/down) to (?:navigate|move|cycle|switch|select)\b/i,
 		weight: 2,
 		blocking: true,
 	},
@@ -228,7 +226,7 @@ const COMPLETE_SIGNALS: Signal[] = [
 	// "✳ Cooked for 48s", "✻ Churned for 1m 12s".
 	{
 		name: "turn-duration",
-		pattern: /(?:^|\n)[ \t]*[✳✻✽✢*·]\s*\w+ for \d+(?:m\s*\d+)?s\b/,
+		pattern: /(?:^|\n)[ \t]*[✳✻✽✢*·]\s*\S+ for \d+(?:m\s*\d+)?s\b/,
 		weight: 2,
 		authoritative: true,
 	},
@@ -358,8 +356,8 @@ interface ClassScore {
 	blockingScore: number;
 	/** The part of `score` from question words with no affordance behind them. */
 	openScore: number;
-	/** The part of `score` the agent's own shell drew, not text it displayed. */
-	authoritativeScore: number;
+	/** End of the last match the agent's own shell drew, not text it displayed, or -1 for none. */
+	authoritativeIndex: number;
 	/** End of the last match of any signal in this class, or -1 for none. */
 	lastIndex: number;
 	reasons: string[];
@@ -387,10 +385,7 @@ function discountOf(live: boolean, code: boolean): string {
  * asked for real at the bottom, nor the other way round.
  */
 function scanSignal(pattern: RegExp, text: string, liveFrom: number) {
-	const scanner = new RegExp(
-		pattern.source,
-		pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
-	);
+	const scanner = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
 	let end = -1;
 	let best = 0;
 	let discounted = "";
@@ -418,7 +413,7 @@ function scoreSignals(signals: Signal[], text: string, liveFrom: number): ClassS
 	let score = 0;
 	let blockingScore = 0;
 	let openScore = 0;
-	let authoritativeScore = 0;
+	let authoritativeIndex = -1;
 	let lastIndex = -1;
 	const reasons: string[] = [];
 
@@ -432,12 +427,12 @@ function scoreSignals(signals: Signal[], text: string, liveFrom: number): ClassS
 		score += earned;
 		if (signal.blocking) blockingScore += earned;
 		else openScore += earned;
-		if (signal.authoritative) authoritativeScore += earned;
+		if (signal.authoritative) authoritativeIndex = Math.max(authoritativeIndex, end);
 		lastIndex = Math.max(lastIndex, end);
 		reasons.push(`${signal.name}${discounted}`);
 	}
 
-	return { score, blockingScore, openScore, authoritativeScore, lastIndex, reasons };
+	return { score, blockingScore, openScore, authoritativeIndex, lastIndex, reasons };
 }
 
 /**
@@ -481,8 +476,10 @@ export function detectTerminalIntent(screen: string): TerminalIntentResult {
 		}
 
 		// Wording alone — "done", "✓", "tests passed" — is what a command the agent
-		// ran prints on its way past, not the end of the turn.
-		if (complete.score >= COMPLETE_THRESHOLD && complete.authoritativeScore > 0) {
+		// ran prints on its way past, not the end of the turn. The agent's own idle
+		// marks have to come after its last sign of work: the footer from before the
+		// turn is still in the buffer while the first command prints.
+		if (complete.score >= COMPLETE_THRESHOLD && complete.authoritativeIndex > working.lastIndex) {
 			return { intent: "complete", winner: complete };
 		}
 
@@ -492,7 +489,7 @@ export function detectTerminalIntent(screen: string): TerminalIntentResult {
 				score: 0,
 				blockingScore: 0,
 				openScore: 0,
-				authoritativeScore: 0,
+				authoritativeIndex: -1,
 				lastIndex: -1,
 				reasons: [],
 			},

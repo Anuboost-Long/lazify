@@ -29,6 +29,8 @@ function load(): Position {
 
 export function useDock() {
 	const [position, setPosition] = useState(load);
+	const [open, setOpen] = useState(false);
+	const dragged = useRef(false);
 	const drag = useRef<{ pointer: number; from: Position; startX: number; startY: number; moved: boolean } | null>(null);
 
 	useEffect(() => {
@@ -45,6 +47,7 @@ export function useDock() {
 	const handleProps = {
 		onPointerDown(event: PointerEvent<HTMLButtonElement>) {
 			event.currentTarget.setPointerCapture?.(event.pointerId);
+			dragged.current = false;
 			drag.current = {
 				pointer: event.pointerId,
 				from: position,
@@ -60,6 +63,7 @@ export function useDock() {
 			const dy = event.clientY - current.startY;
 			if (!current.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
 			current.moved = true;
+			dragged.current = true;
 			setPosition(clamp({ x: current.from.x + dx, y: current.from.y + dy }));
 		},
 		onPointerUp(event: PointerEvent<HTMLButtonElement>) {
@@ -84,7 +88,7 @@ export function useDock() {
 		},
 	};
 
-	return { position, handleProps };
+	return { position, open, setOpen, handleProps, wasDragged: () => dragged.current };
 }
 
 export type Dock = ReturnType<typeof useDock>;

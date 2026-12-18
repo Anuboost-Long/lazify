@@ -107,6 +107,24 @@ it("cancels the click when the user takes over during the glide", async () => {
 	expect(click).not.toHaveBeenCalled();
 });
 
+it.each([
+	["Open settings", { kind: "click" }],
+	["Name", { kind: "type", text: "New" }],
+	["Theme", { kind: "select", value: "Dark" }],
+	["Open settings", { kind: "scroll", direction: "down" }],
+] as const)("moves the cursor to %s before a %o action runs", async (label, action) => {
+	const { control, ref, click, input } = page();
+	vi.mocked(requestApproval).mockResolvedValue("approved");
+	const pending = control.act(ref(label), action);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(cursorView().target?.getAttribute("aria-label") ?? cursorView().target?.textContent).toBe(label);
+	expect(click).not.toHaveBeenCalled();
+	expect(input.value).toBe("Old");
+	expect(requestApproval).not.toHaveBeenCalled();
+	await finish(pending);
+	expect(cursorView().target).toBeNull();
+});
+
 it("holds a concurrent click until the first action finishes", async () => {
 	const { control, ref, click } = page();
 	const id = ref("Open settings");

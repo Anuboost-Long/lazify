@@ -33,6 +33,7 @@
     "i18next": "^26.4.2",
     "iconoir-react": "^7.12.1",
     "jotai": "^2.20.3",
+    "modern-screenshot": "^4.7.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-i18next": "^17.0.16",

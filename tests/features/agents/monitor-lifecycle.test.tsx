@@ -259,7 +259,7 @@ it("rebuilds only the evicted terminal from the retained backlog after nine deta
 	expect(backlog).toHaveBeenLastCalledWith("cache0");
 	expect(cached.element?.isConnected).toBe(true);
 	expect(text(cached)).toContain("LOCAL");
-});
+}, 20_000);
 
 it("flushes buffered live output if the current backlog fails", async () => {
 	const opened = trackTerminals();

@@ -33,12 +33,13 @@ const session = (runId: string, projectPath = "/demo", sessionId?: string) => ({
 	isAgent: true,
 });
 
-function stubLazify(sessions: ReturnType<typeof session>[]) {
+function stubLazify(sessions: ReturnType<typeof session>[], listingsBeforeRestartShows = 0) {
 	const open = vi.fn(async (..._args: unknown[]) => ({ runId: "new-run" }));
 	const stop = vi.fn(async () => {});
 	let live = sessions;
+	let hidden = 0;
 	vi.stubGlobal("lazify", {
-		listSessions: async () => live,
+		listSessions: async () => (hidden-- > 0 ? [] : live),
 		listAgents: async () => [{ id: "claude", label: "Claude", available: true }],
 		listAgentSessions: async () => [
 			{ agentId: "claude", sessionId: "old-transcript", updatedAt: 2 },
@@ -48,6 +49,7 @@ function stubLazify(sessions: ReturnType<typeof session>[]) {
 		stopScript: stop,
 		openAgentTerminal: async (...args: unknown[]) => {
 			live = [session("new-run")];
+			hidden = listingsBeforeRestartShows;
 			return open(...args);
 		},
 		onScriptStatus: subscribe,
@@ -265,4 +267,16 @@ it("starts an agent under the account it was given, and under none when it was g
 		await view.result.current.start({ projectPath: "/demo", kind: "agent", sourceId: "claude" });
 	});
 	expect(open.mock.calls.map((call) => call[6])).toEqual(["infinity", undefined]);
+});
+
+it("still binds the lead when the first listings after the restart don't show the new session yet", async () => {
+	stubLazify([session("live-run", "/demo", "old-transcript")], 2);
+	const view = await mount();
+	const lead = grant();
+	let id: string | null = null;
+	await act(async () => {
+		id = await view.result.current.promote("live-run", lead);
+	});
+	expect(id).toBe("new-run");
+	expect(lead.attach).toHaveBeenCalledExactlyOnceWith("new-run", "/demo");
 });

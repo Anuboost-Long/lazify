@@ -410,6 +410,19 @@ input[type="search"]::-webkit-search-cancel-button {
 	letter-spacing: normal;
 }
 
+/* The assistant's listening bars; --level is the live microphone level, 0 to 1. */
+.mic-level-bar {
+	transform: scaleY(calc(0.16 + 0.84 * var(--level, 0) * var(--reach, 1)));
+	transition: transform 100ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+	.mic-level-bar {
+		transform: scaleY(0.6);
+		opacity: calc(0.3 + 0.7 * var(--level, 0));
+		transition: opacity 100ms linear;
+	}
+}
+
 /* ─────────────────────────────────────────────
    ACCENT-AWARE UTILITY CLASS OVERRIDES
    These come after @tailwind utilities so they

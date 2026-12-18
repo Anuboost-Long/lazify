@@ -1,6 +1,7 @@
 import type { AgentServerRequest, AgentServerResponse } from "@/platform/agent-server";
 import { markStage } from "@/shared/lib/agents/assistant-timing";
 
+import { handoffTool } from "../assistant/handoff/handoff-tool";
 import { assistantSayTool } from "../assistant/say/assistant-say";
 import { sessionTools } from "../assistant/sessions/session-tools";
 import { taskTools } from "../assistant/tasks/task-tools";
@@ -9,7 +10,7 @@ import { SWARM_GUIDE } from "./swarm-guide";
 import { callerFor, type Leader } from "./swarm-leaders";
 import { Refusal, swarmTools as swarmOnlyTools, type SwarmHost } from "./swarm-tools";
 
-const assistantTools = [...appTools, ...sessionTools, ...taskTools, assistantSayTool];
+const assistantTools = [...appTools, ...sessionTools, handoffTool, ...taskTools, assistantSayTool];
 const swarmTools = [...swarmOnlyTools, ...assistantTools];
 const leadOnly = new Set<string>(["swarm_summary", ...assistantTools.map((tool) => tool.name)]);
 
@@ -63,9 +64,10 @@ export function swarmMcpHandler(token: string, host: SwarmHost, onCall: (call: S
 			onCall({ at: Date.now(), tool: tool.name, outcome, project: projectPath, detail });
 		if (leader?.assistant) markStage("tool-call", tool.name);
 		try {
-			const { result, projectPath } = await tool.run(args, { ...host, leader });
+			const { result, projectPath, image } = await tool.run(args, { ...host, leader });
 			log("done", projectPath);
-			return toolText(result);
+			const text = toolText(result);
+			return image ? { ...text, content: [{ type: "image", ...image }, ...text.content] } : text;
 		} catch (error) {
 			if (error instanceof Refusal) {
 				log("refused", error.projectPath, error.message);

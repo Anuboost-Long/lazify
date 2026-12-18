@@ -1,6 +1,7 @@
 import { AboutSection } from "./AboutSection";
 import { AgentAccountsSection } from "./AgentAccountsSection";
 import { AppearanceSection } from "./AppearanceSection";
+import { AssistantSection } from "./AssistantSection";
 import { BehaviorSection } from "./BehaviorSection";
 import { BrowserSection } from "./BrowserSection";
 import { ExtensionsSection } from "./ExtensionsSection";
@@ -19,6 +20,7 @@ export function SettingsSectionContent({ activeSection }: Readonly<SettingsSecti
 			{activeSection === "appearance" && <AppearanceSection />}
 			{activeSection === "behavior" && <BehaviorSection />}
 			{activeSection === "accounts" && <AgentAccountsSection />}
+			{activeSection === "assistant" && <AssistantSection />}
 			{activeSection === "keyboard" && <KeyboardSection />}
 			{activeSection === "formatting" && <FormatterSection />}
 			{activeSection === "extensions" && <ExtensionsSection />}

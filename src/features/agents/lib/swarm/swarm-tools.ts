@@ -74,7 +74,10 @@ export interface SwarmTool {
 	name: string;
 	description: string;
 	inputSchema: Record<string, unknown>;
-	run: (args: Record<string, unknown>, host: SwarmHost) => Promise<{ result: unknown; projectPath?: string }>;
+	run: (
+		args: Record<string, unknown>,
+		host: SwarmHost,
+	) => Promise<{ result: unknown; projectPath?: string; image?: { data: string; mimeType: string } }>;
 }
 
 const MAX_MESSAGE_CHARACTERS = 4_000;

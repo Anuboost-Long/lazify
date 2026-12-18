@@ -27,6 +27,7 @@ const settingsTabs = [
 	"appearance",
 	"behavior",
 	"accounts",
+	"assistant",
 	"keyboard",
 	"formatting",
 	"extensions",

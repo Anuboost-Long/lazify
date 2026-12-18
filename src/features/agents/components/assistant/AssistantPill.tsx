@@ -20,11 +20,13 @@ import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { ContextMenu, type ContextMenuItem } from "@/shared/ui/ContextMenu";
 import { TextInput } from "@/shared/ui/form/FormInput";
 import { IconButton } from "@/shared/ui/IconButton";
+import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { useMonitorPanels } from "../../hooks/use-monitor-panels";
 import { useVoiceInput } from "../../hooks/use-voice-input";
 import { currentSay, dismissSay, subscribeSay, type Say } from "../../lib/assistant/say/assistant-say";
+import { stopSpeaking } from "../../lib/assistant/say/spoken-replies";
 import { sendWorkerInput } from "../../lib/swarm/swarm-input";
 import {
 	isCurrentLeader,
@@ -34,15 +36,21 @@ import {
 	type Leader,
 } from "../../lib/swarm/swarm-leaders";
 import { AgentGlyph } from "../AgentGlyph";
+import { MicLevel, showMicLevel } from "./MicLevel";
 import { useDock, PILL_WIDTH, type Dock } from "./use-dock";
 import { useHandsFree } from "./use-hands-free";
+import { useSpokenReplies } from "./use-spoken-replies";
 import { useStartAssistant } from "./use-start-assistant";
 import { useNoticeText } from "./VoiceNotice";
 
 const INFO_CAPTION_MS = 12_000;
 const SHOWN_KEY = "lazify.assistant-shown";
-const CHIP = "rounded-full border border-border bg-soft px-3 py-1 text-xs text-text shadow-panel";
+const SURFACE = "border border-border bg-soft px-3 text-xs text-text shadow-panel";
+const CHIP = clsx(SURFACE, "rounded-full py-1");
+// Text that can wrap: rounded-full always wins over another radius class, so these never use CHIP.
+const BUBBLE = clsx(SURFACE, "max-w-full rounded-2xl py-2 text-left leading-5");
 const ACTION = "size-8 shrink-0 rounded-full! bg-text! text-bg! hover:bg-text/85!";
+const MUTED_ACTION = "size-8 shrink-0 rounded-full! border border-border";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 export async function sendToAssistant(leader: Leader, text: string) {
@@ -55,6 +63,7 @@ export async function sendToAssistant(leader: Leader, text: string) {
 function PillFrame({
 	dock,
 	activity,
+	orb,
 	notice,
 	prompt,
 	caption,
@@ -65,6 +74,7 @@ function PillFrame({
 }: Readonly<{
 	dock: Dock;
 	activity?: "working" | "listening" | "speaking";
+	orb?: ReactNode;
 	notice?: ReactNode;
 	prompt?: ReactNode;
 	caption?: Say | null;
@@ -76,6 +86,7 @@ function PillFrame({
 	const { t } = useTranslation();
 	const frame = useRef<HTMLElement | null>(null);
 	const [frameEl, setFrameEl] = useState<HTMLElement | null>(null);
+	const { open, setOpen } = dock;
 	const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
 	useLayoutEffect(() => {
 		frame.current?.showPopover?.();
@@ -92,7 +103,7 @@ function PillFrame({
 			}}
 			popover="manual"
 			aria-label={t(translation.Agents.AssistantName)}
-			className="group fixed inset-auto z-[2147483647] m-0 overflow-visible border-0 bg-transparent p-0 text-text"
+			className="fixed inset-auto z-[2147483647] m-0 overflow-visible border-0 bg-transparent p-0 text-text"
 			style={{ left: dock.position.x, top: dock.position.y, width: PILL_WIDTH }}
 		>
 			<div
@@ -111,33 +122,36 @@ function PillFrame({
 					{caption ? (
 						<p
 							role={caption.kind === "question" ? "alert" : "status"}
-							className={clsx(CHIP, "flex items-start gap-1 pr-1")}
+							className={clsx(BUBBLE, "flex items-start gap-1.5 pr-1.5")}
 						>
-							<span className="py-0.5">{caption.text}</span>
+							<span className="min-w-0 flex-1">{caption.text}</span>
 							<IconButton
 								icon="xmark"
 								className="size-5 shrink-0 rounded-md!"
 								aria-label={t(translation.Agents.AssistantCaptionDismiss)}
-								onClick={dismissSay}
+								onClick={() => {
+									stopSpeaking();
+									dismissSay();
+								}}
 							/>
 						</p>
 					) : null}
 					{prompt ? (
-						<div role="alert" className={clsx(CHIP, "rounded-2xl py-2")}>
+						<div role="alert" className={BUBBLE}>
 							{prompt}
 						</div>
 					) : null}
 					{notice ? (
-						<p role="alert" className={clsx(CHIP, "text-error")}>
+						<p role="alert" className={clsx(BUBBLE, "text-error")}>
 							{notice}
 						</p>
 					) : null}
 				</div>
 				<div
+					onFocus={() => setOpen(true)}
 					className={clsx(
-						"pointer-events-none w-full max-h-0 overflow-hidden opacity-0 motion-safe:transition-[max-height,opacity]",
-						"group-hover:pointer-events-auto group-hover:max-h-14 group-hover:opacity-100",
-						"group-focus-within:pointer-events-auto group-focus-within:max-h-14 group-focus-within:opacity-100",
+						"w-full overflow-hidden motion-safe:transition-[max-height,opacity]",
+						open ? "pointer-events-auto max-h-14 opacity-100" : "pointer-events-none max-h-0 opacity-0",
 						above ? "pt-1.5" : "pb-1.5",
 					)}
 				>
@@ -175,17 +189,21 @@ function PillFrame({
 				type="button"
 				aria-label={t(translation.Agents.AssistantMove)}
 				{...dock.handleProps}
+				aria-expanded={open}
+				onClick={() => {
+					if (!dock.wasDragged()) setOpen((current) => !current);
+				}}
 				className={clsx(
 					"flex size-10 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-full border border-border",
 					"bg-soft shadow-panel active:cursor-grabbing",
-					activity && "motion-safe:animate-pulse",
-					activity === "working" && "ring-2 ring-accent motion-safe:[animation-duration:1s]",
-					activity === "speaking" && "ring-2 ring-success motion-safe:[animation-duration:650ms]",
+					activity === "working" && "ring-2 ring-accent motion-safe:animate-pulse motion-safe:[animation-duration:1s]",
+					activity === "speaking" &&
+						"ring-2 ring-success motion-safe:animate-pulse motion-safe:[animation-duration:650ms]",
 					activity === "listening" && "ring-1 ring-error",
 					FOCUS,
 				)}
 			>
-				<Logo size={26} />
+				{orb ?? <Logo size={26} />}
 			</button>
 		</section>
 	);
@@ -195,21 +213,27 @@ function LivePill({
 	leader,
 	dock,
 	focusSignal,
+	startsListening,
 	onHide,
 }: Readonly<{
 	leader: Leader;
 	dock: Dock;
 	focusSignal: number;
+	startsListening: boolean;
 	onHide: () => void;
 }>) {
 	const { t } = useTranslation();
 	const [working, setWorking] = useState(false);
-	const [listening, setListening] = useState(false);
+	const [listening, setListening] = useState(startsListening);
 	const [draft, setDraft] = useState("");
 	const [typedFailed, setTypedFailed] = useState(false);
+	const [micSilent, setMicSilent] = useState(false);
+	const meter = useRef<HTMLSpanElement>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const say = useSyncExternalStore(subscribeSay, currentSay);
+	const spoken = useSpokenReplies();
 	const send = async (message: string) => {
+		stopSpeaking();
 		dismissSay();
 		setWorking(true);
 		const result = await sendToAssistant(leader, message).catch(() => "assistant-missing" as const);
@@ -222,12 +246,20 @@ function LivePill({
 			createVoiceRecorder({
 				vocabulary: ASSISTANT_VOCABULARY,
 				onSpeechEnd: (heard) => (heard ? voiceRef.current?.release() : voiceRef.current?.discard()),
+				onLevel: (level) => {
+					setMicSilent(level === null);
+					if (level !== null) showMicLevel(meter.current, level);
+				},
 			}),
 		send,
 	});
 	voiceRef.current = voice;
 	const { state, discard } = voice;
-	useHandsFree(voice, listening, () => setListening(false));
+	useHandsFree(voice, listening && !spoken.speaking, () => setListening(false));
+
+	useEffect(() => {
+		if (spoken.speaking && state.phase === "recording") discard();
+	}, [spoken.speaking, state.phase, discard]);
 
 	useEffect(() => {
 		if (focusSignal > 0 || say?.kind === "question") inputRef.current?.focus();
@@ -251,6 +283,7 @@ function LivePill({
 	}, [listening, state, discard]);
 
 	const toggleMic = () => {
+		if (!listening) stopSpeaking();
 		if (listening && state.phase === "recording") discard();
 		else if (state.phase === "failed" || state.phase === "sent") discard();
 		setTypedFailed(false);
@@ -269,17 +302,25 @@ function LivePill({
 	const failure = state.phase === "failed" && state.failure.kind !== "nothing-heard";
 	const notice = useNoticeText(failure ? state : { phase: "failed", failure: { kind: "assistant-missing" } });
 	const recording = listening && state.phase === "recording";
-	const stopRecording = () => {
-		setListening(false);
-		voice.release();
+	const stopWork = () => {
+		if (isCurrentLeader(leader)) globalThis.lazify.ptyWrite(leader.runId, "\x1b");
+		stopSpeaking();
+		setWorking(false);
 	};
-	const activity = working
-		? "working"
-		: say
-			? "speaking"
-			: listening && state.phase === "recording"
-				? "listening"
-				: undefined;
+	const activity = working ? "working" : recording ? "listening" : say ? "speaking" : undefined;
+	let orb: ReactNode;
+	if (!listening)
+		orb = (
+			<span className="relative">
+				<Logo size={26} />
+				<UiIcon
+					name="microphone-mute"
+					className="absolute -right-2 -bottom-2 size-4 rounded-full bg-soft p-0.5 text-muted"
+				/>
+			</span>
+		);
+	else if (activity === "listening")
+		orb = micSilent ? <UiIcon name="microphone-mute" className="size-5 text-muted" /> : <MicLevel ref={meter} />;
 	const placeholder = working
 		? t(translation.Agents.AssistantWorking)
 		: listening && state.phase === "transcribing"
@@ -292,7 +333,15 @@ function LivePill({
 		<PillFrame
 			dock={dock}
 			activity={activity}
-			notice={failure || typedFailed ? notice : null}
+			orb={orb}
+			notice={
+				failure || typedFailed
+					? notice
+					: micSilent && activity === "listening"
+						? t(translation.Agents.AssistantMicSilent)
+						: spoken.notice
+			}
+			prompt={spoken.prompt}
 			caption={say}
 			items={[
 				{
@@ -301,24 +350,28 @@ function LivePill({
 					icon: listening ? "microphone-mute" : "microphone",
 					onSelect: toggleMic,
 				},
+				spoken.menuItem,
+				...(working
+					? [
+							{
+								key: "stop-work",
+								label: t(translation.Agents.AssistantStopWork),
+								icon: "stop-circle" as const,
+								onSelect: stopWork,
+							},
+						]
+					: []),
 			]}
 			action={
 				<IconButton
 					type={draft.trim() ? "submit" : "button"}
 					form="assistant-form"
-					aria-pressed={draft.trim() ? undefined : listening}
-					icon={draft.trim() ? "arrow-right" : recording ? "stop-circle" : "microphone"}
-					className={ACTION}
-					aria-label={
-						draft.trim()
-							? t(translation.Agents.AssistantSend)
-							: recording
-								? t(translation.Agents.AssistantStopRecording)
-								: listening
-									? t(translation.Agents.AssistantMicOff)
-									: t(translation.Agents.AssistantMicOn)
-					}
-					onClick={draft.trim() ? undefined : recording ? stopRecording : toggleMic}
+					aria-pressed={draft.trim() ? undefined : !listening}
+					icon={draft.trim() ? "arrow-right" : listening ? "microphone" : "microphone-mute"}
+					className={draft.trim() || listening ? ACTION : MUTED_ACTION}
+					aria-label={draft.trim() ? t(translation.Agents.AssistantSend) : t(translation.Agents.AssistantMicOff)}
+					title={draft.trim() || listening ? undefined : t(translation.Agents.AssistantMicOn)}
+					onClick={draft.trim() ? undefined : toggleMic}
 				/>
 			}
 			onHide={onHide}
@@ -345,6 +398,7 @@ function StartPill({
 	projectPath,
 	monitor,
 	dock,
+	onStart,
 	onHide,
 }: Readonly<{
 	caption?: Say | null;
@@ -352,6 +406,7 @@ function StartPill({
 	projectPath: string;
 	monitor: ReturnType<typeof useMonitorPanels>;
 	dock: Dock;
+	onStart: () => void;
 	onHide: () => void;
 }>) {
 	const { t } = useTranslation();
@@ -408,7 +463,10 @@ function StartPill({
 						assistant.starting ? t(translation.Agents.AssistantStarting) : t(translation.Agents.AssistantStart)
 					}
 					disabled={!assistant.canStart}
-					onClick={() => void assistant.startAssistant()}
+					onClick={() => {
+						onStart();
+						void assistant.startAssistant();
+					}}
 				/>
 			}
 		>
@@ -431,6 +489,7 @@ function readShown() {
 export function AssistantPill({ projects }: Readonly<{ projects: SyncedWorkspaceProject[] }>) {
 	const [shown, setShown] = useState(readShown);
 	const [focusSignal, setFocusSignal] = useState(0);
+	const [startPressed, setStartPressed] = useState(false);
 	const [params] = useSearchParams();
 	const monitor = useMonitorPanels();
 	const dock = useDock();
@@ -445,10 +504,31 @@ export function AssistantPill({ projects }: Readonly<{ projects: SyncedWorkspace
 		else if (leader?.assistant) void monitor.clear(leader.runId).catch(() => undefined);
 	};
 	useShortcut("toggle-assistant", () => show(!shown));
+	const liveRunId = leader?.runId;
+	useEffect(() => {
+		if (liveRunId) setStartPressed(false);
+	}, [liveRunId]);
 
 	if (!shown || (!leader && !projectPath)) return null;
 	const hide = () => show(false);
 	if (leader)
-		return <LivePill key={leader.runId} leader={leader} dock={dock} focusSignal={focusSignal} onHide={hide} />;
-	return <StartPill projectPath={projectPath} monitor={monitor} dock={dock} onHide={hide} />;
+		return (
+			<LivePill
+				key={leader.runId}
+				leader={leader}
+				dock={dock}
+				focusSignal={focusSignal}
+				startsListening={startPressed && leader.assistant === true}
+				onHide={hide}
+			/>
+		);
+	return (
+		<StartPill
+			projectPath={projectPath}
+			monitor={monitor}
+			dock={dock}
+			onStart={() => setStartPressed(true)}
+			onHide={hide}
+		/>
+	);
 }

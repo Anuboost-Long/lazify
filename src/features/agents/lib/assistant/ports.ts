@@ -8,6 +8,7 @@ export interface SessionInfo {
 	title: string;
 	exited: boolean;
 	swarmRole?: "leader" | "worker";
+	sessionId?: string;
 }
 
 export interface SessionPort {
@@ -15,7 +16,13 @@ export interface SessionPort {
 	backlog(runId: string): Promise<string>;
 	write(runId: string, text: string, valid: () => boolean): Promise<boolean>;
 	paste(runId: string, text: string): void;
-	start(input: { projectPath: string; agentId: string; accountId?: string; title?: string }): Promise<string | null>;
+	start(input: {
+		projectPath: string;
+		agentId: string;
+		accountId?: string;
+		title?: string;
+		resumeSessionId?: string;
+	}): Promise<string | null>;
 }
 
 export interface TaskPort {

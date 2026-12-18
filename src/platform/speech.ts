@@ -28,6 +28,7 @@ export interface VoiceRecorder {
 
 const DEFAULT_MAX_MS = 60_000;
 const LEVEL_POLL_MS = 100;
+const DEAF_POLLS = 10;
 
 function fileExtension(mimeType: string) {
 	if (mimeType.includes("mp4")) return "m4a";
@@ -70,22 +71,32 @@ function toVoiceFailure(error: unknown, locale: string): VoiceFailure {
 	return { kind: "failed" };
 }
 
-function watchSpeech(stream: MediaStream, onEnd: (heard: boolean) => void) {
-	if (typeof AudioContext === "undefined") return () => {};
+function watchSpeech(stream: MediaStream, onEnd?: (heard: boolean) => void, onLevel?: (level: number | null) => void) {
+	if (typeof AudioContext === "undefined") {
+		onLevel?.(null);
+		return () => {};
+	}
 	const context = new AudioContext();
 	const analyser = context.createAnalyser();
 	analyser.fftSize = 1024;
 	context.createMediaStreamSource(stream).connect(analyser);
-	const samples = new Uint8Array(analyser.fftSize);
-	const gate = createAssistantSpeechGate();
+	const samples = new Float32Array(analyser.fftSize);
+	const gate = onEnd && createAssistantSpeechGate();
+	let silentPolls = 0;
 	const timer = setInterval(() => {
-		analyser.getByteTimeDomainData(samples);
+		analyser.getFloatTimeDomainData(samples);
 		let sum = 0;
-		for (const sample of samples) sum += ((sample - 128) / 128) ** 2;
-		const result = gate(Math.sqrt(sum / samples.length), Date.now());
+		for (const sample of samples) sum += sample ** 2;
+		const level = Math.sqrt(sum / samples.length);
+		// A working microphone always carries some noise; exact silence means nothing is arriving.
+		silentPolls = level === 0 ? silentPolls + 1 : 0;
+		const deaf =
+			silentPolls >= DEAF_POLLS || context.state !== "running" || stream.getAudioTracks().some((track) => track.muted);
+		onLevel?.(deaf ? null : level);
+		const result = gate?.(level, Date.now());
 		if (!result) return;
 		clearInterval(timer);
-		onEnd(result === "heard");
+		onEnd?.(result === "heard");
 	}, LEVEL_POLL_MS);
 	return () => {
 		clearInterval(timer);
@@ -98,6 +109,7 @@ export function createVoiceRecorder(options?: {
 	vocabulary?: string[];
 	maxMs?: number;
 	onSpeechEnd?: (heard: boolean) => void;
+	onLevel?: (level: number | null) => void;
 }): VoiceRecorder {
 	const maxMs = options?.maxMs ?? DEFAULT_MAX_MS;
 	const requestedLocale = options?.locale ?? "";
@@ -171,7 +183,8 @@ export function createVoiceRecorder(options?: {
 					if (event.data.size > 0) chunks.push(event.data);
 				});
 				recorder.start();
-				if (options?.onSpeechEnd) unwatch = watchSpeech(stream, options.onSpeechEnd);
+				if (options?.onSpeechEnd || options?.onLevel)
+					unwatch = watchSpeech(stream, options.onSpeechEnd, options.onLevel);
 				limitTimer = setTimeout(() => {
 					void stopRecording();
 				}, maxMs);
