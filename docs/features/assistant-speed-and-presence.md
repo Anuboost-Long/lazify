@@ -111,3 +111,29 @@ The bar no longer opens to the right or left of the orb. It opens above the
 orb when the orb is in the lower half of the window and below it otherwise,
 centred on the orb and clamped to the window, with the status and reply chips
 beyond it.
+
+## What shipped
+
+| Step | Status | Where |
+| --- | --- | --- |
+| 1 Timing log | Done | `shared/lib/agents/assistant-timing.ts`; one `[assistant-timing]` line per request. "First token" is approximated by the first tool call. |
+| 2 Preload tools | Done | Claude: `ENABLE_TOOL_SEARCH=false`. Codex: `direct_only_tool_namespaces` for `mcp__lazify-swarm`. |
+| 3 Lean context | Done | No CLAUDE.md, slash commands, built-in tools or skills for the assistant (`swarm-server.ts`). |
+| 4 One reply | Done | Replies go through `assistant_say` and the turn ends after it. |
+| 5 Faster model, low effort | Not done on purpose | See "Decision: no forced low effort". A working indicator shows instead. |
+| 6 One-call app actions | Done | `app_open_settings`, `app_open_tasks`, `app_close_panel`, `app_toggle_fullscreen`. |
+| 7 280 characters, skip redundant notices | Done | `assistant-say.ts`; `agent-notices.ts` skips "finished" when nothing new was read. |
+| 8 End-of-speech pause | Done | `speech-gate.ts`: 1600 ms, dangling-word fragments held. A held fragment waits until more speech or a discard. |
+| 9 Vocabulary | Stopgap only | Name corrections in `speech-gate.ts`. Real fix waits on Chain request 35. |
+| 10 Working state | Done | Orb pulse and a "Working" chip. |
+| 11 to 13 Pill, hover controls, mic icon | Done | `AssistantPill.tsx`. |
+| 14 Above modals | Done | Top-layer popover; `ContextMenu` `container` prop, `Tooltip` mounts inside it. |
+| 15 Re-measure | Not done | Needs a live voice session. No before or after numbers exist. |
+
+Also shipped: the assistant's actions ask first when their text looks destructive
+(`assistant/safety/dangerous-text.ts`, a pattern list only), agent panels show
+Working or Standing by, and a swarm lead is told when a worker goes quiet for
+60 s without reporting.
+
+Not verified live: the pill on screen, hover placement, captions, notifications,
+the trust prompt, any voice behaviour, and the Codex launch flags.
