@@ -12,8 +12,8 @@ touching anything that starts, restarts or reads an agent session.
 - The account code never reads, copies or logs a token. Signing in happens inside
   the agent's own terminal, on its first run under a new account. The usage
   readers `claude-usage-api.ts` and `codex-usage-api.ts` do read the signed-in
-  agent's token to ask its usage API (they did before accounts); they only read
-  the Default account's, see below.
+  agent's token to ask its usage API (they did before accounts); Claude's reads
+  each account's own, Codex's only the Default account's, see below.
 - Only `src/shared/lib/agents/accounts-store.ts` knows the variable names and
   folder layout. Anything that starts an agent goes through
   `openAgentTerminal`, which resolves the account; do not build the env elsewhere.
@@ -35,13 +35,21 @@ touching anything that starts, restarts or reads an agent session.
 - Resuming a session starts it under the account that owns the transcript;
   `openAgentTerminal` looks that up when no account is passed.
 
-## Still Default-only
+## Limits per account
 
-`claude-usage-api.ts` and `codex-usage-api.ts` (the 5-hour and weekly limit
-percentages), plus `.claude.json` and the macOS Keychain entry they read. Those
-numbers always describe the Default account. Making them follow an account needs
-the Keychain service name Claude Code uses for a custom config folder, which is
-unverified, and per-account caching of the last answer.
+`claude-usage-api.ts` reads each Claude account's own 5-hour and weekly
+percentages: its Keychain entry is `Claude Code-credentials-` plus the first 8 hex
+digits of the SHA-256 of the account's config folder (Default has no suffix),
+with `<folder>/.credentials.json` as the file fallback, and each account has its
+own cache and back-off. Checked against a real account on macOS.
+
+The same reader takes each model-only weekly limit the account reports
+(`limits` entries of kind `weekly_scoped`, e.g. Fable on a Max 20x plan, which
+reports no 5-hour window) and the panel draws it as its own bar. Token totals
+are also split per model family; each Claude turn keeps its model in the usage
+ledger. See "Per-model limits and tokens" in `docs/features/agent-usage-report.md`.
+
+Still Default-only: `codex-usage-api.ts` (Codex's live rate limit).
 
 The activity watcher watches the accounts that exist when the app starts; an
 account added later is picked up on the next launch.
@@ -64,10 +72,18 @@ account added later is picked up on the next launch.
 - The safety rules live only in the prompt in `lib/assistant/assistant-brief.ts`.
   Code doesn't enforce the ban on destructive commands or the instruction
   to wait for an explicit yes before important or hard-to-undo actions.
+- Voices are in `src/platform/tts.ts`: one plain Kokoro voice (George), played
+  untreated, plus voices the user imports from a `voice.json` and a recording
+  (cloned through Pocket TTS, Chain requests 38 and 39). No character voice or
+  audio effect is built in or shipped; see `docs/features/voice-import.md`. A
+  cloned voice is spoken with `reference` and no `voice` number.
 - Only the assistant lead can call `assistant_say`. Use it for every result
   and question (280 characters max). `AssistantPill` clears info after
   12 seconds. Questions stay up and focus the input. Lazify also sends a
   system notification when unfocused. The agent picker is under settings.
+
+The assistant's model, account, speech speed, volume and text-reply choices live in
+`lib/assistant/assistant-settings.ts` (see "Assistant settings" in `assistant-replies.md`).
 
 Read `ai-assistance-mode.md`, `assistant-orchestrator.md`,
 `assistant-app-control.md` and `assistant-replies.md` in `docs/features/`.

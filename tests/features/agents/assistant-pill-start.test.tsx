@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AssistantPill } from "@/features/agents/components/assistant/AssistantPill";
+import { updateAssistantSettings } from "@/features/agents/lib/assistant/assistant-settings";
 import { clearLeaders, reserveLeader } from "@/features/agents/lib/swarm/swarm-leaders";
 import i18n from "@/i18n/i18n";
 import { translation } from "@/i18n/translation";
@@ -14,7 +15,10 @@ vi.mock("@chain/sdk", () => ({ desktop: {} }));
 vi.mock("@/platform/assistant-notify", () => ({ notifyWhenAway: async () => {} }));
 vi.mock("@/features/agents/lib/swarm/swarm-input", () => ({ sendWorkerInput: async () => true }));
 vi.mock("@/platform/speech", () => ({ createVoiceRecorder: vi.fn() }));
-vi.mock("@/shared/lib/agents/accounts-store", () => ({ listAgentAccounts: async () => ({ activeId: "default" }) }));
+vi.mock("@/platform/folders", () => ({ appDataPath: async () => "/data", createFolder: async () => {} }));
+vi.mock("@/shared/lib/agents/accounts-store", () => ({
+	listAgentAccounts: async () => ({ accounts: [{ id: "work", label: "Work" }], activeId: "default" }),
+}));
 vi.mock("@/shared/lib/agents/folder-trust", () => ({ claudeFolderTrust: async () => "trusted" }));
 vi.mock("@/features/agents/lib/swarm/swarm-server", async (original) => ({
 	...(await original<typeof import("@/features/agents/lib/swarm/swarm-server")>()),
@@ -28,7 +32,6 @@ vi.mock("@/features/agents/hooks/use-monitor-panels", () => ({
 
 const { Agents } = translation;
 const text = (key: string) => i18n.t(key);
-const projects = [{ projectName: "p", projectPath: "/p" }] as never;
 const recorder = { start: vi.fn(async () => {}), stop: vi.fn(), cancel: vi.fn(async () => {}) };
 
 beforeEach(() => {
@@ -54,7 +57,7 @@ afterEach(() => {
 const renderPill = () =>
 	render(
 		<MemoryRouter>
-			<AssistantPill projects={projects} />
+			<AssistantPill />
 		</MemoryRouter>,
 	);
 const orb = () => screen.getByRole("button", { name: text(Agents.AssistantMove) });
@@ -72,6 +75,18 @@ it("keeps the bar open and listens after one press on Start", async () => {
 	expect(orb().getAttribute("aria-expanded")).toBe("true");
 	expect(mic().getAttribute("aria-pressed")).toBe("false");
 	expect(recorder.start).toHaveBeenCalledTimes(1);
+});
+
+it("does not collapse when Start swaps the start pill for the live pill, and closes only on the next click", async () => {
+	renderPill();
+	fireEvent.click(orb());
+	await screen.findByText("Claude");
+	expect(orb().getAttribute("aria-expanded")).toBe("true");
+	fireEvent.click(screen.getByRole("button", { name: text(Agents.AssistantStart) }));
+	await screen.findByRole("textbox", { name: text(Agents.AssistantAsk) });
+	expect(orb().getAttribute("aria-expanded")).toBe("true");
+	fireEvent.click(orb());
+	expect(orb().getAttribute("aria-expanded")).toBe("false");
 });
 
 it("does not listen again by itself after the user mutes and the session is replaced", async () => {
@@ -92,4 +107,19 @@ it("stays muted for an assistant that was already running", () => {
 	renderPill();
 	expect(mic().getAttribute("aria-pressed")).toBe("true");
 	expect(recorder.start).not.toHaveBeenCalled();
+});
+
+it("starts the assistant under the account chosen in settings, and under none when it no longer exists", async () => {
+	updateAssistantSettings({ accountId: "work" });
+	renderPill();
+	await pressStart();
+	expect(monitor.start).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: "work" }));
+
+	cleanup();
+	clearLeaders();
+	updateAssistantSettings({ accountId: "removed" });
+	renderPill();
+	await pressStart();
+	expect(monitor.start).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: undefined }));
+	updateAssistantSettings({ accountId: "" });
 });

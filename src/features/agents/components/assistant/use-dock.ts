@@ -12,10 +12,19 @@ interface Position {
 	y: number;
 }
 
-const clamp = ({ x, y }: Position): Position => ({
-	x: Math.min(Math.max(x, MARGIN), Math.max(MARGIN, globalThis.innerWidth - PILL_WIDTH - MARGIN)),
-	y: Math.min(Math.max(y, MARGIN), Math.max(MARGIN, globalThis.innerHeight - PILL_HEIGHT - MARGIN)),
-});
+const TITLE_BAR_FALLBACK = 40;
+
+const titleBarHeight = () =>
+	Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--chain-title-bar-height")) ||
+	TITLE_BAR_FALLBACK;
+
+const clamp = ({ x, y }: Position): Position => {
+	const top = titleBarHeight() + MARGIN;
+	return {
+		x: Math.min(Math.max(x, MARGIN), Math.max(MARGIN, globalThis.innerWidth - PILL_WIDTH - MARGIN)),
+		y: Math.min(Math.max(y, top), Math.max(top, globalThis.innerHeight - PILL_HEIGHT - MARGIN)),
+	};
+};
 
 function load(): Position {
 	try {
@@ -36,7 +45,11 @@ export function useDock() {
 	useEffect(() => {
 		const refit = () => setPosition(clamp);
 		globalThis.addEventListener("resize", refit);
-		return () => globalThis.removeEventListener("resize", refit);
+		document.addEventListener("fullscreenchange", refit);
+		return () => {
+			globalThis.removeEventListener("resize", refit);
+			document.removeEventListener("fullscreenchange", refit);
+		};
 	}, []);
 
 	const save = (next: Position) => {

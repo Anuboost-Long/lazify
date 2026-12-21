@@ -230,3 +230,27 @@ later observable change forces verification. Even a later append checks
 the whole prefix. Sampling only the tail would miss early edits. Avoiding
 that cost reliably would require a trustworthy source of change information
 or immutable ranges from the platform.
+
+## Per-model limits and tokens (2026-12-19)
+
+Some Claude plans report no 5-hour window and instead a second weekly limit
+that covers one model (seen on a Max 20x "Ultra" account: `limits` holds
+`weekly_all` and a `weekly_scoped` entry for Fable). `claude-usage-api.ts`
+reads every `weekly_scoped` entry with a model name into `scopedWeekly`;
+`summarize` adds each as a weekly window carrying `scope`, and the panel
+names it ("Limit left · 7d · Fable"). The 5-hour row stays absent when the
+account reports none.
+
+Tokens are also split by model family ("claude-fable-5-2" is "Fable").
+Each Claude turn now keeps its model in the ledger (`ClaudeMessage.model`,
+Claude parser version 3), `claudeAccount` returns `modelDaily`, and the panel
+lists today, 7 days and all time per family. Limits:
+
+- The parser bump re-reads every Claude transcript still on disk once.
+  Version 2 slices of transcripts that are gone stay in the totals but have no
+  model, so a family's all-time figure covers only turns whose model is known
+  and can be lower than the account total. Turns with no `claude-` model id
+  are in the total only.
+- Not seen in the app: the Fable bar and the model rows on a live reading.
+  The `limits` shape was taken from the copy Claude Code saves in
+  `.claude.json`; the live answer is assumed to match it.

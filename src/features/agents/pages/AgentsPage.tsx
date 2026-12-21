@@ -351,6 +351,7 @@ export function AgentsPage({
 								panels={monitorPanels.panels}
 								start={monitorPanels.start}
 								promote={monitorPanels.promote}
+								refresh={monitorPanels.sync}
 							/>
 							<IconButton
 								icon="chat-question"

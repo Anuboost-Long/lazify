@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
 
+import { appDataPath, createFolder } from "@/platform/folders";
 import { listAgentAccounts } from "@/shared/lib/agents/accounts-store";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
-import { claudeFolderTrust } from "@/shared/lib/agents/folder-trust";
+import { claudeFolderTrust, trustClaudeFolder } from "@/shared/lib/agents/folder-trust";
 
 import type { useMonitorPanels } from "../../hooks/use-monitor-panels";
-import { ASSISTANT_BRIEF } from "../../lib/assistant/assistant-brief";
+import { assistantBrief } from "../../lib/assistant/assistant-brief";
+import { assistantSettings } from "../../lib/assistant/assistant-settings";
 import { canLead, leadLaunch, startSwarmServer, swarmServerState } from "../../lib/swarm/swarm-server";
 import { leadableSessions } from "../swarm/OpenSessionPicker";
 
 type Monitor = ReturnType<typeof useMonitorPanels>;
 
-export function useStartAssistant(projectPath: string, { panels, start, promote }: Monitor) {
+export const ASSISTANT_FOLDER = "assistant";
+
+export function useStartAssistant({ panels, start, promote }: Monitor) {
 	const [agents, setAgents] = useState<AgentDescriptor[]>([]);
-	const [chosenId, setChosenId] = useState("");
+	const [chosenId, setChosenId] = useState(() => assistantSettings().agent);
 	const [sessionId, setSessionId] = useState("");
 	const [starting, setStarting] = useState(false);
 	const [failed, setFailed] = useState(false);
@@ -43,24 +47,33 @@ export function useStartAssistant(projectPath: string, { panels, start, promote 
 		setFailed(false);
 		setUntrusted(false);
 		try {
+			const projectPath = `${await appDataPath()}/${ASSISTANT_FOLDER}`;
+			await createFolder(projectPath);
+			const { accounts, activeId } = await listAgentAccounts();
+			const chosenAccountId = assistantSettings().accountId;
+			const accountId = accounts.some((account) => account.id === chosenAccountId) ? chosenAccountId : undefined;
 			if (!session && agent.id === "claude" && !trustedByUser) {
-				const { activeId } = await listAgentAccounts();
-				if ((await claudeFolderTrust(activeId, projectPath)) === "untrusted") {
-					setUntrusted(true);
-					return;
+				const trustAccountId = accountId ?? activeId;
+				if ((await claudeFolderTrust(trustAccountId, projectPath)) === "untrusted") {
+					await trustClaudeFolder(trustAccountId, projectPath).catch(() => undefined);
+					if ((await claudeFolderTrust(trustAccountId, projectPath)) === "untrusted") {
+						setUntrusted(true);
+						return;
+					}
 				}
 			}
 			await startSwarmServer();
 			if (swarmServerState().status !== "running") throw new Error("Swarm access did not start.");
 			const id = session
-				? await promote(session.runId, leadLaunch(session.sourceId, true), ASSISTANT_BRIEF)
+				? await promote(session.runId, leadLaunch(session.sourceId, true), assistantBrief(assistantSettings()))
 				: await start({
 						kind: "agent",
 						sourceId: agent.id,
 						projectPath,
+						accountId,
 						title: `${agent.label} assistant`,
 						swarmLead: leadLaunch(agent.id, true, trustedByUser),
-						instruction: agent.id === "claude" ? undefined : ASSISTANT_BRIEF,
+						instruction: agent.id === "claude" ? undefined : assistantBrief(assistantSettings()),
 					});
 			if (!id) setFailed(true);
 		} catch {
@@ -83,6 +96,6 @@ export function useStartAssistant(projectPath: string, { panels, start, promote 
 		dismissTrust: () => setUntrusted(false),
 		starting,
 		failed,
-		canStart: (session !== undefined || (agent !== undefined && projectPath !== "")) && !starting,
+		canStart: (session !== undefined || agent !== undefined) && !starting,
 	};
 }

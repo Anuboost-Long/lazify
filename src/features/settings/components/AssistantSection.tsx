@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -6,6 +6,9 @@ import {
 	cancelVoiceDownload,
 	chooseVoice,
 	deleteVoice,
+	importVoiceFiles,
+	importVoiceFolder,
+	importVoicePack,
 	refreshVoices,
 	spokenReplies,
 	subscribeSpokenReplies,
@@ -13,11 +16,15 @@ import {
 	turnOnSpokenReplies,
 	type VoiceStatus,
 } from "@/features/agents/lib/assistant/say/spoken-replies";
+import type { PackProblem } from "@/features/agents/lib/assistant/say/voice-pack";
 import { translation } from "@/i18n/translation";
-import { VOICES } from "@/platform/tts";
+import { listVoices, onVoiceFilesDragging, onVoiceFilesDropped } from "@/platform/tts";
 import { SmallText } from "@/shared/typography";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
+import { AssistantPersonalitySettings } from "./AssistantPersonalitySettings";
+import { AssistantAgentSettings, AssistantReplySettings } from "./AssistantReplySettings";
+import { ImportVoiceModal } from "./ImportVoiceModal";
 import { SectionLabel } from "./SectionLabel";
 import { SettingRow } from "./SettingRow";
 import { ToggleSwitch } from "./ToggleSwitch";
@@ -25,6 +32,18 @@ import { ToggleSwitch } from "./ToggleSwitch";
 const FAILURE_TEXT = {
 	download: translation.Settings.VoiceDownloadFailed,
 	changed: translation.Settings.VoiceChanged,
+};
+
+const PACK_PROBLEM_TEXT = {
+	"no-manifest": translation.Settings.VoicePackNoManifest,
+	unreadable: translation.Settings.VoicePackUnreadable,
+	unsupported: translation.Settings.VoicePackUnsupported,
+	incomplete: translation.Settings.VoicePackIncomplete,
+	"no-reference": translation.Settings.VoicePackNoReference,
+	"bad-reference": translation.Settings.VoicePackBadReference,
+	"bad-model": translation.Settings.VoicePackBadModel,
+	"trained-needs-folder": translation.Settings.VoicePackTrainedNeedsFolder,
+	failed: translation.Settings.VoicePackFailed,
 };
 
 function VoiceActions({ voiceId, status, inUse }: Readonly<{ voiceId: string; status?: VoiceStatus; inUse: boolean }>) {
@@ -65,6 +84,38 @@ export function AssistantSection() {
 	const { enabled, setup, voiceId, voices } = useSyncExternalStore(subscribeSpokenReplies, spokenReplies);
 	const languageNames = new Intl.DisplayNames(i18n.language, { type: "language" });
 	const hasVoice = voices[voiceId] === "installed";
+	const [importProblem, setImportProblem] = useState<PackProblem | "failed" | null>(null);
+
+	const [importOpen, setImportOpen] = useState(false);
+	const [dragging, setDragging] = useState(false);
+
+	const finishImport = (outcome: PackProblem | "failed" | "cancelled" | null) => {
+		if (outcome === "cancelled") return;
+		setImportProblem(outcome);
+		setImportOpen(outcome !== null);
+	};
+
+	const chooseFiles = async () => {
+		setImportProblem(null);
+		finishImport(await importVoicePack().catch(() => "failed" as const));
+	};
+
+	const chooseFolder = async () => {
+		setImportProblem(null);
+		finishImport(await importVoiceFolder().catch(() => "failed" as const));
+	};
+
+	useEffect(() => {
+		const stopDrop = onVoiceFilesDropped(async (files, folderId) => {
+			setImportProblem(null);
+			finishImport(files ? await importVoiceFiles(files, folderId).catch(() => "failed" as const) : "failed");
+		});
+		const stopDrag = onVoiceFilesDragging(setDragging);
+		return () => {
+			stopDrop();
+			stopDrag();
+		};
+	}, []);
 
 	useEffect(() => {
 		void refreshVoices().catch(() => undefined);
@@ -94,10 +145,26 @@ export function AssistantSection() {
 				</div>
 			</div>
 
+			<AssistantReplySettings />
+			<AssistantAgentSettings />
+			<AssistantPersonalitySettings />
+
 			<div className="border-t border-border pt-6">
-				<SectionLabel>{t(translation.Settings.Voices)}</SectionLabel>
+				<SectionLabel
+					action={
+						<LabelButton
+							label={translation.Settings.VoiceImport}
+							onClick={() => {
+								setImportProblem(null);
+								setImportOpen(true);
+							}}
+						/>
+					}
+				>
+					{t(translation.Settings.Voices)}
+				</SectionLabel>
 				<ul className="divide-y divide-border rounded-2xl border border-border bg-soft">
-					{VOICES.map((voice) => {
+					{listVoices().map((voice) => {
 						const status = voices[voice.id];
 						return (
 							<li key={voice.id} className="px-5">
@@ -110,6 +177,7 @@ export function AssistantSection() {
 								>
 									<VoiceActions voiceId={voice.id} status={status} inUse={voice.id === voiceId} />
 								</SettingRow>
+								{voice.credit ? <SmallText className="pb-4">{voice.credit}</SmallText> : null}
 								{typeof status === "object" && "failed" in status ? (
 									<SmallText role="alert" tone="error" className="pb-4">
 										{t(FAILURE_TEXT[status.failed])}
@@ -120,6 +188,14 @@ export function AssistantSection() {
 					})}
 				</ul>
 			</div>
+			<ImportVoiceModal
+				open={importOpen}
+				dragging={dragging}
+				problem={importProblem ? t(PACK_PROBLEM_TEXT[importProblem]) : null}
+				onChoose={() => void chooseFiles()}
+				onChooseFolder={() => void chooseFolder()}
+				onClose={() => setImportOpen(false)}
+			/>
 		</div>
 	);
 }

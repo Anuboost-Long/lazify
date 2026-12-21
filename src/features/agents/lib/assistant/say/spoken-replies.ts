@@ -2,12 +2,25 @@ import {
 	cancelVoiceInstall,
 	DEFAULT_VOICE_ID,
 	installedVoices,
+	importTrainedVoice,
+	importVoice,
 	installVoice,
+	isKnownVoice,
 	loadVoice,
+	pickVoiceFiles,
+	pickVoiceFolder,
+	releaseVoiceFolder,
 	removeVoice,
+	streamSpeech,
 	synthesizeSpeech,
+	voiceEffect,
 	voiceInstallFailure,
 } from "@/platform/tts";
+
+import { assistantSettings } from "../assistant-settings";
+import { speakableText } from "./speakable-text";
+import { createVoiceOutput, startDelay } from "./voice-output";
+import { parseVoicePack, type PackFile, type PackProblem } from "./voice-pack";
 
 type InstallFailure = NonNullable<ReturnType<typeof voiceInstallFailure>>;
 
@@ -28,6 +41,8 @@ const ENABLED_KEY = "lazify.assistant-spoken-replies";
 const VOICE_KEY = "lazify.assistant-voice";
 const listeners = new Set<() => void>();
 let audio: HTMLAudioElement | null = null;
+let output: ReturnType<typeof createVoiceOutput> | null = null;
+let stream: { cancel(): Promise<void> } | null = null;
 let utterance = 0;
 
 function readEnabled() {
@@ -40,7 +55,8 @@ function readEnabled() {
 
 function readVoiceId() {
 	try {
-		return localStorage.getItem(VOICE_KEY) ?? DEFAULT_VOICE_ID;
+		const saved = localStorage.getItem(VOICE_KEY);
+		return saved && isKnownVoice(saved) ? saved : DEFAULT_VOICE_ID;
 	} catch {
 		return DEFAULT_VOICE_ID;
 	}
@@ -68,8 +84,17 @@ function update(patch: Partial<SpokenReplies>) {
 	for (const listener of listeners) listener();
 }
 
+function releaseStream() {
+	void stream?.cancel().catch(() => undefined);
+	stream = null;
+	output?.close();
+	output = null;
+}
+
 export function stopSpeaking() {
+	if (state.speaking) console.debug("[speech] stopped by", new Error().stack?.split("\n").slice(2, 5).join(" | "));
 	utterance += 1;
+	releaseStream();
 	if (audio) {
 		audio.pause();
 		URL.revokeObjectURL(audio.src);
@@ -78,21 +103,66 @@ export function stopSpeaking() {
 	if (state.speaking) update({ speaking: false });
 }
 
-export async function speak(text: string) {
+async function speakStreaming(text: string, mine: number) {
+	const { speed, volume } = assistantSettings();
+	const speech = await streamSpeech(text, state.voiceId, speed);
+	stream = speech;
+	output = createVoiceOutput(speech.sampleRate, voiceEffect(state.voiceId), volume);
+	const playing = output;
+	const generatingSince = performance.now();
+	let started = false;
+	try {
+		for await (const chunk of speech) {
+			if (mine !== utterance) return true;
+			console.debug("[speech] chunk", {
+				seconds: +(chunk.length / speech.sampleRate).toFixed(2),
+				afterMs: Math.round(performance.now() - generatingSince),
+			});
+			playing.play(
+				chunk,
+				started
+					? 0
+					: startDelay(text.length, chunk.length / speech.sampleRate, (performance.now() - generatingSince) / 1000),
+			);
+			started = true;
+		}
+		await playing.finished();
+	} catch (error) {
+		console.warn("[speech] stream failed", { started, error });
+		if (!started) throw error;
+	}
+	if (mine === utterance) stopSpeaking();
+	return true;
+}
+
+export async function speak(line: string) {
 	if (!state.enabled) return;
+	const text = speakableText(line);
 	stopSpeaking();
 	const mine = utterance;
 	update({ speaking: true });
 	try {
-		const wav = await synthesizeSpeech(text, state.voiceId);
+		if (await speakStreaming(text, mine).catch(() => false)) return;
+		if (mine !== utterance) return;
+		releaseStream();
+		const { speed, volume } = assistantSettings();
+		const wav = await synthesizeSpeech(text, state.voiceId, speed);
 		if (mine !== utterance) return;
 		audio = new Audio(URL.createObjectURL(new Blob([wav as BlobPart], { type: "audio/wav" })));
-		audio.onended = audio.onerror = () => {
+		audio.volume = volume;
+		audio.onended = () => {
 			if (mine === utterance) stopSpeaking();
+		};
+		audio.onerror = () => {
+			if (mine !== utterance) return;
+			stopSpeaking();
+			update({ setup: { step: "failed", reason: "voice" } });
 		};
 		await audio.play();
 	} catch {
-		if (mine === utterance) stopSpeaking();
+		if (mine !== utterance) return;
+		stopSpeaking();
+		update({ setup: { step: "failed", reason: "voice" } });
 	}
 }
 
@@ -178,6 +248,31 @@ export async function addVoice(voiceId: string) {
 }
 
 export const cancelVoiceDownload = cancelVoiceInstall;
+
+export async function importVoiceFiles(files: readonly PackFile[], folderId?: string): Promise<PackProblem | null> {
+	try {
+		const pack = parseVoicePack(files);
+		if (pack.problem) return pack.problem;
+		if ("trained" in pack) {
+			if (!folderId) return "trained-needs-folder";
+			await importTrainedVoice(pack.voice, pack.trained, folderId);
+		} else await importVoice(pack.voice, pack.reference);
+		await refreshVoices();
+		return null;
+	} finally {
+		if (folderId) await releaseVoiceFolder(folderId);
+	}
+}
+
+export async function importVoicePack(): Promise<PackProblem | "cancelled" | null> {
+	const files = await pickVoiceFiles();
+	return files.length ? importVoiceFiles(files) : "cancelled";
+}
+
+export async function importVoiceFolder(): Promise<PackProblem | "cancelled" | null> {
+	const folder = await pickVoiceFolder();
+	return folder?.files.length ? importVoiceFiles(folder.files, folder.folderId) : "cancelled";
+}
 
 export async function deleteVoice(voiceId: string) {
 	if (voiceId === state.voiceId) turnOffSpokenReplies();

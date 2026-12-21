@@ -54,9 +54,24 @@ function sameAction(a: Action, b: Action): boolean {
 			return b.kind === "type" && a.text === b.text;
 		case "select":
 			return b.kind === "select" && a.value === b.value;
+		case "slider":
+			return b.kind === "slider" && a.value === b.value;
 		case "scroll":
 			return b.kind === "scroll" && a.direction === b.direction;
 	}
+}
+
+export function sliderProblem(el: Element, value: number): string | undefined {
+	if (!(el instanceof HTMLInputElement) || el.type !== "range") return "This control isn't a slider.";
+	const min = Number(el.min || 0);
+	const max = Number(el.max || 100);
+	const step = Number(el.step || 1);
+	if (!Number.isFinite(value) || value < min || value > max)
+		return `${value} is outside this slider's range of ${min} to ${max}.`;
+	const steps = (value - min) / step;
+	if (Math.abs(steps - Math.round(steps)) > 1e-6)
+		return `${value} doesn't fit this slider's step of ${step}, counted from ${min}.`;
+	return undefined;
 }
 
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
@@ -72,7 +87,7 @@ function notify(el: Element, text?: string): void {
 
 function needsApproval(el: Element, action: Action): boolean {
 	if (action.kind === "scroll") return false;
-	return action.kind === "type" || risk(el) === "write";
+	return action.kind === "type" || action.kind === "slider" || risk(el) === "write";
 }
 
 function perform(el: Element, action: Action): ActResult {
@@ -93,6 +108,11 @@ function perform(el: Element, action: Action): ActResult {
 			notify(el);
 			return "ok";
 		}
+		case "slider":
+			if (sliderProblem(el, action.value)) return "refused";
+			setNativeValue(el as HTMLInputElement, String(action.value));
+			notify(el);
+			return "ok";
 		case "scroll": {
 			const step = Math.max(el.clientHeight * 0.8, MIN_SCROLL_STEP);
 			el.scrollTop += action.direction === "down" ? step : -step;
@@ -104,6 +124,7 @@ function perform(el: Element, action: Action): ActResult {
 function isRefusedInAdvance(el: Element, action: Action): boolean {
 	if (action.kind === "type") return !isTextField(el) || isSecretField(el);
 	if (action.kind === "select") return !(el instanceof HTMLSelectElement);
+	if (action.kind === "slider") return sliderProblem(el, action.value) !== undefined;
 	return false;
 }
 

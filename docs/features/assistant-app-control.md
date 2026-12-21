@@ -37,6 +37,7 @@ cursor, so the user's real mouse is never used.
 | `app_click` `{ ref }` | Click a control | by control risk |
 | `app_type` `{ ref, text }` | Type into an input | yes |
 | `app_select` `{ ref, value }` | Pick an option | by control risk |
+| `app_set_slider` `{ ref, value }` | Set a range slider (Speech speed, Volume) within its min, max and step; a refusal carries a `reason` | yes |
 | `app_scroll` `{ ref?, direction }` | Scroll | none |
 | `app_wait` `{ ms \| ref }` | Wait for a control to appear | none |
 
@@ -59,6 +60,7 @@ confirm dialog) need approval; everything else is read-only navigation.
   fails closed.
 - **Cursor overlay** is one fixed, `pointer-events-none` layer above modals,
   animated with `transform`, shortened under `prefers-reduced-motion`.
+  The cursor never fades: it stays visible while the assistant is live and not hidden.
 - **Source locations (planned):**
   `src/features/agents/lib/app-control/` (snapshot, refs, actions, risk),
   `src/features/agents/components/assistant/AgentCursor.tsx`,

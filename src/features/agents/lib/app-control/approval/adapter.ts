@@ -17,6 +17,8 @@ export function describeAction(control: ControlInfo, action: ControlAction): str
 			return `Type "${clip(action.text)}" into ${target}${where}`;
 		case "select":
 			return `Select "${clip(action.value)}" in ${target}`;
+		case "slider":
+			return `Set ${target} to ${action.value}`;
 		case "click":
 			return `Click "${target}"${where}`;
 		default:

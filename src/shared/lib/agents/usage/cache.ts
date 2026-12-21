@@ -4,11 +4,14 @@ import type { AgentRateLimit, TokenTotals } from "@/shared/types/agents";
 /** Bumped whenever a cached slice's shape changes, which invalidates the file. */
 const CACHE_VERSION = 4;
 
-export const CLAUDE_PARSER_VERSION = 2;
+export const CLAUDE_PARSER_VERSION = 3;
+/** Its slices hold the same counts, only without each turn's model. */
+export const CLAUDE_HISTORY_PARSER_VERSION = 2;
 export const CODEX_PARSER_VERSION = 2;
 export interface ClaudeMessage {
 	timestamp: string;
 	totals: TokenTotals;
+	model?: string;
 }
 
 export type RemovedMessage = ClaudeMessage & { modified: number };

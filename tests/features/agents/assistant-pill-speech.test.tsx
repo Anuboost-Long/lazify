@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AssistantPill } from "@/features/agents/components/assistant/AssistantPill";
+import { updateAssistantSettings } from "@/features/agents/lib/assistant/assistant-settings";
 import { assistantSayTool, dismissSay } from "@/features/agents/lib/assistant/say/assistant-say";
 import { turnOffSpokenReplies, turnOnSpokenReplies } from "@/features/agents/lib/assistant/say/spoken-replies";
 import { clearLeaders, reserveLeader } from "@/features/agents/lib/swarm/swarm-leaders";
@@ -16,11 +17,13 @@ vi.mock("@chain/sdk", () => ({ desktop: {} }));
 vi.mock("@/platform/assistant-notify", () => ({ notifyWhenAway: async () => {} }));
 vi.mock("@/platform/tts", () => ({
 	DEFAULT_VOICE_ID: "voice",
-	VOICES: [{ id: "voice", sizeBytes: 350_000_000 }],
+	listVoices: () => [{ id: "voice", sizeBytes: 350_000_000 }],
 	installedVoices: async () => ["voice"],
 	installVoice: async () => {},
 	loadVoice: async () => {},
 	removeVoice: async () => {},
+	pickVoiceFiles: async () => [],
+	importVoice: async () => "voice",
 	cancelVoiceInstall: async () => {},
 	voiceInstallFailure: () => "download",
 	synthesizeSpeech: async () => new Uint8Array([1]),
@@ -46,7 +49,6 @@ class FakeAudio {
 }
 
 const text = (key: string) => i18n.t(key);
-const projects = [{ projectName: "p", projectPath: "/p" }] as never;
 const recorder = { start: vi.fn(async () => {}), stop: vi.fn(), cancel: vi.fn(async () => {}) };
 
 beforeEach(async () => {
@@ -72,7 +74,7 @@ afterEach(() => {
 const renderPill = () =>
 	render(
 		<MemoryRouter>
-			<AssistantPill projects={projects} />
+			<AssistantPill />
 		</MemoryRouter>,
 	);
 
@@ -110,4 +112,26 @@ it("stops the spoken reply when the user turns the microphone on to talk", async
 	});
 	expect(playing[0].paused).toBe(true);
 	expect(recorder.start).toHaveBeenCalledTimes(1);
+});
+
+it("shows a reply as text, and with text replies off hides it but never a question", async () => {
+	const leader = reserveLeader("k", "claude", true).bind("run", "/p");
+	renderPill();
+	const say = (line: string, kind?: "info" | "question") =>
+		act(async () => {
+			await assistantSayTool.run({ text: line, kind }, { leader } as SwarmHost);
+		});
+
+	await say("Two tasks started.");
+	expect(screen.queryByText("Two tasks started.")).not.toBeNull();
+
+	act(() => updateAssistantSettings({ textReplies: false }));
+	try {
+		await say("Three tasks started.");
+		expect(screen.queryByText("Three tasks started.")).toBeNull();
+		await say("Which one?", "question");
+		expect(screen.queryByText("Which one?")).not.toBeNull();
+	} finally {
+		updateAssistantSettings({ textReplies: true });
+	}
 });

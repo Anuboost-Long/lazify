@@ -9,14 +9,12 @@ import {
 	type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
 
 import { Logo } from "@/assets/logo";
 import { translation } from "@/i18n/translation";
 import { createVoiceRecorder } from "@/platform/speech";
 import { ASSISTANT_VOCABULARY } from "@/platform/speech-gate";
 import { useShortcut } from "@/shared/hooks/use-shortcuts";
-import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { ContextMenu, type ContextMenuItem } from "@/shared/ui/ContextMenu";
 import { TextInput } from "@/shared/ui/form/FormInput";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -25,6 +23,8 @@ import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { useMonitorPanels } from "../../hooks/use-monitor-panels";
 import { useVoiceInput } from "../../hooks/use-voice-input";
+import { cursorView, setCursorAway, subscribeCursor } from "../../lib/app-control/cursor";
+import { assistantSettings, subscribeAssistantSettings } from "../../lib/assistant/assistant-settings";
 import { currentSay, dismissSay, subscribeSay, type Say } from "../../lib/assistant/say/assistant-say";
 import { stopSpeaking } from "../../lib/assistant/say/spoken-replies";
 import { sendWorkerInput } from "../../lib/swarm/swarm-input";
@@ -36,19 +36,21 @@ import {
 	type Leader,
 } from "../../lib/swarm/swarm-leaders";
 import { AgentGlyph } from "../AgentGlyph";
+import { AssistantLog } from "./AssistantLog";
 import { MicLevel, showMicLevel } from "./MicLevel";
 import { useDock, PILL_WIDTH, type Dock } from "./use-dock";
 import { useHandsFree } from "./use-hands-free";
+import { useRequestQueue, type QueuedRequest } from "./use-request-queue";
 import { useSpokenReplies } from "./use-spoken-replies";
-import { useStartAssistant } from "./use-start-assistant";
+import { ASSISTANT_FOLDER, useStartAssistant } from "./use-start-assistant";
 import { useNoticeText } from "./VoiceNotice";
 
 const INFO_CAPTION_MS = 12_000;
 const SHOWN_KEY = "lazify.assistant-shown";
-const SURFACE = "border border-border bg-soft px-3 text-xs text-text shadow-panel";
-const CHIP = clsx(SURFACE, "rounded-full py-1");
+const SURFACE = "shrink-0 border border-border bg-soft px-3 text-text shadow-panel";
+const CHIP = clsx(SURFACE, "rounded-full py-1 text-xs whitespace-nowrap");
 // Text that can wrap: rounded-full always wins over another radius class, so these never use CHIP.
-const BUBBLE = clsx(SURFACE, "max-w-full rounded-2xl py-2 text-left leading-5");
+const BUBBLE = clsx(SURFACE, "max-w-full rounded-2xl py-2 text-left text-sm leading-5");
 const ACTION = "size-8 shrink-0 rounded-full! bg-text! text-bg! hover:bg-text/85!";
 const MUTED_ACTION = "size-8 shrink-0 rounded-full! border border-border";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -69,6 +71,9 @@ function PillFrame({
 	caption,
 	items,
 	action,
+	currentAction,
+	queued = [],
+	onCancelQueued,
 	onHide,
 	children,
 }: Readonly<{
@@ -80,6 +85,9 @@ function PillFrame({
 	caption?: Say | null;
 	items: ContextMenuItem[];
 	action: ReactNode;
+	currentAction?: string;
+	queued?: readonly QueuedRequest[];
+	onCancelQueued?: (id: number) => void;
 	onHide: () => void;
 	children: ReactNode;
 }>) {
@@ -115,8 +123,10 @@ function PillFrame({
 			>
 				<div className="pointer-events-none flex w-full flex-col items-center gap-1.5 overflow-y-auto [&>*]:pointer-events-auto [overflow-wrap:anywhere]">
 					{activity === "working" && (
-						<span role="status" className={CHIP}>
-							{t(translation.Agents.AssistantWorking)}
+						<span role="status" className={clsx(CHIP, "max-w-full truncate")}>
+							{currentAction
+								? t(translation.Agents.AssistantWorkingOn, { action: currentAction })
+								: t(translation.Agents.AssistantWorking)}
 						</span>
 					)}
 					{caption ? (
@@ -127,7 +137,7 @@ function PillFrame({
 							<span className="min-w-0 flex-1">{caption.text}</span>
 							<IconButton
 								icon="xmark"
-								className="size-5 shrink-0 rounded-md!"
+								className={clsx("size-5 shrink-0 rounded-md! hover:bg-text/10! hover:text-text!", FOCUS)}
 								aria-label={t(translation.Agents.AssistantCaptionDismiss)}
 								onClick={() => {
 									stopSpeaking();
@@ -136,6 +146,19 @@ function PillFrame({
 							/>
 						</p>
 					) : null}
+					{queued.map((request) => (
+						<p key={request.id} className={clsx(BUBBLE, "flex items-start gap-1.5 pr-1.5 text-muted")}>
+							<span className="min-w-0 flex-1">
+								{t(translation.Agents.AssistantQueued)}: {request.text}
+							</span>
+							<IconButton
+								icon="xmark"
+								className={clsx("size-5 shrink-0 rounded-md! hover:bg-text/10! hover:text-text!", FOCUS)}
+								aria-label={t(translation.Agents.AssistantQueuedCancel)}
+								onClick={() => onCancelQueued?.(request.id)}
+							/>
+						</p>
+					))}
 					{prompt ? (
 						<div role="alert" className={BUBBLE}>
 							{prompt}
@@ -224,6 +247,7 @@ function LivePill({
 }>) {
 	const { t } = useTranslation();
 	const [working, setWorking] = useState(false);
+	const [logOpen, setLogOpen] = useState(false);
 	const [listening, setListening] = useState(startsListening);
 	const [draft, setDraft] = useState("");
 	const [typedFailed, setTypedFailed] = useState(false);
@@ -232,6 +256,8 @@ function LivePill({
 	const inputRef = useRef<HTMLInputElement>(null);
 	const say = useSyncExternalStore(subscribeSay, currentSay);
 	const spoken = useSpokenReplies();
+	const currentAction = useSyncExternalStore(subscribeCursor, () => cursorView().caption);
+	const { textReplies } = useSyncExternalStore(subscribeAssistantSettings, assistantSettings);
 	const send = async (message: string) => {
 		stopSpeaking();
 		dismissSay();
@@ -240,6 +266,7 @@ function LivePill({
 		if (result !== "sent") setWorking(false);
 		return result;
 	};
+	const requests = useRequestQueue(working, send);
 	const voiceRef = useRef<ReturnType<typeof useVoiceInput> | null>(null);
 	const voice = useVoiceInput({
 		recorder: () =>
@@ -251,7 +278,7 @@ function LivePill({
 					if (level !== null) showMicLevel(meter.current, level);
 				},
 			}),
-		send,
+		send: requests.submit,
 	});
 	voiceRef.current = voice;
 	const { state, discard } = voice;
@@ -294,7 +321,7 @@ function LivePill({
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		if (!draft.trim()) return;
-		const result = await send(draft);
+		const result = await requests.submit(draft);
 		setTypedFailed(result !== "sent");
 		if (result === "sent") setDraft("");
 	};
@@ -319,83 +346,94 @@ function LivePill({
 				/>
 			</span>
 		);
-	else if (activity === "listening")
+	else if (recording)
 		orb = micSilent ? <UiIcon name="microphone-mute" className="size-5 text-muted" /> : <MicLevel ref={meter} />;
-	const placeholder = working
-		? t(translation.Agents.AssistantWorking)
-		: listening && state.phase === "transcribing"
+	const placeholder =
+		listening && state.phase === "transcribing"
 			? t(translation.Agents.AssistantTranscribing)
 			: listening && !say && state.phase === "recording"
 				? t(translation.Agents.AssistantListening)
-				: t(translation.Agents.AssistantAsk);
+				: working
+					? t(translation.Agents.AssistantWorking)
+					: t(translation.Agents.AssistantAsk);
 
 	return (
-		<PillFrame
-			dock={dock}
-			activity={activity}
-			orb={orb}
-			notice={
-				failure || typedFailed
-					? notice
-					: micSilent && activity === "listening"
-						? t(translation.Agents.AssistantMicSilent)
-						: spoken.notice
-			}
-			prompt={spoken.prompt}
-			caption={say}
-			items={[
-				{
-					key: "mic",
-					label: listening ? t(translation.Agents.AssistantMicOff) : t(translation.Agents.AssistantMicOn),
-					icon: listening ? "microphone-mute" : "microphone",
-					onSelect: toggleMic,
-				},
-				spoken.menuItem,
-				...(working
-					? [
-							{
-								key: "stop-work",
-								label: t(translation.Agents.AssistantStopWork),
-								icon: "stop-circle" as const,
-								onSelect: stopWork,
-							},
-						]
-					: []),
-			]}
-			action={
-				<IconButton
-					type={draft.trim() ? "submit" : "button"}
-					form="assistant-form"
-					aria-pressed={draft.trim() ? undefined : !listening}
-					icon={draft.trim() ? "arrow-right" : listening ? "microphone" : "microphone-mute"}
-					className={draft.trim() || listening ? ACTION : MUTED_ACTION}
-					aria-label={draft.trim() ? t(translation.Agents.AssistantSend) : t(translation.Agents.AssistantMicOff)}
-					title={draft.trim() || listening ? undefined : t(translation.Agents.AssistantMicOn)}
-					onClick={draft.trim() ? undefined : toggleMic}
-				/>
-			}
-			onHide={onHide}
-		>
-			<form id="assistant-form" className="flex min-w-0 flex-1 items-center" onSubmit={(event) => void submit(event)}>
-				<TextInput
-					ref={inputRef}
-					size="sm"
-					variant="bare"
-					aria-label={t(translation.Agents.AssistantAsk)}
-					placeholder={placeholder}
-					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
-					className="min-w-0 flex-1"
-				/>
-			</form>
-		</PillFrame>
+		<>
+			<PillFrame
+				dock={dock}
+				activity={activity}
+				orb={orb}
+				notice={
+					failure || typedFailed
+						? notice
+						: micSilent && recording
+							? t(translation.Agents.AssistantMicSilent)
+							: spoken.notice
+				}
+				prompt={spoken.prompt}
+				currentAction={currentAction}
+				queued={requests.queue}
+				onCancelQueued={requests.cancel}
+				caption={say?.kind === "question" || textReplies || !spoken.enabled ? say : null}
+				items={[
+					{
+						key: "mic",
+						label: listening ? t(translation.Agents.AssistantMicOff) : t(translation.Agents.AssistantMicOn),
+						icon: listening ? "microphone-mute" : "microphone",
+						onSelect: toggleMic,
+					},
+					spoken.menuItem,
+					{
+						key: "log",
+						label: t(translation.Agents.AssistantLog),
+						icon: "history" as const,
+						onSelect: () => setLogOpen(true),
+					},
+					...(working
+						? [
+								{
+									key: "stop-work",
+									label: t(translation.Agents.AssistantStopWork),
+									icon: "stop-circle" as const,
+									onSelect: stopWork,
+								},
+							]
+						: []),
+				]}
+				action={
+					<IconButton
+						type={draft.trim() ? "submit" : "button"}
+						form="assistant-form"
+						aria-pressed={draft.trim() ? undefined : !listening}
+						icon={draft.trim() ? "arrow-right" : listening ? "microphone" : "microphone-mute"}
+						className={draft.trim() || listening ? ACTION : MUTED_ACTION}
+						aria-label={draft.trim() ? t(translation.Agents.AssistantSend) : t(translation.Agents.AssistantMicOff)}
+						onClick={draft.trim() ? undefined : toggleMic}
+					/>
+				}
+				onHide={onHide}
+			>
+				<form id="assistant-form" className="flex min-w-0 flex-1 items-center" onSubmit={(event) => void submit(event)}>
+					<TextInput
+						ref={inputRef}
+						size="sm"
+						variant="bare"
+						aria-label={t(translation.Agents.AssistantAsk)}
+						placeholder={placeholder}
+						value={draft}
+						onChange={(event) => setDraft(event.target.value)}
+						className="min-w-0 flex-1"
+					/>
+				</form>
+			</PillFrame>
+			{logOpen && <AssistantLog runId={leader.runId} onClose={() => setLogOpen(false)} />}
+		</>
 	);
 }
 
 function StartPill({
 	caption,
 	activity,
-	projectPath,
 	monitor,
 	dock,
 	onStart,
@@ -403,14 +441,13 @@ function StartPill({
 }: Readonly<{
 	caption?: Say | null;
 	activity?: "working" | "listening" | "speaking";
-	projectPath: string;
 	monitor: ReturnType<typeof useMonitorPanels>;
 	dock: Dock;
 	onStart: () => void;
 	onHide: () => void;
 }>) {
 	const { t } = useTranslation();
-	const assistant = useStartAssistant(projectPath, monitor);
+	const assistant = useStartAssistant(monitor);
 	const label = assistant.session?.title ?? assistant.agent?.label ?? t(translation.Agents.AssistantChoose);
 	const sourceId = assistant.session?.sourceId ?? assistant.agent?.id;
 
@@ -427,7 +464,7 @@ function StartPill({
 						<span>
 							{t(translation.Agents.AssistantTrustAsk, {
 								agent: assistant.agent?.label,
-								project: projectPath.split("/").at(-1),
+								project: ASSISTANT_FOLDER,
 							})}
 						</span>
 						<span className="flex gap-2">
@@ -486,16 +523,14 @@ function readShown() {
 	}
 }
 
-export function AssistantPill({ projects }: Readonly<{ projects: SyncedWorkspaceProject[] }>) {
+export function AssistantPill() {
 	const [shown, setShown] = useState(readShown);
 	const [focusSignal, setFocusSignal] = useState(0);
 	const [startPressed, setStartPressed] = useState(false);
-	const [params] = useSearchParams();
 	const monitor = useMonitorPanels();
 	const dock = useDock();
 	useSyncExternalStore(subscribeLeadership, leadershipVersion);
 	const leader = liveLeaders().at(-1);
-	const projectPath = params.get("project") ?? projects[0]?.projectPath ?? "";
 
 	const show = (next: boolean) => {
 		setShown(next);
@@ -503,13 +538,14 @@ export function AssistantPill({ projects }: Readonly<{ projects: SyncedWorkspace
 		if (next) setFocusSignal((signal) => signal + 1);
 		else if (leader?.assistant) void monitor.clear(leader.runId).catch(() => undefined);
 	};
+	useEffect(() => setCursorAway(!shown), [shown]);
 	useShortcut("toggle-assistant", () => show(!shown));
 	const liveRunId = leader?.runId;
 	useEffect(() => {
 		if (liveRunId) setStartPressed(false);
 	}, [liveRunId]);
 
-	if (!shown || (!leader && !projectPath)) return null;
+	if (!shown) return null;
 	const hide = () => show(false);
 	if (leader)
 		return (
@@ -522,13 +558,5 @@ export function AssistantPill({ projects }: Readonly<{ projects: SyncedWorkspace
 				onHide={hide}
 			/>
 		);
-	return (
-		<StartPill
-			projectPath={projectPath}
-			monitor={monitor}
-			dock={dock}
-			onStart={() => setStartPressed(true)}
-			onHide={hide}
-		/>
-	);
+	return <StartPill monitor={monitor} dock={dock} onStart={() => setStartPressed(true)} onHide={hide} />;
 }

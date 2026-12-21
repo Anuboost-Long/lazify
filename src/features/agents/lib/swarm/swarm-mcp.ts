@@ -2,6 +2,7 @@ import type { AgentServerRequest, AgentServerResponse } from "@/platform/agent-s
 import { markStage } from "@/shared/lib/agents/assistant-timing";
 
 import { handoffTool } from "../assistant/handoff/handoff-tool";
+import { monitorTools } from "../assistant/monitor/monitor-tools";
 import { assistantSayTool } from "../assistant/say/assistant-say";
 import { sessionTools } from "../assistant/sessions/session-tools";
 import { taskTools } from "../assistant/tasks/task-tools";
@@ -10,7 +11,7 @@ import { SWARM_GUIDE } from "./swarm-guide";
 import { callerFor, type Leader } from "./swarm-leaders";
 import { Refusal, swarmTools as swarmOnlyTools, type SwarmHost } from "./swarm-tools";
 
-const assistantTools = [...appTools, ...sessionTools, handoffTool, ...taskTools, assistantSayTool];
+const assistantTools = [...appTools, ...sessionTools, ...monitorTools, handoffTool, ...taskTools, assistantSayTool];
 const swarmTools = [...swarmOnlyTools, ...assistantTools];
 const leadOnly = new Set<string>(["swarm_summary", ...assistantTools.map((tool) => tool.name)]);
 

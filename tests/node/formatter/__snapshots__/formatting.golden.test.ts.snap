@@ -41,14 +41,26 @@ exports[`formatting golden > runs the same scenario on real folders > .prettierr
 
 exports[`formatting golden > runs the same scenario on real folders > JS config with a plugin: files 1`] = `
 {
-  "shout.lazy": "quiet words
+  "shout.lazy": "QUIET WORDS
 ",
-  "src/app.ts": "import { Panel } from "./Panel";
-import path from "node:path";
-import { translation } from "@/i18n/translation";
-import clsx from "clsx";
-export const x = {a:1,b:[1,2,3],  c: 'str'}
-export function f(a,b){return clsx(path.join(a,b), Panel, translation)}
+  "src/app.ts": "import path from "node:path"
+
+import { translation } from "@/i18n/translation"
+import clsx from "clsx"
+
+import { Panel } from "./Panel"
+export const x = {
+  a: 1,
+  b: [1, 2, 3],
+  c: "str",
+}
+export function f(a, b) {
+  return clsx(
+    path.join(a, b),
+    Panel,
+    translation,
+  )
+}
 ",
 }
 `;
@@ -63,11 +75,11 @@ exports[`formatting golden > runs the same scenario on real folders > JS config 
 {
   "configFile": "prettier.config.mjs",
   "failed": [],
-  "formatted": [],
-  "unchanged": [
+  "formatted": [
     "src/app.ts",
     "shout.lazy",
   ],
+  "unchanged": [],
 }
 `;
 

@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import clsx from "clsx";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { monitorLabels } from "@/features/agents/components/monitor/monitor-labels";
-import { monitorGrid, useMonitorWidth } from "@/features/agents/hooks/monitor-grid";
 import { translation } from "@/i18n/translation";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
@@ -19,7 +19,7 @@ import type {
 	MonitorPanelSize,
 } from "../hooks/use-monitor-panels";
 import { usePanelReorder } from "../hooks/use-panel-reorder";
-import { usePanelResize } from "../hooks/use-panel-resize";
+import { isHiddenAssistant } from "../lib/swarm/swarm-leaders";
 import { launchSwarm } from "../lib/swarm/swarm-plan";
 import { AgentMonitorPanel } from "./AgentMonitorPanel";
 import { AgentMonitorSlot } from "./AgentMonitorSlot";
@@ -27,6 +27,15 @@ import { MonitorModals } from "./monitor/MonitorModals";
 import { MonitorProjects, MonitorTasks, monitorProjects } from "./monitor/MonitorNavigation";
 import { SwarmLaunchModal } from "./monitor/SwarmLaunchModal";
 import { LeaderContact } from "./swarm/LeaderContact";
+
+const MONITOR_MIN_SLOTS = 6;
+
+const COLUMN_CLASS: Record<MonitorColumns, string> = {
+	auto: "grid-cols-1 md:grid-cols-2 2xl:grid-cols-3",
+	1: "grid-cols-1",
+	2: "grid-cols-1 md:grid-cols-2",
+	3: "grid-cols-1 md:grid-cols-3",
+};
 
 interface AgentMonitorGridProps {
 	projects: SyncedWorkspaceProject[];
@@ -44,7 +53,7 @@ interface AgentMonitorGridProps {
 	onClear: (runId: string) => void;
 
 	onSetSize: (runId: string, size: MonitorPanelSize) => void;
-	onSetDimensions: (runId: string, dimensions: MonitorPanelDimensions) => void;
+	onSetDimensions?: (runId: string, dimensions: MonitorPanelDimensions) => void;
 
 	onRename: (runId: string, title: string) => void;
 
@@ -78,7 +87,6 @@ export function AgentMonitorGrid({
 	onStart,
 	onClear,
 	onSetSize,
-	onSetDimensions,
 	onRename,
 	onReorder,
 	onTidyUp,
@@ -111,7 +119,6 @@ export function AgentMonitorGrid({
 	const gridRef = useRef<HTMLDivElement | null>(null);
 
 	const { draggingId, dropTargetId, startDrag } = usePanelReorder(onReorder);
-	const { resizing, startResize } = usePanelResize(onSetDimensions, gridRef);
 
 	const [pickingLayout, setPickingLayout] = useState(false);
 
@@ -120,15 +127,13 @@ export function AgentMonitorGrid({
 
 	const [launchingSwarm, setLaunchingSwarm] = useState(false);
 	const { projectPath, activeWorkspace, contact, leaders, visiblePanels } = scope;
-	const choices = monitorProjects(projects, panels);
+	const choices = monitorProjects(
+		projects,
+		panels.filter((panel) => !isHiddenAssistant(panel.runId) || panel.exited),
+	);
 	const project = choices.find((item) => item.projectPath === projectPath);
 	const launchProjects = projectPath ? projects.filter((item) => item.projectPath === projectPath) : projects;
 	const groups = new Map(workspaces.map((task) => [task.id, task]));
-	const width = useMonitorWidth(gridRef);
-	const grid = useMemo(
-		() => monitorGrid(width, columns, visiblePanels, resizing),
-		[width, columns, visiblePanels, resizing],
-	);
 
 	const openSizeChooser = useCallback((runId: string) => setSizingRunId(runId), []);
 	const openRenameDialog = useCallback((runId: string) => setRenamingRunId(runId), []);
@@ -137,6 +142,10 @@ export function AgentMonitorGrid({
 		setChoosing(true);
 	}, [restartSetup]);
 
+	const emptySlotNumbers = Array.from(
+		{ length: Math.max(MONITOR_MIN_SLOTS - visiblePanels.length, 1) },
+		(_, offset) => visiblePanels.length + offset + 1,
+	);
 	const sizingPanel = panels.find((panel) => panel.runId === sizingRunId) ?? null;
 	const renamingPanel = panels.find((panel) => panel.runId === renamingRunId) ?? null;
 
@@ -171,12 +180,13 @@ export function AgentMonitorGrid({
 						<button
 							type="button"
 							className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-text/5"
-							onClick={() =>
+							onClick={() => {
+								const template = gridRef.current && getComputedStyle(gridRef.current).gridTemplateColumns;
 								onTidyUp(
-									grid.columns,
+									template ? template.split(" ").length : 1,
 									visiblePanels.map((panel) => panel.runId),
-								)
-							}
+								);
+							}}
 						>
 							<UiIcon name="sparks" className="size-4 text-muted" />
 							{t(translation.Agents.MonitorTidy)}
@@ -217,9 +227,19 @@ export function AgentMonitorGrid({
 				/>
 			)}
 			<div className="flex min-h-0 flex-1">
-				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-3 pt-2 sm:pb-4">
-					<div ref={gridRef} style={grid.style} className="grid min-h-full content-start">
-						{visiblePanels.map((panel, index) => (
+				<div
+					tabIndex={0}
+					className="scroll-visible min-h-0 min-w-0 flex-1 overflow-y-auto pb-3 pr-3 pt-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:pb-4 [&::-webkit-scrollbar]:block [&::-webkit-scrollbar]:w-3"
+				>
+					<div
+						ref={gridRef}
+						className={clsx(
+							"grid gap-3",
+							visiblePanels.length === 0 ? "min-h-full grid-rows-1" : "auto-rows-88",
+							COLUMN_CLASS[columns],
+						)}
+					>
+						{visiblePanels.map((panel) => (
 							<AgentMonitorPanel
 								key={panel.id}
 								panel={panel}
@@ -229,7 +249,7 @@ export function AgentMonitorGrid({
 								busy={busyRunIds.has(panel.runId)}
 								workspaceName={panel.workspaceId ? groups.get(panel.workspaceId)?.name : undefined}
 								task={!!panel.workspaceId && groups.get(panel.workspaceId)?.kind === "task"}
-								placement={grid.placements[index]}
+								allowSpan={columns !== 1}
 								onSelect={onSelectPanel}
 								onPickSize={openSizeChooser}
 								onRename={openRenameDialog}
@@ -237,11 +257,16 @@ export function AgentMonitorGrid({
 								dragging={draggingId === panel.runId}
 								dropTarget={dropTargetId === panel.runId && draggingId !== panel.runId}
 								onDragStart={startDrag}
-								onResizeStart={startResize}
 							/>
 						))}
 
-						<AgentMonitorSlot invite={visiblePanels.length === 0} onAdd={openSetup} />
+						{visiblePanels.length === 0 ? (
+							<AgentMonitorSlot invite onAdd={openSetup} />
+						) : (
+							emptySlotNumbers.map((slot) => (
+								<AgentMonitorSlot key={slot} invite={false} index={slot} onAdd={openSetup} />
+							))
+						)}
 					</div>
 				</div>
 			</div>

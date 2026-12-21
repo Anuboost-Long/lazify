@@ -5,6 +5,7 @@ import { translation } from "@/i18n/translation";
 
 import { MAX_WAIT_MS } from "../app-control/controller";
 import { MAX_SCALE, type Region } from "../app-control/screenshot";
+import { refuseForbidden } from "../assistant/refuse-forbidden";
 import { requestApproval } from "./swarm-approval";
 import { isCurrentLeader } from "./swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "./swarm-tools";
@@ -52,7 +53,11 @@ const act = (
 		properties: { ...refProperty, ...properties },
 		required: ["ref", ...Object.keys(properties)],
 	},
-	run: async (args, host) => ({ result: await controlOf(host).act(required(args, "ref"), toAction(args)) }),
+	run: async (args, host) => {
+		const action = toAction(args);
+		if (action.kind === "type") refuseForbidden(action.text);
+		return { result: await controlOf(host).act(required(args, "ref"), action) };
+	},
 });
 
 async function approve(host: SwarmHost, message: string) {
@@ -234,6 +239,16 @@ export const appTools: SwarmTool[] = [
 			kind: "select",
 			value: required(args, "value"),
 		}),
+	),
+	act(
+		"app_set_slider",
+		"Set a slider (role slider in app_snapshot, such as Speech speed or Volume) to a number within its min, max and step. The user is asked first. A refusal explains why.",
+		{ value: { type: "number" } },
+		(args) => {
+			if (typeof args.value !== "number" || !Number.isFinite(args.value))
+				throw new Refusal('"value" must be a number.');
+			return { kind: "slider", value: args.value };
+		},
 	),
 	act(
 		"app_scroll",

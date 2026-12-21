@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { memo, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HandoffMenu } from "@/features/agents/components/handoff/HandoffMenu";
@@ -33,7 +33,7 @@ interface AgentMonitorPanelProps {
 	selected: boolean;
 	waiting: boolean;
 	busy?: boolean;
-	placement: CSSProperties;
+	allowSpan?: boolean;
 	dragging: boolean;
 	dropTarget: boolean;
 	onSelect: (runId: string) => void;
@@ -41,7 +41,6 @@ interface AgentMonitorPanelProps {
 	onRename: (runId: string) => void;
 	onClear: (runId: string) => void;
 	onDragStart: (runId: string, event: ReactPointerEvent) => void;
-	onResizeStart: (runId: string, event: ReactPointerEvent) => void;
 }
 
 export const AgentMonitorPanel = memo(function AgentMonitorPanel({
@@ -52,7 +51,7 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 	selected,
 	waiting,
 	busy,
-	placement,
+	allowSpan = true,
 	onSelect,
 	onPickSize,
 	onRename,
@@ -60,7 +59,6 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 	dragging,
 	dropTarget,
 	onDragStart,
-	onResizeStart,
 }: Readonly<AgentMonitorPanelProps>) {
 	const { t, i18n } = useTranslation();
 	const { runId } = panel;
@@ -86,11 +84,12 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 			aria-label={selected ? `${detail} — ${t(translation.Agents.MonitorTarget)}` : detail}
 			onMouseDownCapture={() => onSelect(runId)}
 			onFocusCapture={() => onSelect(runId)}
-			style={placement}
+			style={allowSpan && (panel.size === "tall" || panel.size === "large") ? { gridRow: "span 2" } : undefined}
 			className={clsx(
 				"@container relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-terminal",
 				"ring-1 ring-inset transition-opacity duration-150",
 				dropTarget ? "ring-2 ring-accent" : selected ? "ring-accent/60" : "ring-border",
+				allowSpan && (panel.size === "wide" || panel.size === "large") && "md:col-span-2",
 				dragging && "opacity-40",
 			)}
 		>
@@ -190,26 +189,6 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 					{panel.kind === "agent" && !panel.exited ? <AgentStarting runId={panel.runId} agent={panel.label} /> : null}
 				</div>
 			</div>
-
-			<button
-				type="button"
-				data-drag-through
-				onPointerDown={(event) => onResizeStart(runId, event)}
-				onClick={() => onPickSize(runId)}
-				title={t(translation.Agents.MonitorResize, {
-					size: t(SIZE_LABEL[panel.size]),
-				})}
-				aria-label={t(translation.Agents.MonitorResize, {
-					size: t(SIZE_LABEL[panel.size]),
-				})}
-				className={clsx(
-					"absolute bottom-0 right-0 z-20 flex h-7 w-7 items-end justify-end p-1",
-					"touch-none cursor-nwse-resize text-muted/50 transition-colors hover:text-accent",
-					"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-				)}
-			>
-				<span aria-hidden className="h-2.5 w-2.5 border-b-2 border-r-2 border-current" />
-			</button>
 		</div>
 	);
 });

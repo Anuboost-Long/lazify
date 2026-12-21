@@ -21,7 +21,7 @@ import {
 } from "@/shared/lib/environment/sub-projects";
 import type { PtySession } from "@/shared/types/sessions";
 
-import { clearAttentionOnSubmit, isAgentRun, isHiddenRun, isWaiting } from "./agents";
+import { clearAttentionOnSubmit, codexSessionIdsFor, isAgentRun, isHiddenRun, isWaiting } from "./agents";
 import { projectReader } from "./folders";
 import { killPty, listPtySessions, ptyWrite as writeToPty, startPty } from "./terminal";
 
@@ -134,7 +134,11 @@ export async function listSessions(): Promise<PtySession[]> {
 	const sessions = all.filter((_session, index) => !hidden[index]);
 	if (sessions.length === 0) return [];
 
-	const [ports, tree] = await Promise.all([scanListeningPorts(), buildProcessTree()]);
+	const [ports, tree, codexIds] = await Promise.all([
+		scanListeningPorts(),
+		buildProcessTree(),
+		codexSessionIdsFor(sessions).catch(() => new Map<string, string>()),
+	]);
 
 	return Promise.all(
 		sessions.map(async (session) => {
@@ -142,6 +146,7 @@ export async function listSessions(): Promise<PtySession[]> {
 
 			return {
 				...session,
+				sessionId: session.sessionId ?? codexIds.get(session.runId),
 				ports: ports
 					.filter((port) => descendants.has(port.pid))
 					.map((port) => ({ port: port.port, command: port.command, address: port.address })),

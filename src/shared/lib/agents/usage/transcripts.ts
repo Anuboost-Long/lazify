@@ -92,6 +92,7 @@ export function parseClaudeLine(line: string, slice: FileSlice): void {
 			timestamp?: string;
 			message?: {
 				id?: string;
+				model?: string;
 				usage?: {
 					input_tokens?: number;
 					output_tokens?: number;
@@ -111,14 +112,20 @@ export function parseClaudeLine(line: string, slice: FileSlice): void {
 		const cacheRead = usage.cache_read_input_tokens ?? 0;
 		const cacheWrite = usage.cache_creation_input_tokens ?? 0;
 
-		recordClaudeMessage(slice, entry.message?.id, timestamp, {
-			input,
-			output,
-			cacheRead,
-			cacheWrite,
-			total: input + output + cacheRead + cacheWrite,
-			messages: 1,
-		});
+		recordClaudeMessage(
+			slice,
+			entry.message?.id,
+			timestamp,
+			{
+				input,
+				output,
+				cacheRead,
+				cacheWrite,
+				total: input + output + cacheRead + cacheWrite,
+				messages: 1,
+			},
+			entry.message?.model,
+		);
 
 		if (!slice.lastActivity || timestamp > slice.lastActivity) {
 			slice.lastActivity = timestamp;

@@ -120,6 +120,7 @@ export function createVoiceRecorder(options?: {
 	let limitTimer: ReturnType<typeof setTimeout> | undefined;
 	let stopped: Promise<Blob> | null = null;
 	let starting = false;
+	let cancelledWhileStarting = false;
 	let tempPath: string | null = null;
 	let unwatch: (() => void) | undefined;
 
@@ -174,9 +175,14 @@ export function createVoiceRecorder(options?: {
 		async start() {
 			if (recorder || starting) throw new VoiceError({ kind: "failed" });
 			starting = true;
+			cancelledWhileStarting = false;
 
 			try {
 				stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+				if (cancelledWhileStarting) {
+					releaseMicrophone();
+					return;
+				}
 				recorder = new MediaRecorder(stream);
 				chunks = [];
 				recorder.addEventListener("dataavailable", (event) => {
@@ -224,6 +230,7 @@ export function createVoiceRecorder(options?: {
 		},
 
 		async cancel() {
+			cancelledWhileStarting = starting;
 			const active = recorder;
 			if (active && active.state !== "inactive") {
 				active.stop();

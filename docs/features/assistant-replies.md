@@ -31,6 +31,23 @@ looking at something else.
 - The assistant brief tells it to put every result and every question through
   `assistant_say`, never rely on its terminal, and to keep to one or two
   sentences.
+- Tone (2026-12-20): the brief also tells it to talk like a person (contractions,
+  short sentences, commas and dashes where it would pause, a little warmth), because a
+  flat report read aloud sounds monotone. A trained voice's variation (Piper
+  `noise_scale` and `noise_w`) can't be set from the app yet: Chain request 42.
+  Rendered samples of `ultron-ep60` at 0.667/0.8, 0.8/1.0 and 0.9/1.1 are the evidence;
+  the owner hasn't picked one. Not listened to in the running app.
+- Personality (2026-12-20): Settings > AI assistant > Personality has two text boxes,
+  "What it calls you" (a name or nickname, 40 characters) and "How it talks" (the
+  style in the user's own words, 300 characters), saved with the other assistant
+  settings (`personality`, `callMe`). `assistantBrief(settings)` in
+  `assistant-brief.ts` appends them to the brief after the rules, saying they change
+  tone and wording only; empty settings give the plain brief. Used by the three places
+  that pass the brief (start, promote, and Claude's `--append-system-prompt` in
+  `swarm-server.ts`). It applies the next time the assistant starts, not to a running
+  session. No character is built in: an Ultron-style or casual style is just text the
+  user types. 27 tests pass; the text boxes were not looked at in the running app and
+  the Khmer strings need review.
 
 ## Design
 
@@ -115,6 +132,56 @@ Status: built and unit-tested, not tried live.
 - Unverified: a real `chain dev` build with the flag, the download, audio
   playing in the window without a click, and how it sounds. The Chinese and
   Khmer strings need review. The loaded voice is freed after 60 seconds idle.
+- Playback (2026-12-18): Jarvis and Ultron are speakers 9 (`bm_george`) and
+  10 (`bm_lewis`) of the Kokoro pack `kokoro-int8-en-v0_19`, streamed one
+  sentence per chunk. Measured on an M3 Pro with the app's own engine build,
+  that pack makes audio about 1.6 times faster than it plays, so a short
+  first sentence ended up to 1.5 seconds before the next one existed.
+  `startDelay` in `voice-output.ts` now holds the first sentence back by the
+  estimated shortfall. Ultron's effect chain (`metallicChain`: 55 Hz ring
+  modulation, 14 ms feedback echo, playback at 0.92) is bypassed by giving
+  Ultron the `clean` style in `src/platform/tts.ts`; the chain is still in
+  the file. Not listened to in the running app.
+- Voice character (2026-12-19): that bypass left both voices as plain Kokoro
+  speakers, so neither sounded like its character. `VOICE_CHARACTERS` in
+  `voice-output.ts` is now the one table to tune: Jarvis is `polished`
+  (presence and air lift, a faint drifting double, a short room), Ultron is
+  `metallic` (played at 0.9 so it is slower and deeper, more body, soft
+  saturation, a stronger double, a quiet 9 ms resonance, a longer dark room).
+  The old chain it replaces was 55 Hz ring modulation at 0.45 mix, a 14 ms
+  echo at full level with 0.38 feedback, and playback at 0.92; the ring
+  modulation and the full-level echo were the "cheap filter" sound and are
+  gone. Each voice has an output level so it is as loud as the untreated
+  voice. Rendered offline in Chrome through the same chain with a macOS
+  British voice as input: no clipped samples, loudness within 1.5 dB of
+  untreated. Not listened to by a person and not tried with Kokoro in the
+  running app. The whole-recording fallback (used only when streaming cannot
+  start) still plays untreated.
+- Real Jarvis voice (2026-12-19, request 37): Jarvis is now a community
+  Piper voice (`jgkawell/jarvis`, medium, 22.05 kHz) with no effects, a
+  download the user starts in Settings like the Kokoro pack. It installs as
+  model `jarvis-piper` from three pinned parts: the author's `.onnx` and
+  `.onnx.json` at one commit, and sherpa-onnx's `espeak-ng-data.zip` for
+  pronunciation, so it does not depend on the Kokoro pack (about 72.6 MB in
+  all). Ultron stays Kokoro speaker 10 with the `metallic` chain: no Ultron
+  speech model exists. Hashes came from Hugging Face's and GitHub's own
+  listings and the 7 kB config; the voice itself was never downloaded here,
+  so installing and speaking with it is untried. The voice imitates a film
+  character and its training audio came from a game; whether to ship it to
+  other users is the owner's open decision.
+- Voices cleared (2026-12-19): the owner listened and rejected both. The
+  community Jarvis voice is distorted, in the app and in its author's own
+  samples, and Ultron was only a stock voice with effects. Jarvis, Ultron,
+  the Piper voice and the whole effect chain (`VOICE_CHARACTERS`,
+  `characterChain`, voice styles) are removed. Until request 38 ships (a
+  voice taken from a short reference recording), the list holds one plain
+  voice: George, Kokoro speaker 9 (`bm_george`), played untreated. A saved
+  choice of `jarvis` or `ultron` falls back to it. The playback and
+  first-sentence hold (`startDelay`) are unchanged. The bullets above from
+  2026-12-18 and 2026-12-19 describe code that no longer exists.
+- Imported voices (2026-12-19): Settings can import a cloned voice from a
+  `voice.json` plus a recording; it speaks through Pocket TTS with the pack's
+  seed. See `voice-import.md`.
 
 ## What shipped
 
@@ -156,6 +223,35 @@ approval through `requestAssistantApproval` while other leads still prompt.
 **Still unverified** — No live session has exercised the caption, timer,
 input focus or reply flow. The focus check and real desktop notification
 still need testing. The Chinese and Khmer wording still needs review.
+
+## Assistant settings
+
+Settings > AI assistant has two more blocks, saved together under
+`lazify.assistant-settings` by `lib/assistant/assistant-settings.ts`:
+
+- **Replies**: speech speed (0.5 to 2, passed to Chain `desktop.tts` as `speed`
+  and left out at 1), volume (0 to 100%, a master gain in `createVoiceOutput`
+  and `audio.volume` on the fallback player) and text replies. Speed and volume
+  apply from the next reply. With text replies off the info caption is hidden
+  only while spoken replies are on; questions always show.
+- **Assistant agent**: agent (Claude or Codex, which the assistant starts
+  with), model, and account. The model list follows the agent: Claude takes
+  Opus, Sonnet or Haiku as `--model`; Codex takes `gpt-6.3-astra`,
+  `gpt-6.2-sol` or `gpt-6-luna` as `-c model="…"` (a fixed list in
+  `assistant-settings.ts` taken from the local Codex model list, so it can go
+  stale; Default leaves the choice to the agent). A model that belongs to the
+  other agent is ignored. Accounts are those signed in to the chosen agent
+  (`listAccountDetails`), so an account with only Codex isn't offered for
+  Claude. Active account means whatever is chosen when the assistant starts, and
+  a removed account falls back to it. All three apply the next time the
+  assistant starts.
+
+Unit tests cover the store, the speed and volume reaching the engine and the
+output, the `--model` and Codex `model` arguments, the agent and account reaching `start`, the caption rule
+and the settings controls. Not tried in the running app: whether Pocket (the
+imported voices) honours `speed`, how the volume sounds, and starting the
+assistant under an account that has no login for the chosen agent (it shows
+that agent's login screen).
 
 ## How to change it
 

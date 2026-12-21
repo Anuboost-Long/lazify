@@ -23,11 +23,13 @@ export function SwarmAccess({
 	panels,
 	start,
 	promote,
+	refresh,
 }: Readonly<{
 	projects: SyncedWorkspaceProject[];
 	panels: readonly MonitorPanel[];
 	start: MonitorPanels["start"];
 	promote: MonitorPanels["promote"];
+	refresh: MonitorPanels["sync"];
 }>) {
 	const server = useSyncExternalStore(subscribeSwarmServer, swarmServerState);
 	const allowed = useSyncExternalStore(subscribeAllowed, allowedSnapshotNow);
@@ -45,6 +47,10 @@ export function SwarmAccess({
 	const selected = projects.find((project) => project.projectPath === path);
 	const lead = agents.find((agent) => agent.id === leadId) ?? agents[0];
 	const running = server.status === "running";
+
+	useEffect(() => {
+		if (open) void refresh();
+	}, [open, refresh]);
 
 	useEffect(() => {
 		if (!open || !running) return;

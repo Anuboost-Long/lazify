@@ -22,7 +22,6 @@ vi.mock("@/features/agents/hooks/use-monitor-panels", () => ({
 
 const { Agents } = translation;
 const text = (key: string) => i18n.t(key);
-const projects = [{ projectName: "p", projectPath: "/p" }] as never;
 const recorder = { start: vi.fn(async () => {}), stop: vi.fn(), cancel: vi.fn(async () => {}) };
 const ptyWrite = vi.fn();
 
@@ -45,7 +44,7 @@ function renderLive() {
 	const leader = reserveLeader("k", "claude", true).bind("run", "/p");
 	render(
 		<MemoryRouter>
-			<AssistantPill projects={projects} />
+			<AssistantPill />
 		</MemoryRouter>,
 	);
 	return leader;
@@ -103,6 +102,16 @@ it("keeps listening bars up while a caption is shown and the microphone is open"
 	});
 	expect(bars()).toHaveLength(5);
 	expect(orb().className).not.toContain("ring-success");
+});
+
+it("keeps one accessible name on the mic button, with the pressed state saying whether it is muted", async () => {
+	renderLive();
+	expect(mic().getAttribute("aria-pressed")).toBe("true");
+	expect(mic().getAttribute("aria-label")).toBe(text(Agents.AssistantMicOff));
+	await toggleMic();
+	expect(mic().getAttribute("aria-pressed")).toBe("false");
+	expect(mic().getAttribute("aria-label")).toBe(text(Agents.AssistantMicOff));
+	expect(mic().hasAttribute("title")).toBe(false);
 });
 
 it("muting leaves the assistant working and its caption up, and unmuting listens again in one press", async () => {

@@ -7,10 +7,11 @@ import UiIcon from "@/shared/ui/icons/UiIcon";
 interface AgentMonitorSlotProps {
 	/** With no sessions, the invitation occupies the canvas. */
 	invite: boolean;
+	index?: number;
 	onAdd: () => void;
 }
 
-export function AgentMonitorSlot({ invite, onAdd }: Readonly<AgentMonitorSlotProps>) {
+export function AgentMonitorSlot({ invite, index, onAdd }: Readonly<AgentMonitorSlotProps>) {
 	const { t } = useTranslation();
 
 	if (!invite) {
@@ -18,10 +19,20 @@ export function AgentMonitorSlot({ invite, onAdd }: Readonly<AgentMonitorSlotPro
 			<button
 				type="button"
 				onClick={onAdd}
-				className="col-span-full flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-border text-sm font-medium text-muted hover:border-accent/50 hover:bg-accent/5 hover:text-text focus-visible:outline-accent"
+				className="group relative flex h-full items-center justify-center rounded-lg border border-dashed border-border bg-soft/40 text-muted transition-colors hover:border-accent/50 hover:bg-accent/5 hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
 			>
-				<UiIcon name="plus" className="size-4" />
-				{t(translation.Agents.MonitorAddPanel)}
+				{index !== undefined && (
+					<span
+						aria-hidden
+						className="absolute left-3 top-3 font-mono text-[10px] leading-none text-muted/60 group-hover:opacity-0 group-focus-visible:opacity-0"
+					>
+						{String(index).padStart(2, "0")}
+					</span>
+				)}
+				<span className="flex items-center gap-2 text-sm font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
+					<UiIcon name="plus" className="size-4" />
+					{t(translation.Agents.MonitorAddPanel)}
+				</span>
 			</button>
 		);
 	}

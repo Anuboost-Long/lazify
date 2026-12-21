@@ -371,6 +371,51 @@ describe("platform agents", () => {
 		for (const handler of clickHandlers) handler(`agent-done:${runId}`);
 		expect(focusedRuns).toEqual([{ runId, projectPath: "/work/web" }]);
 	});
+
+	it("notifies when an agent fails in the background", async () => {
+		const { agents } = await load();
+		const { runId } = await agents.openAgentTerminal("claude", "/work/web");
+		focused = false;
+
+		fake.exit("t1", { code: 2, killed: false });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(notifications).toEqual([
+			{ id: `agent-exited:${runId}`, title: "Claude failed", body: "web exited with code 2." },
+		]);
+		expect(bounces).toBe(1);
+	});
+
+	it("notifies when an agent exits cleanly before finishing, but not when the user closes it", async () => {
+		const { agents } = await load();
+		const { runId } = await agents.openAgentTerminal("claude", "/work/web");
+		await agents.openAgentTerminal("claude", "/work/api");
+		focused = false;
+
+		fake.exit("t1", { code: 0, killed: false });
+		fake.exit("t2", { code: null, killed: true });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(notifications).toEqual([
+			{ id: `agent-exited:${runId}`, title: "Claude has stopped", body: "web ended before finishing a task." },
+		]);
+	});
+
+	it("doesn't add an exit notice after a finished turn was already reported", async () => {
+		vi.useFakeTimers();
+		const { agents } = await load();
+		await agents.openAgentTerminal("claude", "/work/web");
+		focused = false;
+
+		fake.print("t1", WORKING_FRAME);
+		vi.advanceTimersByTime(400);
+		fake.print("t1", IDLE_FRAME);
+		await vi.advanceTimersByTimeAsync(30_000);
+		fake.exit("t1", { code: 0, killed: false });
+		await vi.advanceTimersByTimeAsync(10);
+
+		expect(notifications.map((notification) => notification.title)).toEqual(["Claude is done"]);
+	});
 });
 
 describe("opt-in Codex swarm lead", () => {

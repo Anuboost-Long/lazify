@@ -18,6 +18,8 @@ export interface AgentRateLimitWindow {
 	usedPercent: number;
 	windowMinutes: number | null;
 	resetsAt: string | null;
+	/** What the window is limited to, such as one model. Absent for the account-wide window. */
+	scope?: string;
 }
 
 export interface AgentRateLimit {
@@ -77,6 +79,15 @@ export interface AgentUsageSummary {
 	blockBudget: number | null;
 	/** Null only when the agent has no transcripts at all to read a block from. */
 	sessionWindow: AgentSessionWindow | null;
+	/** Tokens per model family, largest week first. Only turns whose model is known. */
+	models?: AgentModelUsage[];
+}
+
+export interface AgentModelUsage {
+	name: string;
+	today: TokenTotals;
+	week: TokenTotals;
+	allTime: TokenTotals;
 }
 
 export interface LegacyUsageHistory {

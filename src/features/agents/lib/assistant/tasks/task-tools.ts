@@ -5,6 +5,7 @@ import { isCurrentLeader } from "../../swarm/swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "../../swarm/swarm-tools";
 import { trackHandoff } from "../notices/agent-notices";
 import type { TaskPort } from "../ports";
+import { refuseForbidden } from "../refuse-forbidden";
 
 type Args = Record<string, unknown>;
 const string = { type: "string" };
@@ -151,6 +152,7 @@ async function send(args: Args, host: SwarmHost, tasks: TaskPort) {
 	const built = await tasks.buildPrompt(task.id);
 	if (!built?.prompt.trim()) throw new Refusal("Empty task prompt. Check the task and its preset before sending.");
 	lead(host);
+	refuseForbidden(built.prompt);
 	const answer = await requestAssistantApproval(
 		leader,
 		{

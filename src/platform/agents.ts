@@ -95,9 +95,12 @@ async function alertWhenAway(id: string, title: string, body: string) {
 	await desktop.attention.requestAttention();
 }
 
+const assistantRuns = new Set<string>();
+const reportedDone = new Set<string>();
+
 const describe = (runId: string): AgentRunEvent | null => {
 	const run = runs.get(runId);
-	if (!run) return null;
+	if (!run || assistantRuns.has(runId)) return null;
 
 	return { runId, projectPath: run.projectPath, projectName: run.projectName, agentLabel: run.agentLabel };
 };
@@ -121,6 +124,7 @@ const detector = new AttentionDetector((runId) => {
 	const run = describe(runId);
 	if (!run) return;
 
+	reportedDone.add(runId);
 	for (const listener of doneListeners) listener(run);
 
 	void formatAfterTurn(run.projectPath).catch(() => undefined);
@@ -189,8 +193,20 @@ function watchAgents(): Promise<void> {
 			emitAttention(runId, waiting);
 		});
 
-		onScriptStatus(({ runId, status }) => {
+		onScriptStatus(({ runId, status, exitCode }) => {
 			if (status === "running") return;
+			const run = describe(runId);
+			// A null exit code means the user closed the run themselves, which needs no alert.
+			if (run && exitCode !== null && (exitCode !== 0 || !reportedDone.has(runId))) {
+				void alertWhenAway(
+					`agent-exited:${runId}`,
+					exitCode === 0 ? `${run.agentLabel} has stopped` : `${run.agentLabel} failed`,
+					exitCode === 0
+						? `${run.projectName} ended before finishing a task.`
+						: `${run.projectName} exited with code ${exitCode}.`,
+				);
+			}
+			reportedDone.delete(runId);
 			detector.forget(runId);
 			autopilot.forget(runId);
 			runs.delete(runId);
@@ -296,9 +312,56 @@ export async function openAgentTerminal(
 	});
 
 	remember(runId, projectPath, definition.label, hidden);
+	if (swarmLead?.assistant) assistantRuns.add(runId);
 	detector.track(runId);
 
 	return { runId };
+}
+
+const codexSessionIds = new Map<string, string>();
+const codexLookupAt = new Map<string, number>();
+const CODEX_LOOKUP_RETRY_MS = 10_000;
+const CODEX_START_SLACK_MS = 5_000;
+
+/** Codex session ids are UUIDv7: the first 48 bits are the creation time in ms. */
+const uuidV7Time = (id: string) =>
+	/^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id) ? Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16) : null;
+
+/** Codex can't be told its session id at launch, so give each open session the conversation created after it started. */
+export async function codexSessionIdsFor(
+	sessions: readonly { runId: string; projectPath: string; startedAt: string; sessionId?: string }[],
+): Promise<Map<string, string>> {
+	const tags = await ptySessionTags();
+	const unresolved = sessions.filter(
+		(session) =>
+			!session.sessionId &&
+			tags.get(session.runId)?.kind === AGENT_TAG &&
+			tags.get(session.runId)?.agentId === "codex" &&
+			!codexSessionIds.has(session.runId) &&
+			Date.now() - (codexLookupAt.get(session.runId) ?? 0) > CODEX_LOOKUP_RETRY_MS,
+	);
+	for (const projectPath of new Set(unresolved.map((session) => session.projectPath))) {
+		for (const session of unresolved)
+			if (session.projectPath === projectPath) codexLookupAt.set(session.runId, Date.now());
+		const open = sessions
+			.filter((session) => session.projectPath === projectPath && tags.get(session.runId)?.agentId === "codex")
+			.map((session) => ({ runId: session.runId, startedAt: Date.parse(session.startedAt) }));
+		const claimed = new Set(
+			sessions.filter((other) => other.projectPath === projectPath && other.sessionId).map((other) => other.sessionId),
+		);
+		const owned = new Map<string, string[]>();
+		for (const transcript of await listAccountSessions(projectPath).catch(() => [])) {
+			if (transcript.agentId !== "codex" || claimed.has(transcript.sessionId)) continue;
+			const createdAt = uuidV7Time(transcript.sessionId);
+			const owner = open
+				.filter((session) => session.startedAt <= (createdAt ?? Number.NaN) + CODEX_START_SLACK_MS)
+				.sort((left, right) => right.startedAt - left.startedAt)[0];
+			if (owner) owned.set(owner.runId, [...(owned.get(owner.runId) ?? []), transcript.sessionId]);
+		}
+		for (const [runId, ids] of owned)
+			codexSessionIds.set(runId, ids.sort((left, right) => (uuidV7Time(left) ?? 0) - (uuidV7Time(right) ?? 0))[0]);
+	}
+	return codexSessionIds;
 }
 
 export async function agentRunAccount(runId: string): Promise<string | null> {

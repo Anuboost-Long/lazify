@@ -1,10 +1,11 @@
-import { hidesValue, REDACTED, redactTokens } from "../../app-control/snapshot/redact";
+import { redactTokens } from "../../app-control/snapshot/redact";
 import { requestAssistantApproval } from "../../swarm/swarm-approval";
 import { isCurrentLeader, type Leader } from "../../swarm/swarm-leaders";
-import { SwarmScreen } from "../../swarm/swarm-screen";
 import { Refusal, type SwarmHost, type SwarmTool } from "../../swarm/swarm-tools";
+import { cleanTranscript } from "../log/assistant-log";
 import { trackHandoff, trackRead } from "../notices/agent-notices";
 import type { SessionPort } from "../ports";
+import { refuseForbidden } from "../refuse-forbidden";
 
 const string = { type: "string" };
 const page = 4000;
@@ -35,27 +36,11 @@ export function session(port: SessionPort, id: unknown, send = false) {
 	return found;
 }
 
-async function output(port: SessionPort, runId: string) {
-	const raw = await port.backlog(runId);
-	const screen = new SwarmScreen();
-	try {
-		screen.write(raw);
-		const field = document.createElement("input");
-		return screen
-			.text()
-			.split("\n")
-			.map((line) => {
-				field.name = line;
-				return hidesValue(field) ? REDACTED : redactTokens(line);
-			})
-			.join("\n");
-	} finally {
-		screen.dispose();
-	}
-}
+const output = async (port: SessionPort, runId: string) => cleanTranscript(await port.backlog(runId));
 
 export async function approve(leader: Leader, projectPath: string, projectName: string, message: string, carried = "") {
 	check(leader);
+	refuseForbidden(`${message}\n${carried}`);
 	const answer = await requestAssistantApproval(leader, { kind: "app", projectPath, projectName, message }, carried);
 	if (answer !== "approved")
 		throw new Refusal(`Approval ${answer}. Nothing was sent or started. Ask the user before retrying.`, projectPath);

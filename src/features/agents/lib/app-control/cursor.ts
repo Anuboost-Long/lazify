@@ -7,11 +7,16 @@ const hidden: CursorView = { target: null, caption: "" };
 
 let view = hidden;
 let takenOver = false;
+let away = false;
 const listeners = new Set<() => void>();
+
+function notify() {
+	for (const listener of listeners) listener();
+}
 
 function set(next: CursorView) {
 	view = next;
-	for (const listener of listeners) listener();
+	notify();
 }
 
 export const subscribeCursor = (listener: () => void) => {
@@ -22,6 +27,13 @@ export const subscribeCursor = (listener: () => void) => {
 };
 
 export const cursorView = () => view;
+
+export const cursorAway = () => away;
+
+export function setCursorAway(next: boolean) {
+	away = next;
+	set(hidden);
+}
 
 export const showCursor = (target: Element, caption: string) => {
 	takenOver = false;

@@ -1,6 +1,7 @@
 import { fileStat, readFileSlice } from "@/platform/folders";
 
 import {
+	CLAUDE_HISTORY_PARSER_VERSION,
 	CLAUDE_PARSER_VERSION,
 	CODEX_PARSER_VERSION,
 	type FileSlice,
@@ -146,11 +147,14 @@ export async function scanAgent(agentId: string, key: string, root: string, file
 	const history = Object.fromEntries(
 		Object.entries(agentCache).filter(
 			([path, slice]) =>
-				(compatible(slice) || (!claude && slice.codexParserVersion === 1)) &&
+				(compatible(slice) ||
+					(claude ? slice.claudeParserVersion === CLAUDE_HISTORY_PARSER_VERSION : slice.codexParserVersion === 1)) &&
 				(seen.has(path) || isTranscriptPath(root, path)),
 		),
 	);
-	const account = claude ? claudeAccount(history, seen, removed, since) : codexAccount(history, seen, since);
+	const account = claude
+		? claudeAccount(history, seen, removed, since)
+		: { ...codexAccount(history, seen, since), modelDaily: null };
 	pruneHourly(account.slices[0], cutoffHour);
 	account.uncertain ||= incomplete;
 	return account;

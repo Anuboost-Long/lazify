@@ -92,7 +92,7 @@ Matches the demo recording the user shared (a floating "Talk or type" pill):
   exact silence, or no `AudioContext`) a crossed-out microphone and a line
   saying so replace the bars. Muted, the logo carries a small crossed-out
   microphone.
-- Hover or keyboard focus opens one slim rounded bar: a borderless text field
+- A click on the logo (or keyboard focus on the bar) opens one slim rounded bar; a second click closes it and a drag never toggles it: a borderless text field
   ("Ask the assistant"), a **more** button, and one round action button
   (mute or unmute the microphone, send when there is text, play before the
   assistant has started). Muting drops the phrase in progress and leaves the
@@ -139,10 +139,10 @@ beyond it.
 | 7 280 characters, skip redundant notices | Done | `assistant-say.ts`; `agent-notices.ts` skips "finished" when nothing new was read. |
 | 8 End-of-speech pause | Done | `speech-gate.ts`: 1600 ms, dangling-word fragments held. A held fragment waits until more speech or a discard. |
 | 9 Vocabulary | Done | `ASSISTANT_VOCABULARY` goes to `desktop.speech.transcribe` (Chain request 35, delivered). The name corrections in `speech-gate.ts` stay for engines that report `vocabularyApplied: false`. Project names are not in the list yet. |
-| 10 Working state | Done | Orb pulse and a "Working" chip. |
+| 10 Working state | Done | Orb pulse and a "Working" chip that adds the current action while the cursor is acting ("Working: Clicking Settings"). Between actions it reads "Working". |
 | 11 to 13 Pill, hover controls, mic icon | Done | `AssistantPill.tsx`. |
 | 14 Above modals | Done | Top-layer popover; `ContextMenu` `container` prop, `Tooltip` mounts inside it. |
-| 15 Re-measure | Not done | Needs a live voice session. No before or after numbers exist. |
+| 15 Re-measure | Not done | Needs a live voice session. No before or after numbers exist, and none were invented. |
 
 Also shipped: the assistant's actions ask first when their text looks destructive
 (`assistant/safety/dangerous-text.ts`, a pattern list only), agent panels show
@@ -151,3 +151,59 @@ Working or Standing by, and a swarm lead is told when a worker goes quiet for
 
 Not verified live: the pill on screen, hover placement, captions, notifications,
 the trust prompt, any voice behaviour, and the Codex launch flags.
+
+## Finishing the gaps (2026-12-19)
+
+What changed after the audit, and what is still only a person's check.
+
+- **Status chip "Workin".** The chip sat in a column that wraps anywhere and scrolls
+  vertically, and flex children shrink there, so a squeezed chip wrapped its last
+  letter onto a second line that the column then clipped. Chips and bubbles now do
+  not shrink (`shrink-0`) and the chip never wraps (`whitespace-nowrap`, truncated
+  with an ellipsis if the action text is long). This is a reading of the code; it
+  was not reproduced in a running app.
+- **Reply text.** Captions are `text-sm` (the chip stays `text-xs`). A reply of 280
+  characters wraps inside the 340 px column and scrolls past half the window height.
+  The close button has a hover fill and the shared focus outline.
+- **Listening while working.** The microphone stays open while the assistant works,
+  and the orb shows the mic level while the work ring pulses. Only finished
+  utterances are sent. A request made while the assistant is working is queued in
+  the pill (`use-request-queue.ts`): shown as "Queued: ..." with a cancel button,
+  sent in order when the turn ends (the assistant's `assistant_say`, or Stop). The
+  assistant's own sends to other agents still go through the existing destructive
+  text approval, because that check lives in the assistant's tools, not in the
+  queue. If the assistant disappears, the queue goes with the pill.
+  - *Truncated mid-turn messages.* One code path loses words: a sentence ending in a
+    joining word ("... and", "... the") is held waiting for a continuation
+    (`joinSpeech`), and when no more speech came, or the recording was discarded, the
+    held part was dropped. A held fragment is now offered for sending when the next
+    recording hears nothing. Whether this was the cut the user saw is not confirmed;
+    it was not reproduced live.
+- **Start collapsing the bar (also the second press for the mic).** Start swaps the
+  start pill for the live pill, which are two components. State kept inside one of
+  them is lost in the swap: the open/closed flag of the bar and the listening flag
+  both started from "closed" and "muted" in the new pill. It was a bug, not intended.
+  The open flag now lives in `useDock()` above both pills, and the live pill starts
+  listening when Start was pressed (`startPressed` -> `startsListening`). Tests:
+  `assistant-pill-start.test.tsx`. This is read from the code and the existing tests;
+  the first buggy build is not in git history, so the original failure was not re-run.
+- **Mic button.** One accessible name, "Mute microphone", with `aria-pressed` true
+  when muted, and no differing tooltip. Stop current work is in the More menu, which
+  is keyboard reachable.
+- **Cursor.** The 10 s idle fade is removed: the cursor stays visible while the
+  assistant is live and the pill is not hidden.
+- **Agent finished.** Besides "done" and "needs you", a normal agent that exits with
+  a failure, or ends cleanly before finishing a task, raises one system notice when
+  the window is in the background. A run the user closed (no exit code) and a clean
+  exit after a reported finish raise none.
+- **Hidden assistant.** One check (`isHiddenAssistant`) keeps the assistant out of
+  the monitor wall and its project list; a second assistant cannot be reserved while
+  one is live or starting. The original cause of it appearing is not recorded in the
+  repo.
+- **Voice download.** The earlier failing download was never reproduced here (no
+  network access in this audit); its cause is unknown. What is pinned: downloads are
+  checked by size and SHA-256 and Chain removes a failed install, and the app only
+  lists a voice as downloaded when the model store reports it installed.
+- **Not done, left for the user:** the subtitle placed independently of the bar (the
+  captions still stack with the bar in one column; no rule says where else they
+  should go), and the before/after timings (step 15).

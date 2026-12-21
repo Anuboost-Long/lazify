@@ -1,7 +1,8 @@
 import { startAgentServer, stopAgentServer } from "@/platform/agent-server";
 import type { LaunchExtras } from "@/shared/lib/agents/launch-extras";
 
-import { ASSISTANT_BRIEF } from "../assistant/assistant-brief";
+import { assistantBrief } from "../assistant/assistant-brief";
+import { assistantSettings, modelFor } from "../assistant/assistant-settings";
 import { startAgentNotices } from "../assistant/notices/agent-notices";
 import { declineAllApprovals } from "./swarm-approval";
 import { isCurrentLeader, reserveLeader, type LeadLaunch, type Leader } from "./swarm-leaders";
@@ -77,6 +78,9 @@ const LEAD_WIRING: Record<string, (address: string, assistant: boolean) => strin
 					"features.skip_host_skill_discovery=true",
 					"-c",
 					'features.code_mode.direct_only_tool_namespaces=["mcp__lazify-swarm"]',
+					"-c",
+					'sandbox_mode="read-only"',
+					...(modelFor("codex") ? ["-c", `model=${JSON.stringify(modelFor("codex"))}`] : []),
 				]
 			: []),
 		"-c",
@@ -97,7 +101,8 @@ const LEAD_WIRING: Record<string, (address: string, assistant: boolean) => strin
 					"--tools",
 					"",
 					"--append-system-prompt",
-					ASSISTANT_BRIEF,
+					assistantBrief(assistantSettings()),
+					...(modelFor("claude") ? ["--model", modelFor("claude")] : []),
 				]
 			: []),
 		"--strict-mcp-config",

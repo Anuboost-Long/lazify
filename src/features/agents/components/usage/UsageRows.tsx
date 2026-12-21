@@ -28,6 +28,50 @@ export function Stat({ label, value, period }: Readonly<{ label: string; value: 
 	);
 }
 
+export function ModelRows({ models }: Readonly<{ models: NonNullable<AgentUsageSummary["models"]> }>) {
+	const { t } = useTranslation();
+	const periods = [
+		[t(translation.Agents.Today), "today"],
+		[t(translation.Agents.Week), "week"],
+		[t(translation.Agents.AllTime), "allTime"],
+	] as const;
+
+	return (
+		<table className="w-full border-b border-border text-left">
+			<thead>
+				<tr>
+					<th />
+					{periods.map(([label]) => (
+						<th key={label} className="py-1 font-normal">
+							<SmallText as="span" className="text-muted! text-[10px]">
+								{label}
+							</SmallText>
+						</th>
+					))}
+				</tr>
+			</thead>
+			<tbody>
+				{models.map((model) => (
+					<tr key={model.name}>
+						<th className="py-1 pr-2 font-normal">
+							<SmallText as="span" className="text-muted!">
+								{model.name}
+							</SmallText>
+						</th>
+						{periods.map(([label, period]) => (
+							<td key={label} className="py-1" title={model[period].total.toLocaleString()}>
+								<MonoText as="span" className="text-text! text-[11px]">
+									{formatTokens(model[period].total)}
+								</MonoText>
+							</td>
+						))}
+					</tr>
+				))}
+			</tbody>
+		</table>
+	);
+}
+
 type UsageHistory = AgentUsageSummary["history"];
 
 /** Keep calendar gaps empty. A single recorded day should occupy one column. */
@@ -303,7 +347,7 @@ export function LimitBar({
 			<div className="grid gap-3 @min-[25rem]:grid-cols-2">
 				{windows.map((window, index) => (
 					<LimitWindowRow
-						key={`${window.kind}-${window.windowMinutes}`}
+						key={`${window.kind}-${window.windowMinutes}-${window.scope ?? ""}`}
 						window={window}
 						source={source}
 						plan={index === 0 ? planType : null}
@@ -345,6 +389,7 @@ function LimitWindowRow({
 	const label = [
 		source === "reported" ? t(translation.Agents.LimitLeft) : t(translation.Agents.BudgetLeft),
 		windowLabel(window),
+		window.scope,
 		plan,
 	]
 		.filter(Boolean)

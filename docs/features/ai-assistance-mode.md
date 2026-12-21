@@ -219,7 +219,7 @@ authorization and a disposable project.
 Status: built, typechecked and unit-tested; not tried in a live session.
 
 - **Hidden.** The assistant's panel is filtered out of Live Monitor while its
-  session runs (`leaderFor(runId)?.assistant` in `use-monitor-panels.ts`). When
+  session runs (`isHiddenAssistant` in `swarm-leaders.ts`, used by `use-monitor-panels.ts` and the grid). When
   the session exits, the panel reappears, so a failed start such as Claude's
   folder-trust prompt stays visible instead of failing silently.
 - **One at a time, never restored.** The assistant's terminal is tagged

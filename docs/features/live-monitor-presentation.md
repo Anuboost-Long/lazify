@@ -14,10 +14,27 @@ navigation should identify the current page and name pinned shortcuts.
 
 Check narrow and wide monitors in a browser, including real xterm rendering,
 header dragging, minimum sizing, Tidy up, and continued sessions. Exercise
-keyboard and pointer labels. Keep layout math, swarm access, usage reporting,
+keyboard and pointer labels. Keep swarm access, usage reporting,
 and session lifecycle outside the change.
 
 In AgentMonitorPanel, center the status, size and clear controls as one group
 beside both lines of panel text. At a 1024×664 viewport, all three centers
 should be within one CSS pixel of the header midpoint. Long labels truncate
 before the controls. Size and clear must remain independent of header drag.
+
+## Wall scrolling
+
+AgentMonitorGrid uses a CSS grid with auto-rows-88. Below md all layouts
+show one column. From md, fixed layouts use the chosen count and Auto
+shows two columns, increasing to three at 2xl. Tidy up reads the rendered
+column count. Choosing 1 disables all spans. Otherwise Tall and Large
+span two rows, and Wide and Large span two columns from md.
+Free-form resizing is removed so saved pixel dimensions cannot override
+the selected layout or prevent panels from fitting the window. Older
+layouts still load with their dimensions ignored.
+
+AgentMonitorGrid keeps the navigation fixed and the panel rows in a single
+focusable vertical scroll area. Use the shared scroll-visible style and leave
+space beside terminals for wheel input. In normal and fullscreen views, a
+large panel must leave later rows reachable by pointer and keyboard without
+changing terminal scrollback. This requires no new SDK capability.

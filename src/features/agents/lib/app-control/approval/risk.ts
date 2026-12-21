@@ -13,6 +13,7 @@ export type ControlAction =
 	| { kind: "click" }
 	| { kind: "type"; text: string }
 	| { kind: "select"; value: string }
+	| { kind: "slider"; value: number }
 	| { kind: "scroll"; direction: "up" | "down" }
 	| { kind: "navigate" }
 	| { kind: "tab" }
@@ -39,6 +40,7 @@ export function classify(control: ControlInfo, action: ControlAction): Verdict {
 		case "toggle-expanded":
 			return "none";
 		case "type":
+		case "slider":
 			return "approve";
 		case "select":
 		case "click":

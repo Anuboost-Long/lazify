@@ -73,7 +73,7 @@ it("speaks a line with the installed voice and stops when it ends", async () => 
 	expect(tts.installVoice).not.toHaveBeenCalled();
 
 	await speak("Two tasks started.");
-	expect(tts.synthesizeSpeech).toHaveBeenCalledWith("Two tasks started.", "voice");
+	expect(tts.synthesizeSpeech).toHaveBeenCalledWith("Two tasks started.", "voice", 1);
 	expect(FakeAudio.played).toHaveLength(1);
 	expect(spokenReplies().speaking).toBe(true);
 
@@ -97,6 +97,7 @@ it("lets a newer line replace one that is playing or still being synthesized", a
 	tts.synthesizeSpeech.mockImplementationOnce(() => new Promise((resolve) => (finishSecond = resolve)));
 	const second = speak("Second.");
 	expect(FakeAudio.played[0].paused).toBe(true);
+	await vi.waitFor(() => expect(tts.synthesizeSpeech).toHaveBeenCalledTimes(2));
 
 	await speak("Third.");
 	finishSecond(new Uint8Array([2]));
@@ -112,6 +113,7 @@ it("stops reporting speech when the voice fails", async () => {
 	await speak("Done.");
 	expect(FakeAudio.played).toHaveLength(0);
 	expect(spokenReplies().speaking).toBe(false);
+	expect(spokenReplies().setup).toEqual({ step: "failed", reason: "voice" });
 });
 
 it("asks before downloading the voice, then downloads and turns on", async () => {
@@ -174,7 +176,7 @@ it("keeps the voice in use when another one is downloaded, and speaks with the o
 
 	chooseVoice("other");
 	await speak("Done.");
-	expect(tts.synthesizeSpeech).toHaveBeenCalledWith("Done.", "other");
+	expect(tts.synthesizeSpeech).toHaveBeenCalledWith("Done.", "other", 1);
 });
 
 it("keeps a failed download's reason on that voice only", async () => {

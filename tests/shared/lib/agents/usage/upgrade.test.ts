@@ -279,7 +279,7 @@ it("uses a lower corrected basis for both providers and leaves all old bytes unc
 	file.claudeMessages = {};
 	put(corrected, oldCursor);
 	expect((await reload(["claude"]))[0].allTime.total).toBe(15);
-	expect(JSON.parse(read(corrected)).agents["claude:default"][claude].claudeParserVersion).toBe(2);
+	expect(JSON.parse(read(corrected)).agents["claude:default"][claude].claudeParserVersion).toBe(3);
 	expect([read(cache), read(days)]).toEqual(before);
 });
 

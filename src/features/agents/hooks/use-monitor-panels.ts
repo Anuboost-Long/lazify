@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { sendWorkerInput } from "@/features/agents/lib/swarm/swarm-input";
 import {
 	isCurrentLeader,
+	isHiddenAssistant,
 	leaderFor,
 	matchingPanel,
 	reconcileLeaders,
@@ -674,7 +675,7 @@ export function useMonitorPanels() {
 	const { contact, leaders } = useLeadership(panels, activeWorkspace);
 	const members = panels.filter(
 		(panel) =>
-			!(leaderFor(panel.runId)?.assistant && !leaderFor(panel.runId)?.revealed && !panel.exited) &&
+			!isHiddenAssistant(panel.runId) &&
 			(!projectPath || panel.projectPath === projectPath) &&
 			(!activeWorkspace || panel.workspaceId === activeWorkspace.id),
 	);

@@ -20,10 +20,11 @@ export function monitorProjects(projects: Project[], panels: Project[]) {
 	return [...byPath.values()];
 }
 
-const choice = (selected: boolean) =>
+const choice = (selected: boolean, project = false) =>
 	clsx(
-		"shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
-		selected ? "bg-accent/15 text-accent" : "text-muted hover:bg-text/5 hover:text-text",
+		"shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+		!selected && "text-muted hover:bg-text/5 hover:text-text",
+		selected && (project ? "bg-accent/15 text-accent" : "bg-text/10 text-text"),
 	);
 
 export function MonitorProjects({
@@ -39,29 +40,32 @@ export function MonitorProjects({
 	return (
 		<nav
 			aria-label={t(translation.Agents.Projects)}
-			className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 py-1.5"
+			className="flex shrink-0 items-center gap-1 border-b border-border bg-soft px-3"
 		>
-			<button type="button" className={choice(!path)} aria-pressed={!path} onClick={() => select(null)}>
-				{monitorLabels(i18n.resolvedLanguage).all}
-			</button>
-			{projects.map(({ projectPath, projectName }) => {
-				const sameName = projects.some(
-					(other) => other.projectPath !== projectPath && other.projectName === projectName,
-				);
-				return (
-					<button
-						type="button"
-						key={projectPath}
-						title={projectPath}
-						className={choice(path === projectPath)}
-						aria-pressed={path === projectPath}
-						onClick={() => select(null, projectPath)}
-					>
-						{projectName || projectPath}{" "}
-						{sameName && <span className="ml-1 font-normal opacity-80">{projectPath}</span>}
-					</button>
-				);
-			})}
+			<span className="mr-2 shrink-0 text-xs font-medium text-muted">{t(translation.Agents.Projects)}</span>
+			<div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1.5">
+				<button type="button" className={choice(!path, true)} aria-pressed={!path} onClick={() => select(null)}>
+					{monitorLabels(i18n.resolvedLanguage).all}
+				</button>
+				{projects.map(({ projectPath, projectName }) => {
+					const sameName = projects.some(
+						(other) => other.projectPath !== projectPath && other.projectName === projectName,
+					);
+					return (
+						<button
+							type="button"
+							key={projectPath}
+							title={projectPath}
+							className={choice(path === projectPath, true)}
+							aria-pressed={path === projectPath}
+							onClick={() => select(null, projectPath)}
+						>
+							{projectName || projectPath}{" "}
+							{sameName && <span className="ml-1 font-normal opacity-80">{projectPath}</span>}
+						</button>
+					);
+				})}
+			</div>
 		</nav>
 	);
 }
@@ -113,50 +117,49 @@ export function MonitorTasks({
 	);
 	return (
 		<>
-			<nav
-				aria-label={labels.tasks}
-				className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 py-1"
-			>
-				<span className="mr-1 shrink-0 text-xs font-medium text-muted">{labels.tasks}</span>
-				<button
-					type="button"
-					className={choice(!active)}
-					aria-pressed={!active}
-					onClick={() => select(null, projectPath)}
-				>
-					{labels.allAgents}
-				</button>
-				{tasks.map((task) => (
-					<div key={task.id} className="flex shrink-0 items-center">
-						<button
-							type="button"
-							aria-pressed={active?.id === task.id}
-							className={choice(active?.id === task.id)}
-							onClick={() => select(task.id)}
-						>
-							{titles.get(task.id)}
-						</button>
-						<button
-							type="button"
-							aria-label={labels.remove + " · " + titles.get(task.id)}
-							title={labels.remove + " · " + titles.get(task.id)}
-							className="p-1.5 text-muted hover:text-error"
-							onClick={() => remove(task.id)}
-						>
-							<UiIcon name="xmark" className="size-3" />
-						</button>
-					</div>
-				))}
+			<div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 border-b border-border px-3 py-1">
+				<span className="text-xs font-medium text-muted">{t(translation.Agents.MonitorView)}</span>
+				<fieldset aria-label={labels.tasks} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+					<button
+						type="button"
+						className={choice(!active)}
+						aria-pressed={!active}
+						onClick={() => select(null, projectPath)}
+					>
+						{labels.allAgents}
+					</button>
+					{tasks.map((task) => (
+						<div key={task.id} className="flex shrink-0 items-center">
+							<button
+								type="button"
+								aria-pressed={active?.id === task.id}
+								className={choice(active?.id === task.id)}
+								onClick={() => select(task.id)}
+							>
+								{titles.get(task.id)}
+							</button>
+							<button
+								type="button"
+								aria-label={labels.remove + " · " + titles.get(task.id)}
+								title={labels.remove + " · " + titles.get(task.id)}
+								className="p-1.5 text-muted hover:text-error focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+								onClick={() => remove(task.id)}
+							>
+								<UiIcon name="xmark" className="size-3" />
+							</button>
+						</div>
+					))}
+				</fieldset>
 				<button
 					type="button"
 					aria-expanded={editing}
-					className="inline-flex shrink-0 items-center gap-1 px-2 py-1 text-xs font-medium text-accent hover:underline"
+					className="inline-flex shrink-0 items-center gap-1 px-2 py-1 text-xs font-medium text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
 					onClick={() => setEditing(!editing)}
 				>
 					<UiIcon name="plus" className="size-3" />
 					{labels.newTask}
 				</button>
-			</nav>
+			</div>
 			{editing && (
 				<form
 					className="flex max-h-36 shrink-0 flex-wrap items-center gap-3 overflow-y-auto border-b border-border bg-soft px-3 py-2 text-xs"

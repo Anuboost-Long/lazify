@@ -45,7 +45,6 @@ export function AgentMonitorWall({
 			onStart={monitor.start}
 			onClear={monitor.clear}
 			onSetSize={monitor.setSize}
-			onSetDimensions={monitor.setDimensions}
 			onRename={monitor.rename}
 			onReorder={monitor.reorder}
 			onTidyUp={(columns, runIds) => monitor.tidyUp(waitingRunIds, columns, runIds)}

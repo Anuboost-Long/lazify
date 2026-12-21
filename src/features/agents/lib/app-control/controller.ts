@@ -1,5 +1,5 @@
 import { requestApproval } from "../swarm/swarm-approval";
-import { act, bindRefSource, type Action } from "./actions";
+import { act, bindRefSource, sliderProblem, type Action } from "./actions";
 import { guardAction } from "./approval/adapter";
 import { hideCursor, showCursor, wasTakenOver } from "./cursor";
 import { listScreens, resolveScreen, type ScreenError, type ScreenInfo, type ScreenTarget } from "./screens";
@@ -20,7 +20,7 @@ export interface AppControl {
 	navigate(target: ScreenTarget): Promise<Navigation>;
 	look(): Screen;
 	screenshot(options?: ScreenshotOptions): Promise<Screenshot | null>;
-	act(ref: Ref, action: Action): Promise<{ outcome: ActionOutcome } & Screen>;
+	act(ref: Ref, action: Action): Promise<{ outcome: ActionOutcome; reason?: string } & Screen>;
 	wait(ms: number): Promise<Screen>;
 }
 
@@ -39,6 +39,15 @@ export const MAX_WAIT_MS = 5_000;
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const SLIDER_REASONS: Partial<Record<ActionOutcome, string>> = {
+	declined: "The user declined the change.",
+	"timed out": "The user didn't answer the approval request in time.",
+	interrupted: "The user took over the cursor.",
+	stale_ref: "The ref is out of date. Take a new app_snapshot.",
+	hidden: "The slider isn't visible.",
+	disabled: "The slider is disabled.",
+};
+
 const labelOf = (el: Element) =>
 	(el.getAttribute("aria-label") ?? el.getAttribute("title") ?? el.textContent ?? "").trim().slice(0, 80);
 
@@ -50,6 +59,8 @@ const captionFor = (action: Action, label: string) => {
 			return `Typing in ${label || "a field"}`;
 		case "select":
 			return `Choosing in ${label || "a list"}`;
+		case "slider":
+			return `Setting ${label || "a slider"}`;
 		case "scroll":
 			return `Scrolling ${action.direction}`;
 	}
@@ -131,8 +142,11 @@ export function createAppControl({ root, goTo, selectProject, tasksLabel }: AppC
 			}),
 		act: (ref, action) =>
 			inTurn(async () => {
-				const outcome = await run(ref, action);
-				return { outcome, ...look() };
+				const el = refs.get(ref);
+				const problem = action.kind === "slider" && el?.isConnected ? sliderProblem(el, action.value) : undefined;
+				const outcome = problem ? "refused" : await run(ref, action);
+				const reason = action.kind === "slider" ? (problem ?? SLIDER_REASONS[outcome]) : undefined;
+				return { outcome, ...(reason && { reason }), ...look() };
 			}),
 		wait: (ms) =>
 			inTurn(async () => {

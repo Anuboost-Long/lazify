@@ -2,7 +2,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { VOICES } from "@/platform/tts";
+import { listVoices } from "@/platform/tts";
 import type { ContextMenuItem } from "@/shared/ui/ContextMenu";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
@@ -33,7 +33,7 @@ export function useSpokenReplies() {
 				<div className="flex flex-col gap-1.5">
 					<span>
 						{t(translation.Agents.AssistantSpeakDownloadAsk, {
-							size: Math.round((VOICES.find((voice) => voice.id === voiceId)?.sizeBytes ?? 0) / 1_000_000),
+							size: Math.round((listVoices().find((voice) => voice.id === voiceId)?.sizeBytes ?? 0) / 1_000_000),
 						})}
 					</span>
 					<span className="flex gap-2">
@@ -60,5 +60,5 @@ export function useSpokenReplies() {
 		onSelect: enabled ? turnOffSpokenReplies : () => void turnOnSpokenReplies(),
 	};
 
-	return { speaking, prompt, notice, menuItem };
+	return { enabled, speaking, prompt, notice, menuItem };
 }

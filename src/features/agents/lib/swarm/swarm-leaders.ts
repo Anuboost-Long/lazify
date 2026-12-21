@@ -15,6 +15,7 @@ export type LeadLaunch = LeadExtras & {
 };
 
 interface Reservation {
+	assistant: boolean;
 	leader: Leader | null;
 	retired: Set<string>;
 }
@@ -36,7 +37,9 @@ export function subscribeLeadership(listener: () => void) {
 
 export function reserveLeader(key: string, agentId: string, assistant = false, revealed = false) {
 	if (!key || callers.has(key)) throw new Error("Ambiguous launch.");
-	const slot: Reservation = { leader: null, retired: new Set() };
+	if (assistant && [...callers.values()].some((held) => held.assistant))
+		throw new Error("An assistant is already running.");
+	const slot: Reservation = { assistant, leader: null, retired: new Set() };
 	callers.set(key, slot);
 	let pending = true;
 	return {
@@ -65,6 +68,10 @@ export function reserveLeader(key: string, agentId: string, assistant = false, r
 export const callerFor = (key: string) => callers.get(key)?.leader;
 export const leaderFor = (runId: string) => runs.get(runId);
 export const liveLeaders = () => [...runs.values()];
+export const isHiddenAssistant = (runId: string) => {
+	const leader = runs.get(runId);
+	return leader?.assistant === true && !leader.revealed;
+};
 export const isCurrentLeader = (leader: Leader) => runs.get(leader.runId) === leader;
 
 interface ListedPanel {

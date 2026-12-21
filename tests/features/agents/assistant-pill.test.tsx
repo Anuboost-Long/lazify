@@ -20,7 +20,6 @@ vi.mock("@/features/agents/hooks/use-monitor-panels", () => ({
 
 const { Agents } = translation;
 const text = (key: string) => i18n.t(key);
-const projects = [{ projectName: "p", projectPath: "/p" }] as never;
 
 beforeEach(() => {
 	vi.stubGlobal("lazify", {
@@ -41,7 +40,7 @@ afterEach(() => {
 const renderPill = () =>
 	render(
 		<MemoryRouter>
-			<AssistantPill projects={projects} />
+			<AssistantPill />
 		</MemoryRouter>,
 	);
 const press = (key: string, shift = false) =>
@@ -128,9 +127,15 @@ it("opens centred and clamps a saved position into the window", () => {
 	localStorage.setItem("lazify.assistant-dock", JSON.stringify({ x: 5000, y: -40 }));
 	renderPill();
 	expect(frame().style.left).toBe("952px");
-	expect(frame().style.top).toBe("8px");
+	expect(frame().style.top).toBe("48px");
 	fireEvent.keyDown(move(), { key: "ArrowLeft" });
 	expect(frame().style.left).toBe("936px");
+});
+
+it("keeps a saved position out of the title bar, where full screen can hide it", () => {
+	localStorage.setItem("lazify.assistant-dock", JSON.stringify({ x: 100, y: 10 }));
+	renderPill();
+	expect(frame().style.top).toBe("48px");
 });
 
 it("types into a lead that has not started a swarm, and fails closed once it is revoked", async () => {

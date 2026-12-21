@@ -71,6 +71,8 @@ export function useVoiceInput(deps: {
 		() => () => {
 			runRef.current += 1;
 			cancelRecorder();
+			// React's development double-mount keeps this ref, so a recording cancelled here must not block the next press.
+			if (phaseRef.current === "recording") phaseRef.current = "idle";
 		},
 		[cancelRecorder],
 	);
@@ -83,7 +85,10 @@ export function useVoiceInput(deps: {
 				if (run !== runRef.current) return;
 				recorderRef.current = null;
 				if (!transcript.heardSpeech || !transcript.text.trim()) {
-					move({ phase: "failed", failure: { kind: "nothing-heard" } });
+					const held = fragmentRef.current;
+					fragmentRef.current = "";
+					if (held) move({ phase: "review", text: correctSpeechVocabulary(held) });
+					else move({ phase: "failed", failure: { kind: "nothing-heard" } });
 					return;
 				}
 				const { fragment, text } = joinSpeech(fragmentRef.current, transcript.text);

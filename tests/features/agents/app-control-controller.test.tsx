@@ -25,6 +25,7 @@ function page() {
 		<button>Open settings</button>
 		<input type="text" aria-label="Name" value="Old">
 		<input type="password" aria-label="Password">
+		<input type="range" aria-label="Speech speed" min="0.5" max="2" step="0.1" value="1.2">
 		<select aria-label="Theme"><option>Dark</option></select>
 		<div style="overflow:auto;height:40px"><div style="height:200px">Details</div></div>
 	`;
@@ -148,4 +149,48 @@ it("lists valid keys for an unknown route and navigates by known key", async () 
 	expect(goTo).not.toHaveBeenCalled();
 	expect(await finish(control.navigate({ route: "settings" }))).toMatchObject({ ok: true, screen: "settings" });
 	expect(goTo).toHaveBeenCalledWith("/settings");
+});
+
+const speech = () => document.querySelector<HTMLInputElement>('input[type="range"]')!;
+
+it.each(["approved", "declined", "timed out"] as const)(
+	"gates a slider change when approval is %s",
+	async (decision) => {
+		const { control, ref } = page();
+		vi.mocked(requestApproval).mockResolvedValueOnce(decision);
+		const onInput = vi.fn();
+		speech().addEventListener("input", onInput);
+		const result = await finish(control.act(ref("Speech speed"), { kind: "slider", value: 1 }));
+		expect(requestApproval).toHaveBeenCalledWith(expect.objectContaining({ message: "Set Speech speed to 1" }));
+		if (decision === "approved") {
+			expect(result.outcome).toBe("ok");
+			expect(result.reason).toBeUndefined();
+			expect(speech().value).toBe("1");
+			expect(onInput).toHaveBeenCalledOnce();
+		} else {
+			expect(result.outcome).toBe(decision);
+			expect(result.reason).toMatch(/declined|didn't answer/);
+			expect(speech().value).toBe("1.2");
+			expect(onInput).not.toHaveBeenCalled();
+		}
+	},
+);
+
+it.each([
+	[3, /outside this slider's range of 0\.5 to 2/],
+	[0.25, /outside this slider's range/],
+	[1.05, /step of 0\.1/],
+])("refuses slider value %s with a reason and without asking", async (value, reason) => {
+	const { control, ref } = page();
+	const result = await finish(control.act(ref("Speech speed"), { kind: "slider", value }));
+	expect(result.outcome).toBe("refused");
+	expect(result.reason).toMatch(reason);
+	expect(requestApproval).not.toHaveBeenCalled();
+	expect(speech().value).toBe("1.2");
+});
+
+it("refuses a slider value on a control that is not a slider", async () => {
+	const { control, ref } = page();
+	const result = await finish(control.act(ref("Name"), { kind: "slider", value: 1 }));
+	expect(result).toMatchObject({ outcome: "refused", reason: "This control isn't a slider." });
 });

@@ -5,6 +5,7 @@ import prettier from "prettier";
 
 import type { FormatFailure, FormatOutcome, FormatterDefaults } from "../../src/shared/lib/formatting/types";
 import type { FormatRequest } from "../../src/shared/lib/formatting/worker-protocol";
+import { withResolvedPlugins } from "./config-plugins";
 import { readAliasPrefixes } from "./import-aliases";
 import { organizeImports } from "./organize-imports";
 import { isFormattable, readProjectFormatter } from "./project-formatter";
@@ -63,7 +64,7 @@ async function formatOne(
 
 		// The project's own config wins wherever it speaks. Only where it says
 		// nothing at all do the app's defaults apply.
-		const projectOptions = await prettier.resolveConfig(absolutePath);
+		const projectOptions = await withResolvedPlugins(await prettier.resolveConfig(absolutePath), absolutePath);
 		const sorted = aliasPrefixes ? organizeImports(source, absolutePath, aliasPrefixes) : source;
 
 		const formatted = await prettier.format(sorted, {
@@ -110,13 +111,7 @@ export async function formatFiles({
 	// in parallel only trades a wait nobody notices for a spike that stutters the
 	// window this runs in.
 	for (const relativePath of paths) {
-		const result = await formatOne(
-			projectPath,
-			relativePath,
-			defaults,
-			mode === "write",
-			aliasPrefixes,
-		);
+		const result = await formatOne(projectPath, relativePath, defaults, mode === "write", aliasPrefixes);
 
 		if (result === "formatted") outcome.formatted.push(relativePath);
 		else if (result === "unchanged") outcome.unchanged.push(relativePath);

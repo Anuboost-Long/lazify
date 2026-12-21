@@ -10,8 +10,20 @@ function remove(buckets: Record<string, TokenTotals>, key: string, prior: TokenT
 	if (!bucket.messages) delete buckets[key];
 }
 
+/** "claude-fable-5-2" is "Fable", the name the account's own limits use. Ids without a family are left out. */
+export function modelFamily(model: string) {
+	const family = /^claude-([a-z]+)/.exec(model)?.[1];
+	return family ? family[0].toUpperCase() + family.slice(1) : null;
+}
+
 /** A stream update replaces the preceding snapshot, including downward corrections. */
-export function recordClaudeMessage(slice: FileSlice, id: string | undefined, timestamp: string, totals: TokenTotals) {
+export function recordClaudeMessage(
+	slice: FileSlice,
+	id: string | undefined,
+	timestamp: string,
+	totals: TokenTotals,
+	model?: string,
+) {
 	const messages = (slice.claudeMessages ??= {});
 	const key = id ? "id:" + id : "line:" + (slice.anonymousCount = (slice.anonymousCount ?? 0) + 1);
 	const prior = messages[key];
@@ -21,7 +33,7 @@ export function recordClaudeMessage(slice: FileSlice, id: string | undefined, ti
 		remove(slice.hourly, hour, prior.totals);
 		if (!slice.hourly[hour]) delete slice.hourlyFirst[hour];
 	}
-	messages[key] = { timestamp, totals };
+	messages[key] = model ? { timestamp, totals, model } : { timestamp, totals };
 	record(slice, timestamp, totals);
 }
 
@@ -37,6 +49,7 @@ export function claudeAccount(
 	const messages = new Map<string, { message: ClaudeMessage; active: boolean; modified: number }>();
 	const current = emptySlice();
 	const daily: Record<string, TokenTotals> = {};
+	const modelDaily: Record<string, Record<string, TokenTotals>> = {};
 	const session = since ? emptyTotals() : null;
 	const cutoff = since ? Date.parse(since) : 0;
 	for (const [path, slice] of Object.entries(files)) {
@@ -84,15 +97,17 @@ export function claudeAccount(
 		}
 	}
 	for (const {
-		message: { timestamp, totals },
+		message: { timestamp, totals, model },
 		active,
 	} of messages.values()) {
 		const day = timestamp.slice(0, 10);
 		addTotals((daily[day] ??= emptyTotals()), totals);
+		const family = model && modelFamily(model);
+		if (family) addTotals(((modelDaily[family] ??= {})[day] ??= emptyTotals()), totals);
 		if (!active) continue;
 		record(current, timestamp, totals);
 		if (session && Date.parse(timestamp) >= cutoff) addTotals(session, totals);
 		if (!current.lastActivity || timestamp > current.lastActivity) current.lastActivity = timestamp;
 	}
-	return { slices: [current], daily, session, uncertain };
+	return { slices: [current], daily, modelDaily, session, uncertain };
 }

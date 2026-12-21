@@ -79,6 +79,7 @@ describe("app tools over swarm MCP", () => {
 			"app_screenshot",
 			"app_scroll",
 			"app_select",
+			"app_set_slider",
 			"app_snapshot",
 			"app_toggle_fullscreen",
 			"app_type",
@@ -129,12 +130,22 @@ describe("app tools over swarm MCP", () => {
 		["app_click", {}, { kind: "click" }],
 		["app_type", { text: " hello " }, { kind: "type", text: " hello " }],
 		["app_select", { value: "dark" }, { kind: "select", value: "dark" }],
+		["app_set_slider", { value: 1 }, { kind: "slider", value: 1 }],
 		["app_scroll", { direction: "down" }, { kind: "scroll", direction: "down" }],
 		["app_scroll", { direction: "up" }, { kind: "scroll", direction: "up" }],
 	] as const)("dispatches %s with %j", async (name, args, action) => {
 		const { call, fake } = setup();
 		expect((await call(name, { ref: "e3", ...args })).isError).toBe(false);
 		expect(fake.act.mock.calls).toEqual([["e3", action]]);
+	});
+
+	it("refuses a non-numeric slider value before acting", async () => {
+		const { call, fake } = setup();
+		expect(await call("app_set_slider", { ref: "e3", value: "1.0" })).toEqual({
+			isError: true,
+			text: '"value" must be a number.',
+		});
+		expect(fake.act).not.toHaveBeenCalled();
 	});
 
 	it("refuses invalid scroll directions before acting", async () => {

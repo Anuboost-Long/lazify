@@ -207,7 +207,7 @@ export function AppShell() {
 		<main className="flex h-screen bg-bg text-text">
 			<FailureToastHost />
 			<SwarmBridge projects={syncedWorkspaceProjects} />
-			<AssistantPill projects={syncedWorkspaceProjects} />
+			<AssistantPill />
 
 			{/* min-w-0 is load-bearing: without it this flex item cannot shrink below
           its content's min-content width, so any page holding one long

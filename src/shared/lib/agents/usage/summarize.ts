@@ -1,4 +1,10 @@
-import type { AgentRateLimit, AgentSessionWindow, AgentUsageSummary, TokenTotals } from "@/shared/types/agents";
+import type {
+	AgentModelUsage,
+	AgentRateLimit,
+	AgentSessionWindow,
+	AgentUsageSummary,
+	TokenTotals,
+} from "@/shared/types/agents";
 
 import type { ClaudeUtilization } from "../claude-usage-api";
 import { rateLimitWindow, toRateLimit as buildRateLimit } from "../rate-limit";
@@ -49,6 +55,8 @@ export interface SummarizeInput {
 	slices: FileSlice[];
 	/** Every day Lazify has stored, including ones the agent no longer keeps. */
 	storedDaily?: Record<string, TokenTotals> | null;
+	/** Per model family, the days of every turn whose model is known. */
+	modelDaily?: Record<string, Record<string, TokenTotals>> | null;
 	sessionTotals: TokenTotals | null;
 	weeklyBudget: number | null;
 	blockBudget: number | null;
@@ -98,6 +106,7 @@ export function summarize(input: SummarizeInput): AgentUsageSummary {
 		label,
 		slices,
 		storedDaily = null,
+		modelDaily = null,
 		sessionTotals,
 		weeklyBudget,
 		blockBudget,
@@ -131,6 +140,17 @@ export function summarize(input: SummarizeInput): AgentUsageSummary {
 		if (day >= historyStart) history.push({ date: day, total: totals.total });
 	}
 
+	const models: AgentModelUsage[] = Object.entries(modelDaily ?? {})
+		.map(([name, days]) => {
+			const usage = { name, today: days[today] ?? emptyTotals(), week: emptyTotals(), allTime: emptyTotals() };
+			for (const [day, totals] of Object.entries(days)) {
+				addTotals(usage.allTime, totals);
+				if (day >= weekStart) addTotals(usage.week, totals);
+			}
+			return usage;
+		})
+		.sort((left, right) => right.week.total - left.week.total || right.allTime.total - left.allTime.total);
+
 	history.sort((left, right) => left.date.localeCompare(right.date));
 
 	// The account's own live window beats the snapshot left in the transcripts,
@@ -144,7 +164,13 @@ export function summarize(input: SummarizeInput): AgentUsageSummary {
 
 	if (reported?.sevenDay && !weeklyExpired && typeof reported.sevenDay.utilization === "number") {
 		rateLimit = buildRateLimit(
-			[rateLimitWindow(reported.sevenDay.utilization, 7 * 24 * 60, reported.sevenDay.resets_at ?? null)],
+			[
+				rateLimitWindow(reported.sevenDay.utilization, 7 * 24 * 60, reported.sevenDay.resets_at ?? null),
+				...(reported.scopedWeekly ?? []).map(({ scope, utilization, resets_at }) => {
+					const window = rateLimitWindow(utilization, 7 * 24 * 60, resets_at ?? null);
+					return window && { ...window, scope };
+				}),
+			],
 			{ source: "reported", planType: null, observedAt: reported.observedAt },
 		);
 	}
@@ -172,6 +198,7 @@ export function summarize(input: SummarizeInput): AgentUsageSummary {
 		weeklyBudget,
 		blockBudget,
 		sessionWindow: sessionWindowFor(hourly, hourlyFirst, blockBudget, reported),
+		...(models.length ? { models } : {}),
 	};
 }
 

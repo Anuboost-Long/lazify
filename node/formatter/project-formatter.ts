@@ -4,6 +4,7 @@ import path from "node:path";
 import prettier from "prettier";
 
 import type { ProjectFormatter } from "../../src/shared/lib/formatting/types";
+import { withResolvedPlugins } from "./config-plugins";
 
 /**
  * What a project says about how it wants to be formatted.
@@ -45,8 +46,11 @@ export async function readProjectFormatter(projectPath: string): Promise<Project
 /** Whether this file is one the formatter can read, and is allowed to touch. */
 export async function isFormattable(projectPath: string, absolutePath: string): Promise<boolean> {
 	try {
+		const config = await withResolvedPlugins(await prettier.resolveConfig(absolutePath), absolutePath);
 		const info = await prettier.getFileInfo(absolutePath, {
 			ignorePath: ignoreFile(projectPath),
+			plugins: config?.plugins,
+			resolveConfig: false,
 		});
 
 		return !info.ignored && info.inferredParser !== null;

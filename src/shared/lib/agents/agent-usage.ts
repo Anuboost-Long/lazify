@@ -54,11 +54,8 @@ async function collectUsage(sinceIso?: string, agentIds?: string[]): Promise<Age
 	const budgets = await listAgentBudgets();
 	const agents: AgentUsageReport["agents"] = [];
 
-	// Live readers are authorized only for Default.
-	const [claudeLimits, codexLimits] = await Promise.all([
-		includes("claude") ? getClaudeUtilization() : null,
-		includes("codex") ? getCodexRateLimit() : null,
-	]);
+	// Claude limits are read per account; Codex's live reader is Default only.
+	const codexLimits = includes("codex") ? await getCodexRateLimit() : null;
 
 	for (const agentId of ["claude", "codex"]) {
 		if (!includes(agentId)) continue;
@@ -78,6 +75,7 @@ async function collectUsage(sinceIso?: string, agentIds?: string[]): Promise<Age
 			const {
 				slices,
 				daily: storedDaily,
+				modelDaily,
 				session: sessionTotals,
 				uncertain,
 			} = await scanAgent(agentId, key, root, files, sinceIso);
@@ -89,10 +87,11 @@ async function collectUsage(sinceIso?: string, agentIds?: string[]): Promise<Age
 					label: homes.length > 1 ? `${provider} · ${account}` : provider,
 					slices,
 					storedDaily,
+					modelDaily,
 					sessionTotals,
 					weeklyBudget: budgets[budgetKey] ?? null,
 					blockBudget: budgets[`${budgetKey}#5h`] ?? null,
-					reported: isDefault && claude ? claudeLimits : null,
+					reported: claude ? await getClaudeUtilization(accountId) : null,
 					liveRateLimit: isDefault && !claude ? codexLimits : null,
 				}),
 				...identity,

@@ -4,6 +4,7 @@ export type Action =
 	| { kind: "click" }
 	| { kind: "type"; text: string }
 	| { kind: "select"; value: string }
+	| { kind: "slider"; value: number }
 	| { kind: "scroll"; direction: "up" | "down" };
 
 export type Approval = { ref: Ref; action: Action };

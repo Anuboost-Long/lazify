@@ -22,7 +22,6 @@ vi.mock("@/features/agents/hooks/use-monitor-panels", () => ({
 
 const { Agents } = translation;
 const text = (key: string) => i18n.t(key);
-const projects = [{ projectName: "p", projectPath: "/p" }] as never;
 
 beforeEach(() => {
 	vi.stubGlobal("lazify", {
@@ -44,7 +43,7 @@ afterEach(() => {
 const renderPill = () =>
 	render(
 		<MemoryRouter>
-			<AssistantPill projects={projects} />
+			<AssistantPill />
 		</MemoryRouter>,
 	);
 

@@ -62,6 +62,7 @@
     "vitest": "^5.0.3"
   },
   "chain": {
+    "gpl": true,
     "readOnlyFolders": [
       "~/Library/Application Support/lazify",
       "~/.claude/projects",

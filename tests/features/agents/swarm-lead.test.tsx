@@ -91,7 +91,7 @@ it("requires a folder and forwards the grant only for the chosen lead", async ()
 	let start: ReturnType<typeof useMonitorPanels>["start"];
 	function Panel() {
 		start = useMonitorPanels().start;
-		return <SwarmAccess projects={projects} panels={[]} start={start} promote={vi.fn()} />;
+		return <SwarmAccess projects={projects} panels={[]} start={start} promote={vi.fn()} refresh={vi.fn()} />;
 	}
 	const view = render(<Panel />);
 	fireEvent.click(view.getByText("Swarm access"));
@@ -127,7 +127,9 @@ function stubAgents() {
 it("submits a task only on explicit launch and clears the submitted draft", async () => {
 	stubAgents();
 	const start = vi.fn(async () => "simulated-leader");
-	const view = render(<SwarmAccess projects={demoProjects} panels={[]} start={start} promote={vi.fn()} />);
+	const view = render(
+		<SwarmAccess projects={demoProjects} panels={[]} start={start} promote={vi.fn()} refresh={vi.fn()} />,
+	);
 	fireEvent.click(view.getByText("Swarm access"));
 	const launch = await view.findByRole("button", { name: "Launch Codex lead" });
 	fireEvent.click(view.getByRole("button", { name: "Working folder" }));
@@ -152,7 +154,9 @@ it("submits a task only on explicit launch and clears the submitted draft", asyn
 it("launches the agent chosen as lead, not a fixed one", async () => {
 	stubAgents();
 	const start = vi.fn(async () => "simulated-leader");
-	const view = render(<SwarmAccess projects={demoProjects} panels={[]} start={start} promote={vi.fn()} />);
+	const view = render(
+		<SwarmAccess projects={demoProjects} panels={[]} start={start} promote={vi.fn()} refresh={vi.fn()} />,
+	);
 	fireEvent.click(view.getByText("Swarm access"));
 	fireEvent.click(await view.findByRole("button", { name: "Claude" }));
 	fireEvent.click(view.getByRole("button", { name: "Working folder" }));

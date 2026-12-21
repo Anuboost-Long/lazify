@@ -22,7 +22,8 @@ vi.mock("@/platform/folders", () => ({
 }));
 vi.mock("@/shared/lib/agents/custom-agents-store", () => ({ listCustomAgents: async () => [] }));
 vi.mock("@/shared/lib/agents/claude-usage-api", () => ({
-	getClaudeUtilization: async () => ({ sevenDay: { utilization: 12 } }),
+	getClaudeUtilization: async (accountId = "default") =>
+		accountId === "default" ? { sevenDay: { utilization: 12 } } : null,
 }));
 vi.mock("@/shared/lib/agents/codex-usage-api", () => ({
 	getCodexRateLimit: async () => ({ source: "reported" }),

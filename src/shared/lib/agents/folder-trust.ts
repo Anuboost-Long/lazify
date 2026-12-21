@@ -1,4 +1,4 @@
-import { readTextFile } from "@/platform/folders";
+import { readTextFile, writeTextFile } from "@/platform/folders";
 
 import { agentHomes, DEFAULT_ACCOUNT_ID } from "./accounts-store";
 
@@ -13,12 +13,26 @@ function ancestors(path: string) {
 	return parts.map((_, index) => `/${parts.slice(0, parts.length - index).join("/")}`);
 }
 
-export async function claudeFolderTrust(accountId: string, projectPath: string): Promise<FolderTrust> {
+async function claudeConfigFile(accountId: string) {
 	const home = (await agentHomes("claude")).find((candidate) => candidate.accountId === accountId);
-	if (!home) return "unknown";
-
+	if (!home) return null;
 	// Default keeps its settings beside ~/.claude, not inside it.
-	const file = accountId === DEFAULT_ACCOUNT_ID ? `${home.folder}.json` : `${home.folder}/.claude.json`;
+	return accountId === DEFAULT_ACCOUNT_ID ? `${home.folder}.json` : `${home.folder}/.claude.json`;
+}
+
+export async function trustClaudeFolder(accountId: string, projectPath: string) {
+	const file = await claudeConfigFile(accountId);
+	if (!file) throw new Error("No Claude settings for this account.");
+	const raw = await readTextFile(file);
+	const config = raw === null ? {} : (JSON.parse(raw) as ClaudeConfig);
+	const projects = { ...config.projects };
+	projects[projectPath] = { ...projects[projectPath], hasTrustDialogAccepted: true };
+	await writeTextFile(file, JSON.stringify({ ...config, projects }, null, 2));
+}
+
+export async function claudeFolderTrust(accountId: string, projectPath: string): Promise<FolderTrust> {
+	const file = await claudeConfigFile(accountId);
+	if (!file) return "unknown";
 	try {
 		const raw = await readTextFile(file);
 		if (raw === null) return "untrusted";

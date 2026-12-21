@@ -36,3 +36,20 @@ saved layout. monitor-lifecycle.test.tsx checks xterm reuse and verifies
 that navigation alone issues no launch, input, stop or extra backlog request
 for the two cached runs. A native reload can still recreate renderers from
 the SDK backlog. This does not reissue the original launch instructions.
+
+## Tabs rework
+
+Projects and tasks looked like competing tab bars. MonitorNavigation now
+labels the project switcher and reserves its accent for the selected scope.
+A neutral filter group shows the current view. New task stays separate and
+reachable while the task choices scroll.
+
+```
+Projects    All activity   [Demo]   Other
+Demo (3)    Add panel   Start swarm   Tidy up   Grid layout   …
+View        [All agents]   Build ×   Review ×       + New task
+```
+
+AgentMonitorGrid retains the count and main toolbar. Check pressed states,
+selection and task actions in monitor-tabs.test.tsx. Screen appearance,
+keyboard focus and narrow-window scrolling remain unverified visually.

@@ -12,7 +12,7 @@ import { AgentGlyph } from "../AgentGlyph";
 import { railPanelShell, type RailPanelVariant } from "../rail-panel-shell";
 import { LegacyUsage } from "./LegacyUsage";
 import { formatTokens } from "./usage-format";
-import { BlockRow, LimitBar, Sparkline, Stat, UsageHistoryChart } from "./UsageRows";
+import { BlockRow, LimitBar, ModelRows, Sparkline, Stat, UsageHistoryChart } from "./UsageRows";
 import { useUsageProfile } from "./use-usage-profile";
 
 interface AgentUsagePanelProps {
@@ -267,6 +267,7 @@ function UsageStatistics({
 					) : null}
 				</div>
 			) : null}
+			{agent.models ? <ModelRows models={agent.models} /> : null}
 			<BlockRow agent={agent} />
 			<LimitBar agent={agent} onSetBudget={onSetBudget} />
 		</>
