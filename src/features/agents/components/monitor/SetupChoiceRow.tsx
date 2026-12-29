@@ -25,7 +25,7 @@ export function SetupChoiceRow({
 	const glyph = () => {
 		if (initial) {
 			return (
-				<BodyText as="span" className="text-inherit! text-sm font-semibold uppercase">
+				<BodyText as="span" className="text-inherit! text-sm font-semibold">
 					{initial}
 				</BodyText>
 			);
@@ -40,19 +40,18 @@ export function SetupChoiceRow({
 		<button
 			type="button"
 			onClick={onClick}
+			title={`${title} — ${subtitle}`}
 			className={clsx(
-				"group flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left",
-				"border-border bg-bg transition-colors duration-150",
-				"hover:border-accent/50 hover:bg-accent/6",
+				"group flex w-full items-center gap-3 px-2 py-3 text-left",
+				"transition-colors focus-visible:outline-2 focus-visible:outline-accent",
+				"hover:bg-text/5",
 			)}
 		>
 			<div
 				className={clsx(
-					"flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
+					"flex h-6 w-6 shrink-0 items-center justify-center",
 					"transition-colors duration-150",
-					emphasis
-						? "border-accent/25 bg-accent/10 text-accent"
-						: "border-border bg-soft text-muted group-hover:text-accent",
+					emphasis ? "text-accent" : "text-muted group-hover:text-accent",
 				)}
 			>
 				{glyph()}
@@ -61,7 +60,7 @@ export function SetupChoiceRow({
 			<div className="min-w-0 flex-1">
 				<BodyText className="truncate">{title}</BodyText>
 				{mono ? (
-					<MonoText as="span" className="mt-0.5 block truncate text-[10px] text-muted">
+					<MonoText as="span" className="mt-0.5 block truncate text-[11px] text-muted">
 						{subtitle}
 					</MonoText>
 				) : (

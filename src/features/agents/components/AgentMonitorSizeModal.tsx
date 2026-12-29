@@ -49,10 +49,7 @@ function SizePreview({ size }: Readonly<{ size: MonitorPanelSize }>) {
 			)}
 		>
 			{CELLS.map((cell, index) => (
-				<span
-					key={cell}
-					className={clsx("rounded-xs", SIZE_CELLS[size][index] ? "bg-accent/70" : "bg-text/10")}
-				/>
+				<span key={cell} className={clsx("rounded-xs", SIZE_CELLS[size][index] ? "bg-accent/70" : "bg-text/10")} />
 			))}
 		</div>
 	);
@@ -71,15 +68,15 @@ export function AgentMonitorSizeModal({
 			<div
 				className={clsx(
 					"w-104 max-w-[calc(100vw-2rem)] overflow-hidden",
-					"rounded-shell border border-border bg-soft shadow-panel",
+					"rounded-xl border border-border bg-soft shadow-panel",
 				)}
 			>
 				<div className="flex items-center justify-between gap-4 border-b border-border px-6 py-5">
 					<div className="min-w-0">
-						<OverlineText className="truncate text-muted">{panelLabel ?? ""}</OverlineText>
-						<SectionTitle className="mt-1 truncate text-2xl">
-							{t(translation.Agents.MonitorSizeTitle)}
-						</SectionTitle>
+						<OverlineText title={panelLabel ?? ""} className="truncate text-muted">
+							{panelLabel ?? ""}
+						</OverlineText>
+						<SectionTitle className="truncate text-xl">{t(translation.Agents.MonitorSizeTitle)}</SectionTitle>
 					</div>
 
 					<button
@@ -87,7 +84,7 @@ export function AgentMonitorSizeModal({
 						onClick={onClose}
 						aria-label={t(translation.GlobalTerm.Close)}
 						className={clsx(
-							"shrink-0 rounded-xl border border-border bg-bg p-2 transition-colors duration-150",
+							"shrink-0 rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5 transition-colors duration-150",
 							"text-muted hover:border-accent/30 hover:text-text",
 						)}
 					>
@@ -95,8 +92,10 @@ export function AgentMonitorSizeModal({
 					</button>
 				</div>
 
-				<div className="flex flex-col gap-2 px-6 py-5">
-					<CaptionText tone="muted">{t(translation.Agents.MonitorSizeDesc)}</CaptionText>
+				<div className="flex flex-col divide-y divide-border">
+					<CaptionText tone="muted" className="px-6 py-3">
+						{t(translation.Agents.MonitorSizeDesc)}
+					</CaptionText>
 
 					{MONITOR_PANEL_SIZES.map((size) => {
 						const selected = size === current;
@@ -111,11 +110,9 @@ export function AgentMonitorSizeModal({
 									onClose();
 								}}
 								className={clsx(
-									"flex items-center gap-3 rounded-2xl border px-4 py-3 text-left",
+									"flex items-center gap-3 px-6 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 									"transition-colors duration-150",
-									selected
-										? "border-accent/50 bg-accent/6"
-										: "border-border bg-bg hover:border-accent/50 hover:bg-accent/6",
+									selected ? "bg-accent/6" : "hover:bg-text/5",
 								)}
 							>
 								<SizePreview size={size} />

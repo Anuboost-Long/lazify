@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
-import { OverlineText, SectionTitle } from "@/shared/typography";
+import { SectionTitle } from "@/shared/typography";
 import { TextInput } from "@/shared/ui/form/FormInput";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
@@ -67,16 +67,23 @@ export function AgentMonitorSetupModal({
 	const [query, setQuery] = useState("");
 
 	const [scripts, setScripts] = useState<Record<string, string> | null>(null);
+	const [scriptsFailed, setScriptsFailed] = useState(false);
 
 	useEffect(() => {
 		if (!open || stage !== "script" || !project) return;
 
 		let cancelled = false;
 		setScripts(null);
+		setScriptsFailed(false);
 
-		void globalThis.lazify.listScripts(project.projectPath).then((result) => {
-			if (!cancelled) setScripts(result);
-		});
+		void globalThis.lazify.listScripts(project.projectPath).then(
+			(result) => {
+				if (!cancelled) setScripts(result);
+			},
+			() => {
+				if (!cancelled) setScriptsFailed(true);
+			},
+		);
 
 		return () => {
 			cancelled = true;
@@ -117,6 +124,7 @@ export function AgentMonitorSetupModal({
 		modalStage,
 		visibleProjects,
 		visibleScripts,
+		scriptsFailed,
 		searchable,
 	]);
 
@@ -125,18 +133,16 @@ export function AgentMonitorSetupModal({
 			<div
 				className={clsx(
 					"flex max-h-[min(44rem,88vh)] w-[640px] max-w-[calc(100vw-2rem)] flex-col",
-					"overflow-hidden rounded-2xl border border-border bg-soft shadow-panel",
+					"overflow-hidden rounded-xl border border-border bg-soft shadow-panel",
 					"motion-safe:transition-[height] motion-safe:duration-240 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)]",
 					"motion-reduce:transition-none",
 				)}
 				style={height === null ? undefined : { height }}
 			>
 				<header ref={headerRef} className="shrink-0 border-b border-border px-5 pb-4 pt-4">
-					<div className="flex items-start justify-between gap-4">
-						<div className="flex min-w-0 items-start gap-3">
-							{modalStage === firstStage ? (
-								<span aria-hidden className="mt-0.5 h-9 w-9 shrink-0" />
-							) : (
+					<div className="flex items-center justify-between gap-4">
+						<div className="flex min-w-0 items-center gap-3">
+							{modalStage === firstStage ? null : (
 								<button
 									type="button"
 									onClick={() => {
@@ -149,7 +155,7 @@ export function AgentMonitorSetupModal({
 									}}
 									aria-label={t(translation.GlobalTerm.Back)}
 									className={clsx(
-										"mt-0.5 shrink-0 rounded-lg border border-border bg-bg p-2",
+										"mt-0.5 shrink-0 rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5",
 										"text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text",
 									)}
 								>
@@ -158,8 +164,9 @@ export function AgentMonitorSetupModal({
 							)}
 
 							<div className="min-w-0">
-								<OverlineText className="text-muted">{t(translation.Agents.LiveMonitor)}</OverlineText>
-								<SectionTitle className="mt-1 truncate text-2xl">{title}</SectionTitle>
+								<SectionTitle title={title} className="truncate text-xl">
+									{title}
+								</SectionTitle>
 							</div>
 						</div>
 
@@ -168,7 +175,7 @@ export function AgentMonitorSetupModal({
 							onClick={handleClose}
 							aria-label={t(translation.GlobalTerm.Close)}
 							className={clsx(
-								"shrink-0 rounded-lg border border-border bg-bg p-2",
+								"shrink-0 rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5",
 								"text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text",
 							)}
 						>
@@ -215,6 +222,7 @@ export function AgentMonitorSetupModal({
 								projects={visibleProjects}
 								project={project}
 								scripts={scripts}
+								scriptsFailed={scriptsFailed}
 								visibleScripts={visibleScripts}
 								query={query}
 								onPickProject={(candidate) => {

@@ -89,6 +89,7 @@ export function useDock() {
 			drag.current = null;
 		},
 		onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+			dragged.current = false;
 			const step = {
 				ArrowLeft: { x: -NUDGE, y: 0 },
 				ArrowRight: { x: NUDGE, y: 0 },

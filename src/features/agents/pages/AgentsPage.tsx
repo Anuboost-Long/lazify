@@ -3,22 +3,31 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PageActions } from "@/app/components/PageChrome";
+import { ChatMode } from "@/features/agent-chat/components/ChatMode";
+import type { ChatSelection } from "@/features/agent-chat/components/workspace/ChatWorkspace";
+import { ModeSwitch } from "@/features/agent-chat/components/workspace/ModeSwitch";
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { AlreadySyncedError } from "@/shared/hooks/lazify-store/use-workspace-projects";
+import { useShortcut } from "@/shared/hooks/use-shortcuts";
+import type { ConversationSummary } from "@/shared/lib/agents/chat/contract";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { CodeQualityActionsProvider, type CodeQualityActions } from "@/shared/ui/code/diagnostics/quality-actions";
 import type { CodeSelectionAction, CodeSelectionContext } from "@/shared/ui/code/menu/code-selection";
 import { CodeSelectionActionsProvider } from "@/shared/ui/code/menu/selection-actions";
 import { IconButton } from "@/shared/ui/IconButton";
+import { reportFailure } from "@/shared/ui/toast/failure-toast";
 import { Toast } from "@/shared/ui/toast/Toast";
 import { Tour, useFirstTimeTour, type TourStep } from "@/shared/ui/Tour";
 
 import { AgentFileModal } from "../components/AgentFileModal";
+import { AgentMonitorRail } from "../components/AgentMonitorRail";
 import { AgentMonitorWall } from "../components/AgentMonitorWall";
 import { AgentNoProjectState } from "../components/AgentNoProjectState";
 import { AgentRailPanels } from "../components/AgentRailPanels";
 import type { AgentRailTab } from "../components/AgentTabBar";
 import { AgentWorkspace } from "../components/AgentWorkspace";
+import { monitorLabels } from "../components/monitor/monitor-labels";
 import { SendToAgentDialog, type AgentPayload } from "../components/send-to-agent";
 import { SwarmAccess } from "../components/swarm/SwarmAccess";
 import { useAgentTerminals, useFocusAgentRun } from "../hooks/agent-terminals";
@@ -27,6 +36,7 @@ import { useAgentActivity } from "../hooks/use-agent-activity";
 import { useAgentBranch } from "../hooks/use-agent-branch";
 import { useAgentChanges } from "../hooks/use-agent-changes";
 import { useAgentUsage } from "../hooks/use-agent-usage";
+import { useAgentsView } from "../hooks/use-agents-view";
 import { useAutopilot } from "../hooks/use-autopilot";
 import { useMonitorPanels } from "../hooks/use-monitor-panels";
 import { usePreviewUrl } from "../hooks/use-preview-url";
@@ -55,7 +65,7 @@ export function AgentsPage({
 	activeProjectPath,
 	onActiveProjectChange,
 }: Readonly<AgentsPageProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 
 	const projectPath = resolveAgentProjectPath(projects, activeProjectPath);
 	const setProjectPath = onActiveProjectChange;
@@ -75,8 +85,28 @@ export function AgentsPage({
 
 	const [previewOpen, setPreviewOpen] = useState(false);
 
+	const [agentsView, setAgentsView] = useAgentsView();
+	const chatting = agentsView === "chat";
+	useShortcut("switch-agent-view", () => setAgentsView(chatting ? "monitor" : "chat"));
+	const [chatChoice, setChatChoice] = useState<ChatSelection>({ projectPath, conversationId: null });
+	const chatSelection = projects.some((project) => project.projectPath === chatChoice.projectPath)
+		? chatChoice
+		: { projectPath, conversationId: null };
+
 	const monitorProjectPath = monitorPanels.target?.projectPath ?? "";
-	const railProjectPath = monitorMode ? monitorProjectPath : projectPath;
+	const wallProjectPath = chatting ? chatSelection.projectPath : monitorProjectPath;
+	const targetRunId = monitorPanels.target?.runId ?? null;
+	// An open side panel follows the selected panel, but stays on its project when that panel closes.
+	const [railSource, setRailSource] = useState({ runId: targetRunId, projectPath: monitorProjectPath });
+	if (railSource.runId !== targetRunId) {
+		const closed = railSource.runId !== null && !monitorPanels.panels.some(({ runId }) => runId === railSource.runId);
+		setRailSource({
+			runId: targetRunId,
+			projectPath: railTab && closed ? railSource.projectPath : monitorProjectPath,
+		});
+	}
+	const followedPath = monitorMode ? wallProjectPath : projectPath;
+	const railProjectPath = railTab && !chatting ? railSource.projectPath : followedPath;
 
 	const { sessionChanges, loading, refresh, resetBaseline } = useAgentChanges(railProjectPath, railTab === "changes");
 
@@ -92,7 +122,7 @@ export function AgentsPage({
 	const { status: gitStatus, refresh: refreshBranch } = useAgentBranch(projectPath);
 	const focusAgentRun = useFocusAgentRun();
 	const [revealRunId, setRevealRunId] = useAtom(revealRunIdAtom);
-	const terminalLinks = useTerminalLinks(projectPath);
+	const terminalLinks = useTerminalLinks(chatting ? chatSelection.projectPath : projectPath);
 	const {
 		availableAgents,
 		openAgentIds,
@@ -124,7 +154,7 @@ export function AgentsPage({
 
 	const syncMonitor = monitorPanels.sync;
 	useEffect(() => {
-		void (monitorMode ? syncMonitor() : syncSessions());
+		(monitorMode ? syncMonitor() : syncSessions()).catch(() => undefined);
 	}, [monitorMode, syncMonitor, syncSessions]);
 
 	const setMonitorTarget = monitorPanels.setTarget;
@@ -132,8 +162,12 @@ export function AgentsPage({
 		if (!revealRunId) return;
 
 		if (monitorMode) {
-			setMonitorTarget(revealRunId);
+			setAgentsView("monitor");
 			setRevealRunId(null);
+			// It may have been opened elsewhere, so the wall doesn't have it yet.
+			void syncMonitor()
+				.catch(() => undefined)
+				.then(() => setMonitorTarget(revealRunId));
 			return;
 		}
 
@@ -143,7 +177,17 @@ export function AgentsPage({
 		setProjectPath(terminal.projectPath);
 		focusAgentRun(revealRunId);
 		setRevealRunId(null);
-	}, [revealRunId, monitorMode, allTerminals, focusAgentRun, setMonitorTarget, setProjectPath, setRevealRunId]);
+	}, [
+		revealRunId,
+		monitorMode,
+		allTerminals,
+		focusAgentRun,
+		syncMonitor,
+		setMonitorTarget,
+		setProjectPath,
+		setRevealRunId,
+		setAgentsView,
+	]);
 
 	const isScriptRunning = Boolean(scriptTerminal) && !scriptTerminal?.exited;
 
@@ -162,7 +206,8 @@ export function AgentsPage({
 
 	const monitorRunId = monitorPanels.target?.runId ?? null;
 	const terminalRunId = activeTerminal?.runId ?? null;
-	const activeRunId = monitorMode ? monitorRunId : terminalRunId;
+	const wallRunId = chatting ? null : monitorRunId;
+	const activeRunId = monitorMode ? wallRunId : terminalRunId;
 
 	const sendToTerminal = activeRunId ? (text: string) => globalThis.lazify.ptyWrite(activeRunId, text) : null;
 
@@ -235,7 +280,7 @@ export function AgentsPage({
 						}
 					: {
 							title: t(translation.Workspace.SyncFailed),
-							message: error instanceof Error ? error.message : t(translation.Workspace.SyncError),
+							message: errorMessage(error, t(translation.Workspace.SyncError)),
 						},
 			);
 		} finally {
@@ -244,14 +289,15 @@ export function AgentsPage({
 	};
 
 	const toggleRail = (tab: AgentRailTab) => {
+		setRailSource({ runId: targetRunId, projectPath: monitorProjectPath });
 		setRailTab((current) => (current === tab ? null : tab));
 	};
 
 	const pickPath = sendToTerminal ? () => void pickPathForTerminal() : null;
 
 	const hasProjects = projects.length > 0;
-	const showMonitorWall = hasProjects && monitorMode;
-	const monitorTour = useFirstTimeTour("agents-monitor", hasProjects && monitorMode);
+	const showMonitorWall = hasProjects && monitorMode && !chatting;
+	const monitorTour = useFirstTimeTour("agents-monitor", showMonitorWall);
 	const step = (target: string, title: string, body: string, values?: Record<string, string>): TourStep => ({
 		target,
 		title: t(title),
@@ -264,6 +310,8 @@ export function AgentsPage({
 	];
 	const branches = gitStatus?.isGitRepo ? gitStatus.branches : [];
 
+	const labels = monitorLabels(i18n.resolvedLanguage);
+	const reportStartFailure = () => reportFailure(labels.startFailed, labels.startFailedDesc);
 	const railPanels = (
 		<AgentRailPanels
 			railTab={railTab}
@@ -273,12 +321,15 @@ export function AgentsPage({
 			projects={projects}
 			scriptTerminal={scriptTerminal}
 			runnableScript={runnableScript}
-			onStartScript={runProject}
-			onRestartScript={() => void restartProject()}
+			onStartScript={() => void runProject().catch(reportStartFailure)}
+			onRestartScript={() => void restartProject().catch(reportStartFailure)}
 			onStopScript={() => {
-				void stopProject().then((removed) => {
-					if (removed) setRailTab(null);
-				});
+				void stopProject().then(
+					(removed) => {
+						if (removed) setRailTab(null);
+					},
+					() => reportFailure(labels.closeFailed, labels.closeFailedDesc),
+				);
 			}}
 			changes={sessionChanges}
 			changesLoading={loading}
@@ -290,6 +341,7 @@ export function AgentsPage({
 			onOpenRun={(entry) => {
 				setRailTab(null);
 				if (monitorMode) {
+					setAgentsView("monitor");
 					monitorPanels.setTarget(entry.runId);
 					return;
 				}
@@ -300,7 +352,7 @@ export function AgentsPage({
 			autopilotProjectEnabled={autopilot.projectEnabled}
 			onToggleAutopilot={autopilot.setEnabled}
 			onToggleAutopilotProject={autopilot.setProjectEnabled}
-			onSendToTerminal={sendToTerminal}
+			onSendToTerminal={railProjectPath === followedPath ? sendToTerminal : null}
 			previewOpen={previewOpen}
 			previewUrl={detectedPreviewUrl}
 			previewRunning={isScriptRunning}
@@ -311,6 +363,17 @@ export function AgentsPage({
 			onSetBudget={setBudget}
 		/>
 	);
+
+	const openInMonitor = (conversation: ConversationSummary) => {
+		setAgentsView("monitor");
+		const { runId } = conversation;
+		if (runId) void syncMonitor().then(() => setMonitorTarget(runId));
+	};
+
+	const openChatFile = async (path: string) => {
+		const absolutePath = await terminalLinks.resolveFilePath(path);
+		if (absolutePath) terminalLinks.openFilePath(absolutePath, null);
+	};
 
 	const qualityActions: CodeQualityActions = {
 		fix: (findings) => {
@@ -346,6 +409,13 @@ export function AgentsPage({
 
 					{hasProjects && (
 						<PageActions>
+							<div className="shrink-0">
+								<ModeSwitch
+									mode={agentsView}
+									onModeChange={setAgentsView}
+									needsYou={Object.keys(waitingByRunId).length}
+								/>
+							</div>
 							<SwarmAccess
 								projects={projects}
 								panels={monitorPanels.panels}
@@ -353,17 +423,19 @@ export function AgentsPage({
 								promote={monitorPanels.promote}
 								refresh={monitorPanels.sync}
 							/>
-							<IconButton
-								icon="chat-question"
-								data-tour="agent-tour"
-								title={t(translation.Agents.ShowTour)}
-								aria-label={t(translation.Agents.ShowTour)}
-								onClick={monitorTour.startTour}
-							/>
+							{!chatting && (
+								<IconButton
+									icon="chat-question"
+									data-tour="agent-tour"
+									title={t(translation.Agents.ShowTour)}
+									aria-label={t(translation.Agents.ShowTour)}
+									onClick={monitorTour.startTour}
+								/>
+							)}
 						</PageActions>
 					)}
 
-					{monitorTour.touring && monitorMode && <Tour steps={monitorSteps} onClose={monitorTour.endTour} />}
+					{monitorTour.touring && showMonitorWall && <Tour steps={monitorSteps} onClose={monitorTour.endTour} />}
 
 					{!hasProjects && (
 						<AgentNoProjectState agents={availableAgents} syncing={syncing} onSync={() => void handleSyncProject()} />
@@ -443,6 +515,31 @@ export function AgentsPage({
 							activityUnread={activityUnread}
 							onPickPath={pickPath}
 							onOpenConsole={() => void globalThis.lazify.openTerminal(railProjectPath)}
+						/>
+					)}
+
+					{hasProjects && chatting && (
+						<ChatMode
+							projects={projects}
+							agents={availableAgents}
+							selection={chatSelection}
+							onSelectionChange={setChatChoice}
+							rail={
+								<AgentMonitorRail
+									vertical
+									railTab={railTab}
+									onToggleRail={toggleRail}
+									targetLabel={
+										projects.find((project) => project.projectPath === chatSelection.projectPath)?.projectName ?? null
+									}
+									changeCount={sessionChanges.length}
+									activityUnread={activityUnread}
+									onPickPath={pickPath}
+									onOpenConsole={() => void globalThis.lazify.openTerminal(railProjectPath)}
+								/>
+							}
+							onOpenInMonitor={openInMonitor}
+							onOpenFile={(path) => void openChatFile(path)}
 						/>
 					)}
 

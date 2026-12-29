@@ -1,4 +1,5 @@
 import { appDataPath, readTextFile, writeTextFile } from "@/platform/folders";
+import { inTurn } from "@/shared/lib/in-turn";
 
 /**
  * User-defined agents, persisted alongside the app's other data.
@@ -34,17 +35,21 @@ function slug(input: string): string {
 		.replace(/^-|-$/g, "");
 }
 
-export async function listCustomAgents(): Promise<CustomAgent[]> {
-	try {
-		const parsed = JSON.parse((await readTextFile(await storeFilePath())) ?? "") as CustomAgent[];
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
+async function readStored(): Promise<CustomAgent[]> {
+	const parsed: unknown = JSON.parse((await readTextFile(await storeFilePath())) ?? "[]");
+	return Array.isArray(parsed) ? (parsed as CustomAgent[]) : [];
 }
 
-async function writeAll(agents: CustomAgent[]): Promise<void> {
-	await writeTextFile(await storeFilePath(), JSON.stringify(agents, null, 2));
+export const listCustomAgents = (): Promise<CustomAgent[]> => readStored().catch(() => []);
+
+const oneChangeAtATime = inTurn();
+
+/** A file that can't be read is left as it is, so a change never replaces every agent with none. */
+function update(change: (agents: CustomAgent[]) => CustomAgent[]): Promise<void> {
+	return oneChangeAtATime(async () => {
+		const changed = change(await readStored());
+		await writeTextFile(await storeFilePath(), JSON.stringify(changed, null, 2));
+	});
 }
 
 export async function getCustomAgent(id: string): Promise<CustomAgent | null> {
@@ -52,29 +57,25 @@ export async function getCustomAgent(id: string): Promise<CustomAgent | null> {
 }
 
 export async function addCustomAgent(input: CustomAgentInput): Promise<CustomAgent> {
-	const agents = await listCustomAgents();
-	const taken = new Set(agents.map((agent) => agent.id));
 	// `custom-` prefix keeps generated ids clear of the built-in agent ids.
 	const base = `custom-${slug(input.label) || "agent"}`;
 
-	let id = base;
-	let index = 2;
-	while (taken.has(id)) {
-		id = `${base}-${String(index)}`;
-		index += 1;
-	}
-
 	const agent: CustomAgent = {
-		id,
+		id: base,
 		label: input.label.trim(),
 		command: input.command.trim(),
 		...(input.image ? { image: input.image } : {}),
 	};
 
-	await writeAll([...agents, agent]);
+	await update((agents) => {
+		const taken = new Set(agents.map(({ id }) => id));
+		for (let index = 2; taken.has(agent.id); index += 1) agent.id = `${base}-${String(index)}`;
+
+		return [...agents, agent];
+	});
 	return agent;
 }
 
 export async function removeCustomAgent(id: string): Promise<void> {
-	await writeAll((await listCustomAgents()).filter((agent) => agent.id !== id));
+	await update((agents) => agents.filter((agent) => agent.id !== id));
 }

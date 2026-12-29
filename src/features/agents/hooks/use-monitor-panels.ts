@@ -13,6 +13,8 @@ import {
 } from "@/features/agents/lib/swarm/swarm-leaders";
 import type { WorkerReady } from "@/features/agents/lib/swarm/swarm-plan";
 import { adoptSwarms, trackedSwarm } from "@/features/agents/lib/swarm/swarm-runs";
+import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import { scriptLabel } from "@/shared/lib/environment/sub-projects";
 import {
@@ -25,12 +27,14 @@ import {
 	rebindRun,
 } from "@/shared/terminal";
 import { overflowScreens, readingShape, routineWork } from "@/shared/terminal/terminal-pool";
+import { reportFailure } from "@/shared/ui/toast/failure-toast";
 
 import { useLeadership } from "../components/swarm/LeaderContact";
 import {
 	loadWallLayout,
 	nextWallOrder,
 	panelWorkspaceId,
+	placePanels,
 	pruneLayout,
 	reconcileSelection,
 	registerSession,
@@ -86,7 +90,10 @@ export interface MonitorPanel {
 const layoutAtom = atom<MonitorWallLayout>(loadWallLayout());
 const panelsAtom = atom<MonitorPanel[]>([]);
 // The page and SwarmBridge can list concurrently against the same wall.
-const listingVersionAtom = atom(0);
+const retiredRunsAtom = atom<readonly string[]>([]);
+const latestListingAtom = atom<{ id: number; done?: Promise<void> }>({ id: 0 });
+
+const closingRuns = new Map<string, Promise<void>>();
 
 function toPanel(
 	session: { runId: string; scriptName: string; projectPath: string; projectName: string; sessionId?: string },
@@ -138,9 +145,12 @@ function dropEmptyWorkspaces(layout: MonitorWallLayout) {
 
 export function useMonitorPanels() {
 	const store = useStore();
-	const invalidateListings = useCallback(() => {
-		store.set(listingVersionAtom, (version) => version + 1);
-	}, [store]);
+	const retireRun = useCallback(
+		(runId: string) => {
+			store.set(retiredRunsAtom, (retired) => [...retired, runId]);
+		},
+		[store],
+	);
 	const [layout, setLayout] = useAtom(layoutAtom);
 	const [panels, setPanels] = useAtom(panelsAtom);
 
@@ -180,65 +190,83 @@ export function useMonitorPanels() {
 	}, [commitLayout, store]);
 	useEffect(() => () => clearTimeout(emptyTabTimer.current), []);
 
-	const sync = useCallback(async () => {
-		invalidateListings();
-		const version = store.get(listingVersionAtom);
-		const [sessions, agents] = await Promise.all([globalThis.lazify.listSessions(), globalThis.lazify.listAgents()]);
-		if (version !== store.get(listingVersionAtom)) return;
+	const list = useCallback(
+		async (id: number): Promise<void> => {
+			const alreadyRetired = store.get(retiredRunsAtom).length;
+			const [listed, agents] = await Promise.all([globalThis.lazify.listSessions(), globalThis.lazify.listAgents()]);
+			const latest = store.get(latestListingAtom);
+			if (latest.id !== id) return latest.done;
+			// Panels closed or replaced meanwhile make this answer too old to drop or revive any, but not to add new ones.
+			const retired = store.get(retiredRunsAtom).slice(alreadyRetired);
+			const outdated = retired.length > 0;
+			const sessions = listed.filter((session) => !retired.includes(session.runId));
 
-		const stored = loadWallLayout();
-		const current = store.get(panelsAtom);
-		// Before discovery, an empty list cannot distinguish a cold bridge from
-		// an empty wall. Keep placements only, never create panels from storage.
-		if (!sessions.length && !current.length) {
-			setLayout(stored);
-			// Still empty after a while means no session survived, so leftover task tabs can go.
-			if (Object.keys(stored.workspaces ?? {}).length) scheduleEmptyTabCheck();
-			return;
-		}
-
-		const live = new Set(sessions.map((session) => session.runId));
-		const retained = current.filter((panel) => !live.has(panel.runId) && (panel.exited || isRestarting(panel.runId)));
-		for (const panel of retained) live.add(panel.runId);
-		for (const id of Object.keys(stored.refs)) {
-			if (isRestarting(id)) live.add(id);
-		}
-		const pruned = pruneLayout(stored, live);
-		for (const { runId, projectPath } of sessions) {
-			const ref = pruned.refs[runId];
-			if (ref?.workspaceId && !panelWorkspaceId(pruned, projectPath, ref.workspaceId)) {
-				pruned.refs[runId] = { ...ref, workspaceId: undefined };
+			const stored = loadWallLayout();
+			const current = store.get(panelsAtom);
+			// Before discovery, an empty list cannot distinguish a cold bridge from
+			// an empty wall. Keep placements only, never create panels from storage.
+			if (!sessions.length && !current.length) {
+				setLayout(stored);
+				// Still empty after a while means no session survived, so leftover task tabs can go.
+				if (Object.keys(stored.workspaces ?? {}).length) scheduleEmptyTabCheck();
+				return;
 			}
-		}
 
-		if (sessions.length) scheduleEmptyTabCheck();
-
-		const next = sessions
-			.map((session) =>
-				toPanel(
-					session,
-					agents,
-					pruned.refs[session.runId]?.size ?? "default",
-					pruned.refs[session.runId]?.title,
-					pruned.refs[session.runId]?.dimensions,
-					pruned.refs[session.runId]?.workspaceId,
-					pruned.refs[session.runId]?.swarmRole,
-				),
-			)
-			.concat(retained)
-			.sort(
-				(left, right) =>
-					(pruned.refs[left.runId]?.order ?? Number.MAX_SAFE_INTEGER) -
-					(pruned.refs[right.runId]?.order ?? Number.MAX_SAFE_INTEGER),
+			const live = new Set(sessions.map((session) => session.runId));
+			const retained = current.filter(
+				(panel) => !live.has(panel.runId) && (outdated || panel.exited || isRestarting(panel.runId)),
 			);
+			for (const panel of retained) live.add(panel.runId);
+			for (const id of Object.keys(stored.refs)) {
+				if (isRestarting(id)) live.add(id);
+			}
+			const pruned = pruneLayout(stored, live);
+			for (const { runId, projectPath } of sessions) {
+				const ref = pruned.refs[runId];
+				if (ref?.workspaceId && !panelWorkspaceId(pruned, projectPath, ref.workspaceId)) {
+					pruned.refs[runId] = { ...ref, workspaceId: undefined };
+				}
+			}
 
-		reconcileLeaders(next);
-		setPanels(next);
-		commitLayout(reconcileSelection(pruned, next));
-	}, [commitLayout, invalidateListings, scheduleEmptyTabCheck, setLayout, setPanels, store]);
+			if (sessions.length) scheduleEmptyTabCheck();
+
+			const next = sessions
+				.map((session) =>
+					toPanel(
+						session,
+						agents,
+						pruned.refs[session.runId]?.size ?? "default",
+						pruned.refs[session.runId]?.title,
+						pruned.refs[session.runId]?.dimensions,
+						pruned.refs[session.runId]?.workspaceId,
+						pruned.refs[session.runId]?.swarmRole,
+					),
+				)
+				.concat(retained)
+				.sort(
+					(left, right) =>
+						(pruned.refs[left.runId]?.order ?? Number.MAX_SAFE_INTEGER) -
+						(pruned.refs[right.runId]?.order ?? Number.MAX_SAFE_INTEGER),
+				);
+
+			reconcileLeaders(next);
+			setPanels(next);
+			commitLayout(reconcileSelection(pruned, next));
+		},
+		[commitLayout, scheduleEmptyTabCheck, setLayout, setPanels, store],
+	);
+
+	/** Settles once the wall shows a listing at least as new as this call. */
+	const sync = useCallback(() => {
+		const id = store.get(latestListingAtom).id + 1;
+		store.set(latestListingAtom, { id });
+		const done = list(id);
+		store.set(latestListingAtom, { id, done });
+		return done;
+	}, [list, store]);
 
 	useEffect(() => {
-		void sync();
+		sync().catch(() => undefined);
 	}, [sync]);
 
 	const start = useCallback(
@@ -255,7 +283,7 @@ export function useMonitorPanels() {
 			swarmLead?: LeadLaunch;
 			onWorkerReady?: WorkerReady;
 		}): Promise<string | null> => {
-			const order = nextWallOrder(loadWallLayout()) + pendingStartsRef.current;
+			const order = nextWallOrder(placePanels(store.get(panelsAtom))) + pendingStartsRef.current;
 			pendingStartsRef.current += 1;
 
 			try {
@@ -282,11 +310,12 @@ export function useMonitorPanels() {
 				const role = input.swarmLead ? "leader" : input.workspaceId && input.instruction ? "worker" : undefined;
 				// The user can remove the group while the launch is in flight.
 				const workspaceId = panelWorkspaceId(loadWallLayout(), input.projectPath, input.workspaceId);
+				saveWallLayout(placePanels(store.get(panelsAtom).filter((panel) => panel.runId !== runId)));
 				setLayout(registerSession(runId, order, workspaceId, input.title, role));
 				if (input.instruction && !input.swarmLead) {
 					void sendWorkerInput(runId, input.instruction, true, workerValid);
 				}
-				await sync();
+				await sync().catch(() => undefined);
 				const latest = loadWallLayout();
 				// A clear or restart can retire the run while its listing is pending.
 				if (input.swarmLead) {
@@ -308,7 +337,7 @@ export function useMonitorPanels() {
 				});
 				return runId;
 			} catch {
-				await sync();
+				await sync().catch(() => undefined);
 				return null;
 			} finally {
 				input.swarmLead?.cancel();
@@ -370,7 +399,7 @@ export function useMonitorPanels() {
 			try {
 				const accountId = (await globalThis.lazify.agentRunAccount(runId).catch(() => null)) ?? undefined;
 				const transcripts = (
-					await globalThis.lazify.listAgentSessions(panel.projectPath, undefined, accountId).catch(() => [])
+					await globalThis.lazify.listAgentSessions(panel.projectPath, 100, accountId).catch(() => [])
 				).filter((found) => found.agentId === panel.sourceId);
 				const transcript = transcripts.find((found) => found.sessionId === panel.sessionId);
 				if (!transcript) {
@@ -420,19 +449,21 @@ export function useMonitorPanels() {
 				const leader = cameBack() ? lead.attach(nextRunId, panel.projectPath) : undefined;
 				if (!leader) return refuse("The session restarted but didn't come back as the lead. Check Live Monitor.");
 				adoptSwarms(leader, runId);
-				if (instruction) sendWorkerInput(nextRunId, instruction, true, () => isCurrentLeader(leader));
+				if (instruction)
+					void sendWorkerInput(nextRunId, instruction, true, () => isCurrentLeader(leader)).then((sent) => {
+						if (!sent && isCurrentLeader(leader))
+							reportFailure(translation.Agents.LeadNotTold, translation.Agents.LeadNotToldDesc);
+					});
 				return nextRunId;
 			} catch (error) {
 				console.warn(`[swarm] cannot make ${runId} the lead: restart failed`, error);
-				onRefused?.(
-					`The session couldn't restart as the lead: ${error instanceof Error ? error.message : String(error)}`,
-				);
+				onRefused?.(`The session couldn't restart as the lead: ${errorMessage(error)}`);
 				if (stopped) {
 					endRestart(runId);
 					disposeRun(runId);
 					announceReplacement(runId, null);
 				} else endRestart(runId);
-				await sync();
+				await sync().catch(() => undefined);
 				return null;
 			} finally {
 				lead.cancel();
@@ -444,7 +475,7 @@ export function useMonitorPanels() {
 	const removePanel = useCallback(
 		(runId: string) => {
 			revokeLeader(runId);
-			invalidateListings();
+			retireRun(runId);
 			const current = store.get(panelsAtom);
 			const remaining = current.filter((panel) => panel.runId !== runId);
 			setPanels(remaining);
@@ -468,18 +499,23 @@ export function useMonitorPanels() {
 			}
 			commitLayout(remaining.length === current.length ? next : reconcileSelection(next, remaining));
 		},
-		[commitLayout, invalidateListings, setPanels, store],
+		[commitLayout, retireRun, setPanels, store],
 	);
 
 	const clear = useCallback(
-		async (runId: string) => {
-			const alreadyExited = store.get(panelsAtom).find((panel) => panel.runId === runId)?.exited ?? false;
-			try {
-				await globalThis.lazify.stopScript(runId);
-			} catch (error) {
-				if (!alreadyExited) throw error;
-			}
-			removePanel(runId);
+		(runId: string) => {
+			const close = async () => {
+				const alreadyExited = store.get(panelsAtom).find((panel) => panel.runId === runId)?.exited ?? false;
+				try {
+					await globalThis.lazify.stopScript(runId);
+				} catch (error) {
+					if (!alreadyExited) throw error;
+				}
+				removePanel(runId);
+			};
+			const closing = closingRuns.get(runId) ?? close().finally(() => closingRuns.delete(runId));
+			closingRuns.set(runId, closing);
+			return closing;
 		},
 		[removePanel, store],
 	);
@@ -493,7 +529,7 @@ export function useMonitorPanels() {
 		() =>
 			onRunReplaced(({ fromRunId, toRunId }) => {
 				revokeLeader(fromRunId);
-				invalidateListings();
+				retireRun(fromRunId);
 				if (toRunId) setLayout(renameSession(fromRunId, toRunId));
 
 				setPanels((current) => {
@@ -513,7 +549,7 @@ export function useMonitorPanels() {
 						);
 				});
 			}),
-		[invalidateListings, setLayout, setPanels],
+		[retireRun, setLayout, setPanels],
 	);
 
 	const rename = useCallback(
@@ -528,7 +564,7 @@ export function useMonitorPanels() {
 				),
 			);
 
-			const stored = loadWallLayout();
+			const stored = placePanels(store.get(panelsAtom));
 			commitLayout({
 				...stored,
 				refs: {
@@ -543,7 +579,7 @@ export function useMonitorPanels() {
 				},
 			});
 		},
-		[commitLayout, setPanels],
+		[commitLayout, setPanels, store],
 	);
 
 	const setSize = useCallback(
@@ -552,7 +588,7 @@ export function useMonitorPanels() {
 				entries.map((panel) => (panel.runId === runId ? { ...panel, size, dimensions: undefined } : panel)),
 			);
 
-			const stored = loadWallLayout();
+			const stored = placePanels(store.get(panelsAtom));
 			commitLayout({
 				...stored,
 				refs: {
@@ -567,7 +603,7 @@ export function useMonitorPanels() {
 				},
 			});
 		},
-		[commitLayout, setPanels],
+		[commitLayout, setPanels, store],
 	);
 
 	const setDimensions = useCallback(
@@ -575,7 +611,7 @@ export function useMonitorPanels() {
 			const dimensions = { ...requested, updatedAt: Date.now() };
 			setPanels((entries) => entries.map((panel) => (panel.runId === runId ? { ...panel, dimensions } : panel)));
 
-			const stored = loadWallLayout();
+			const stored = placePanels(store.get(panelsAtom));
 			commitLayout({
 				...stored,
 				refs: {
@@ -590,7 +626,7 @@ export function useMonitorPanels() {
 				},
 			});
 		},
-		[commitLayout, setPanels],
+		[commitLayout, setPanels, store],
 	);
 
 	const reorder = useCallback(
@@ -607,14 +643,21 @@ export function useMonitorPanels() {
 			setPanels(next);
 
 			const stored = loadWallLayout();
+			const starting = Object.fromEntries(
+				Object.entries(stored.refs).map(([id, ref]) => [id, { ...ref, order: ref.order + next.length }]),
+			);
 			commitLayout({
 				...stored,
-				refs: Object.fromEntries(
-					next.map((panel, index) => [
-						panel.runId,
-						{ ...stored.refs[panel.runId], runId: panel.runId, size: panel.size, order: index },
-					]),
-				),
+				refs: {
+					// A session still starting has a saved place before it has a panel.
+					...starting,
+					...Object.fromEntries(
+						next.map((panel, index) => [
+							panel.runId,
+							{ ...stored.refs[panel.runId], runId: panel.runId, size: panel.size, order: index },
+						]),
+					),
+				},
 			});
 		},
 		[commitLayout, panels, setPanels],

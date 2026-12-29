@@ -31,6 +31,7 @@ let notifications: Array<{ id: string; title: string; body?: string }> = [];
 let bounces = 0;
 const clickHandlers = new Set<(id: string) => void>();
 const onPath = new Set(["claude"]);
+let codexHelp = "";
 
 vi.mock("@chain/sdk", () => ({
 	desktop: {
@@ -61,6 +62,7 @@ vi.mock("@/platform/exec", () => ({
 	execFile: async (command: string, args: string[]) => {
 		if (command === "which" && onPath.has(args[0])) return { stdout: `/usr/local/bin/${args[0]}\n`, stderr: "" };
 		if (command === "lsof" || command === "ps") return { stdout: "", stderr: "" };
+		if (command === "/usr/local/bin/codex" && args[0] === "--help") return { stdout: codexHelp, stderr: "" };
 		throw new Error(`${command} ${args.join(" ")} failed`);
 	},
 }));
@@ -68,6 +70,8 @@ vi.mock("@/platform/exec", () => ({
 vi.mock("@/platform/folders", () => ({
 	appDataPath: async () => "/app",
 	readTextFile: async (path: string) => files[path] ?? null,
+	pathExists: async (path: string) => path in files,
+	listFolder: async () => [],
 	writeTextFile: async (path: string, text: string) => {
 		files[path] = text;
 	},
@@ -142,9 +146,25 @@ describe("platform agents", () => {
 		expect(fake.sessions.get("t1")?.args[1]).toBe(fake.sessions.get("t1")?.metadata.sessionId);
 		expect(fake.sessions.get("t2")?.metadata.sessionId).toBe("abc-123");
 		expect(fake.sessions.get("t2")?.args).toEqual(["--resume", "abc-123"]);
-		expect(fake.sessions.get("t3")?.metadata.sessionId).toBeUndefined();
+		expect(fake.sessions.get("t3")?.metadata.sessionId).toBe("s-9");
+		await agents.openAgentTerminal("codex", "/work/web");
+		expect(fake.sessions.get("t4")?.metadata.sessionId).toBeUndefined();
 		expect(fake.sessions.get("t2")).toMatchObject({ args: ["--resume", "abc-123"], cols: 100, rows: 40 });
 		expect(fake.sessions.get("t3")).toMatchObject({ command: "codex", args: ["resume", "s-9"] });
+	});
+
+	it("puts --no-daemon before a Codex resume", async () => {
+		onPath.add("codex");
+		codexHelp = "--no-daemon";
+		try {
+			const { agents } = await load();
+			await agents.openAgentTerminal("codex", "/work/web", undefined, undefined, "s-9");
+
+			expect(fake.sessions.get("t1")?.args).toEqual(["--no-daemon", "resume", "s-9"]);
+		} finally {
+			onPath.delete("codex");
+			codexHelp = "";
+		}
 	});
 
 	it("runs a custom agent's command through the login shell", async () => {
@@ -180,6 +200,17 @@ describe("platform agents", () => {
 		expect(events.at(-1)).toMatchObject({ waiting: false });
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(fake.sessions.get("t1")?.input).toEqual(["1", "\r"]);
+	});
+
+	it("knows about unsent text typed into a session until it is submitted", async () => {
+		const { agents, scripts } = await load();
+		const { hasUnsentText } = await import("@/platform/unsent-text");
+		const { runId } = await agents.openAgentTerminal("claude", "/work/web");
+
+		scripts.ptyWrite(runId, "hello");
+		expect(hasUnsentText(runId)).toBe(true);
+		scripts.ptyWrite(runId, "\r");
+		expect(hasUnsentText(runId)).toBe(false);
 	});
 
 	it("stores autopilot's switches in Electron's format and reads them back", async () => {
@@ -475,6 +506,8 @@ describe("opt-in Codex swarm lead", () => {
 			expect(await handlers[0](localRequest)).toMatchObject({ status: 200 });
 			expect(leads[0].args).toEqual([
 				"-c",
+				"agents.enabled=false",
+				"-c",
 				'mcp_servers.lazify-swarm.url="http://127.0.0.1:8899/swarm-mcp"',
 				"-c",
 				'mcp_servers.lazify-swarm.bearer_token_env_var="LAZIFY_SWARM_TOKEN"',
@@ -483,6 +516,8 @@ describe("opt-in Codex swarm lead", () => {
 				"-c",
 				"features.shell_snapshot=false",
 			]);
+			for (const input of starts.filter((other) => other !== leads[0]))
+				expect(input.args).not.toContain("agents.enabled=false");
 			for (const input of starts) {
 				const { env, ...publicOptions } = input;
 				expect(JSON.stringify(publicOptions)).not.toContain(token);
@@ -550,5 +585,22 @@ describe("opt-in Codex swarm lead", () => {
 			vi.doUnmock("@/platform/agent-server");
 			vi.doUnmock("@/shared/lib/agents/session-lint");
 		}
+	});
+});
+
+describe("account sign-ins", () => {
+	it("lists Default and each account with the active one, without any login detail", async () => {
+		files["/app/agent-accounts.json"] = JSON.stringify({ accounts: [{ id: "work", label: "Work" }], activeId: "work" });
+		files["/Users/dev/.claude.json"] = JSON.stringify({ oauthAccount: { emailAddress: "fake@example.invalid" } });
+		files["/app/agent-accounts/work/codex/auth.json"] = JSON.stringify({ OPENAI_API_KEY: "fake-key-value" });
+		const { agents } = await load();
+
+		const accounts = await agents.listAccountSignIns();
+
+		expect(accounts).toEqual([
+			{ id: "default", label: "Default", active: false, signIn: { claude: "signed_in", codex: "signed_out" } },
+			{ id: "work", label: "Work", active: true, signIn: { claude: "signed_out", codex: "signed_in" } },
+		]);
+		expect(JSON.stringify(accounts)).not.toMatch(/fake/);
 	});
 });

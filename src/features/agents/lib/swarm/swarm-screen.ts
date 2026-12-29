@@ -27,16 +27,15 @@ const STATUS_ROW = new RegExp(
  * read again after each write.
  */
 export class SwarmScreen {
-	private readonly terminal = new Terminal({
-		cols: COLUMNS,
-		rows: ROWS,
-		scrollback: SCROLLBACK,
-		allowProposedApi: true,
-	});
+	private readonly terminal: Terminal;
 	private settled = "";
 	private settledRows = 0;
 	private lastWasBlank = true;
-	private recent: string[] = [];
+	private readonly recent: string[] = [];
+
+	constructor(cols = COLUMNS, rows = ROWS) {
+		this.terminal = new Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true });
+	}
 
 	write(data: string) {
 		// The synchronous path keeps the transcript in step with the event that carried
@@ -53,6 +52,15 @@ export class SwarmScreen {
 		const text = this.settled + visible.text;
 		// A row the cursor is still on has no end yet, so it cannot hold a finished line.
 		return visible.open ? text.trimEnd() : text.replace(/\n(?:[ \t]*\n)+$/, "\n");
+	}
+
+	/** The rows on screen now, unfiltered and without scrollback. */
+	visible() {
+		const buffer = this.terminal.buffer.active;
+		return Array.from(
+			{ length: this.terminal.rows },
+			(_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "",
+		);
 	}
 
 	private settleRowsAbove(end: number) {

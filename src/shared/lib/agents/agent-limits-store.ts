@@ -1,4 +1,5 @@
 import { appDataPath, readTextFile, writeTextFile } from "@/platform/folders";
+import { inTurn } from "@/shared/lib/in-turn";
 
 /**
  * Weekly token budgets the user sets by hand.
@@ -30,17 +31,21 @@ export async function listAgentBudgets(): Promise<AgentTokenBudgets> {
 	}
 }
 
+const oneChangeAtATime = inTurn();
+
 /** A budget of 0 or less clears the entry. */
-export async function setAgentBudget(agentId: string, weeklyTokens: number): Promise<AgentTokenBudgets> {
-	const budgets = await readBudgets();
+export function setAgentBudget(agentId: string, weeklyTokens: number): Promise<AgentTokenBudgets> {
+	return oneChangeAtATime(async () => {
+		const budgets = await readBudgets();
 
-	if (weeklyTokens > 0) {
-		budgets[agentId] = Math.round(weeklyTokens);
-	} else {
-		delete budgets[agentId];
-	}
+		if (weeklyTokens > 0) {
+			budgets[agentId] = Math.round(weeklyTokens);
+		} else {
+			delete budgets[agentId];
+		}
 
-	await writeTextFile(await storeFilePath(), JSON.stringify(budgets, null, 2));
+		await writeTextFile(await storeFilePath(), JSON.stringify(budgets, null, 2));
 
-	return budgets;
+		return budgets;
+	});
 }

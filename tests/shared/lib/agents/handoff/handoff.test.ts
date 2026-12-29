@@ -56,6 +56,10 @@ it("copies only the transcript to the named home", async () => {
 	expect(files.writeTextFile).toHaveBeenCalledExactlyOnceWith(temp, raw);
 	expect(files.movePath).toHaveBeenCalledWith(temp, destination);
 });
+it("finds a project whose path has spaces and underscores", async () => {
+	await prepareHandoff({ ...input, projectPath: "/dev/Get AI_Working" });
+	expect(files.readTextFile).toHaveBeenCalledExactlyOnceWith("/a/projects/-dev-Get-AI-Working/abc.jsonl");
+});
 it.each([{ toAccountId: "default", fromAccountId: "work" }, { toAgentId: "codex" }, {}])(
 	"uses a filtered brief for %o",
 	async (options) => {

@@ -6,7 +6,7 @@ import { createAppControl } from "@/features/agents/lib/app-control/controller";
 import { cursorView, hideCursor, takeOverFromAgent } from "@/features/agents/lib/app-control/cursor";
 import { requestApproval } from "@/features/agents/lib/swarm/swarm-approval";
 
-vi.mock("@/features/agents/lib/swarm/swarm-approval", () => ({ requestApproval: vi.fn() }));
+vi.mock("@/features/agents/lib/swarm/swarm-approval", () => ({ requestApproval: vi.fn(), pendingApprovals: () => [] }));
 
 beforeEach(() => {
 	vi.useFakeTimers();

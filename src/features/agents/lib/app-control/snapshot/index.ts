@@ -1,3 +1,5 @@
+import { selectHandleOf } from "@/shared/ui/form/select-handles";
+
 import {
 	CONTROL_ROLES,
 	flatText,
@@ -44,6 +46,8 @@ const nameOf = (el: Element, role: string) => {
 };
 
 const valueOf = (el: Element): string | null => {
+	const select = selectHandleOf(el);
+	if (select) return select.options.find((option) => option.value === select.value)?.label ?? "";
 	if (el instanceof HTMLSelectElement) return [...el.selectedOptions].map((option) => option.label).join(", ");
 	if (el instanceof HTMLTextAreaElement) return el.value;
 	if (el instanceof HTMLInputElement)
@@ -69,9 +73,9 @@ const stateOf = (el: Element) => {
 };
 
 const optionsOf = (el: Element) =>
-	el instanceof HTMLSelectElement
-		? [...el.options].slice(0, MAX_OPTIONS).map((option) => safeText(el, clip(option.label)))
-		: [];
+	[...(selectHandleOf(el)?.options ?? (el instanceof HTMLSelectElement ? el.options : []))]
+		.slice(0, MAX_OPTIONS)
+		.map((option) => safeText(el, clip(option.label)));
 
 export const snapshot = (root: Element): { text: string; refs: Map<Ref, Element>; version: number } => {
 	const version = nextVersion();

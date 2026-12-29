@@ -96,7 +96,10 @@ export function RunScriptPicker({ scripts, selected, onRun, onSelect }: Readonly
 						"hover:bg-text/6",
 					)}
 				>
-					<UiIcon name="collapse" className={clsx("h-3 w-3 text-muted transition-transform", open && "rotate-180")} />
+					<UiIcon
+						name="arrow-right"
+						className={clsx("h-3 w-3 text-muted transition-transform", open ? "-rotate-90" : "rotate-90")}
+					/>
 				</button>
 			</Tooltip>
 

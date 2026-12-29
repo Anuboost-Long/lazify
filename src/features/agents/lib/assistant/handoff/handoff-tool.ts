@@ -1,4 +1,5 @@
 import { access, check, session, text } from "@/features/agents/lib/assistant/sessions/session-tools";
+import { resolveAccount } from "@/features/agents/lib/swarm/swarm-accounts";
 import { requestApproval } from "@/features/agents/lib/swarm/swarm-approval";
 import { Refusal, type SwarmTool } from "@/features/agents/lib/swarm/swarm-tools";
 import { agentRunAccount } from "@/platform/agents";
@@ -18,7 +19,7 @@ export const handoffTool: SwarmTool = {
 		const { leader, port } = access(host);
 		const { runId, sourceId, sessionId, projectPath, projectName, title } = session(port, args.runId);
 		if (!sessionId) throw new Refusal("This session has no transcript yet.");
-		const wanted = text(args.toAccount, "toAccount").trim().toLowerCase();
+		const wanted = text(args.toAccount, "toAccount").trim();
 		const toAgentId = args.toAgent === undefined ? sourceId : text(args.toAgent, "toAgent").trim();
 		const [accounts, agents, fromAccountId] = await Promise.all([
 			host.accounts?.() ?? [],
@@ -26,11 +27,10 @@ export const handoffTool: SwarmTool = {
 			agentRunAccount(runId),
 		]);
 		if (!fromAccountId) throw new Refusal("Cannot identify the source account.");
-		const target =
-			accounts.find((a) => a.id.toLowerCase() === wanted) ?? accounts.find((a) => a.label.toLowerCase() === wanted);
-		if (!target) throw new Refusal("Unknown destination account.");
 		if (!agents.some((a) => a.id === toAgentId && a.available))
 			throw new Refusal("Agent unavailable. Choose one from swarm_agents.");
+		const target = await resolveAccount(host, toAgentId, wanted, projectPath);
+		if (!target) throw new Refusal("Unknown destination account.");
 		const from = accounts.find((a) => a.id === fromAccountId)?.label ?? fromAccountId;
 		check(leader);
 		const answer = await requestApproval({
@@ -60,7 +60,7 @@ export const handoffTool: SwarmTool = {
 		if (!next) throw new Refusal("Agent failed to start. Check availability with swarm_agents.");
 		if (result.method === "brief") {
 			check(leader);
-			port.paste(next, result.prompt);
+			void port.paste(next, result.prompt);
 		}
 		return { projectPath, result: { runId: next, method, agentId, accountId } };
 	},

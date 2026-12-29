@@ -1,3 +1,5 @@
+import { codeAtlasEnabled } from "@/shared/lib/features";
+
 interface Screen {
 	key: string;
 	pattern: string;
@@ -36,7 +38,7 @@ const settingsTabs = [
 	"about",
 ];
 
-const screens: readonly Screen[] = [
+const allScreens: readonly Screen[] = [
 	{ key: "home", pattern: "/home", tabs: [] },
 	{ key: "initProject", pattern: "/init-project", tabs: [] },
 	{ key: "initProjectSetup", pattern: "/init-project/setup", tabs: [] },
@@ -60,6 +62,8 @@ const screens: readonly Screen[] = [
 	{ key: "dmgCompiler", pattern: "/dmg-compiler", tabs: [] },
 	{ key: "legal", pattern: "/legal/:doc", tabs: [] },
 ];
+
+const screens = allScreens.filter(({ key }) => codeAtlasEnabled || (key !== "atlas" && key !== "toolsCodeAtlas"));
 
 function paramsOf(pattern: string) {
 	return pattern

@@ -33,7 +33,7 @@ export function createSessionPort(panels: () => readonly MonitorPanel[], start: 
 		write: (runId, text, valid) => sendWorkerInput(runId, text.replace(/\n$/, ""), false, valid),
 		paste: (runId, text) => {
 			const justStarted = Date.now() - (startedAt.get(runId) ?? 0) < FRESH_SESSION_MS;
-			void sendWorkerInput(runId, text, justStarted);
+			return sendWorkerInput(runId, text, justStarted);
 		},
 		start: async ({ projectPath, agentId, accountId, title, resumeSessionId }) => {
 			const runId = await start({ kind: "agent", sourceId: agentId, projectPath, accountId, title, resumeSessionId });

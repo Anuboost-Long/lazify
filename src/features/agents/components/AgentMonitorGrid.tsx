@@ -8,6 +8,8 @@ import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { CaptionText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { ConfirmModal } from "@/shared/ui/modal/ConfirmModal";
+import { reportFailure } from "@/shared/ui/toast/failure-toast";
 
 import type { MonitorWorkspace } from "../hooks/monitor-session-registry";
 import { useBusyRunIds } from "../hooks/use-busy-run-ids";
@@ -50,7 +52,8 @@ interface AgentMonitorGridProps {
 		title?: string;
 		instruction?: string;
 	}) => Promise<string | null>;
-	onClear: (runId: string) => void;
+	onClear: (runId: string) => void | Promise<void>;
+	onSessionOpened?: (runId: string) => void;
 
 	onSetSize: (runId: string, size: MonitorPanelSize) => void;
 	onSetDimensions?: (runId: string, dimensions: MonitorPanelDimensions) => void;
@@ -86,6 +89,7 @@ export function AgentMonitorGrid({
 	panels,
 	onStart,
 	onClear,
+	onSessionOpened,
 	onSetSize,
 	onRename,
 	onReorder,
@@ -126,14 +130,32 @@ export function AgentMonitorGrid({
 	const [renamingRunId, setRenamingRunId] = useState<string | null>(null);
 
 	const [launchingSwarm, setLaunchingSwarm] = useState(false);
+	const [closingPath, setClosingPath] = useState<string | null>(null);
 	const { projectPath, activeWorkspace, contact, leaders, visiblePanels } = scope;
-	const choices = monitorProjects(
-		projects,
-		panels.filter((panel) => !isHiddenAssistant(panel.runId) || panel.exited),
-	);
+	const shownPanels = panels.filter((panel) => !isHiddenAssistant(panel.runId) || panel.exited);
+	const choices = monitorProjects(projects, shownPanels);
+	const closingPanels = shownPanels.filter((panel) => panel.projectPath === closingPath);
+	// Sessions can all end behind the question; it must not come back for later ones.
+	if (closingPath !== null && closingPanels.length === 0) setClosingPath(null);
 	const project = choices.find((item) => item.projectPath === projectPath);
 	const launchProjects = projectPath ? projects.filter((item) => item.projectPath === projectPath) : projects;
 	const groups = new Map(workspaces.map((task) => [task.id, task]));
+
+	const startPanel: typeof onStart = async (input) => {
+		const runId = await onStart(input).catch(() => null);
+		if (!runId) reportFailure(labels.startFailed, labels.startFailedDesc);
+		return runId;
+	};
+	const closePanel = useCallback(
+		async (runId: string) => {
+			try {
+				await onClear(runId);
+			} catch {
+				reportFailure(labels.closeFailed, labels.closeFailedDesc);
+			}
+		},
+		[labels, onClear],
+	);
 
 	const openSizeChooser = useCallback((runId: string) => setSizingRunId(runId), []);
 	const openRenameDialog = useCallback((runId: string) => setRenamingRunId(runId), []);
@@ -151,20 +173,33 @@ export function AgentMonitorGrid({
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
-			<MonitorProjects projects={choices} path={projectPath} select={onSelectWorkspace} />
-			<div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-soft px-3 py-2">
-				<div className="flex min-w-0 items-center gap-2">
-					<SmallText className="max-w-52 truncate font-semibold text-text!">
+			<MonitorProjects
+				projects={choices}
+				path={projectPath}
+				select={onSelectWorkspace}
+				onCloseAll={setClosingPath}
+				panels={shownPanels}
+				waitingRunIds={waitingRunIds}
+				busyRunIds={busyRunIds}
+			/>
+			<div className="@container/toolbar flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-soft/50 px-3 py-1.5">
+				<div className="flex min-w-0 flex-1 basis-20 items-center gap-2">
+					<SmallText
+						title={project?.projectPath ?? t(translation.Agents.LiveMonitor)}
+						className="max-w-52 truncate font-semibold text-text!"
+					>
 						{project?.projectName ?? t(translation.Agents.LiveMonitor)}
 					</SmallText>
-					<CaptionText className="rounded bg-text/5 px-1.5 py-0.5 tabular-nums">{visiblePanels.length}</CaptionText>
+					<CaptionText className="shrink-0 rounded-full bg-text/5 px-1.5 py-0.5 tabular-nums">
+						{visiblePanels.length}
+					</CaptionText>
 				</div>
 
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+				<div className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto py-0.5 [&>button]:pointer-coarse:min-h-11 [&>button]:focus-visible:outline-2 [&>button]:focus-visible:-outline-offset-2 [&>button]:focus-visible:outline-accent">
 					<button
 						type="button"
 						onClick={openSetup}
-						className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-bg hover:bg-accentHover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+						className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-bg hover:bg-accentHover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
 					>
 						<UiIcon name="plus" className="size-4" />
 						{t(translation.Agents.MonitorAddPanel)}
@@ -172,14 +207,14 @@ export function AgentMonitorGrid({
 					<button
 						type="button"
 						onClick={() => setLaunchingSwarm(true)}
-						className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 text-xs font-medium text-text hover:border-accent/50 hover:bg-accent/10"
+						className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md border border-border bg-bg px-2.5 text-xs font-medium text-text hover:border-accent/50 hover:bg-accent/10"
 					>
 						<UiIcon name="network" className="size-4" /> {labels.start}
 					</button>
 					{visiblePanels.length > 0 ? (
 						<button
 							type="button"
-							className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-text/5"
+							className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-text/5"
 							onClick={() => {
 								const template = gridRef.current && getComputedStyle(gridRef.current).gridTemplateColumns;
 								onTidyUp(
@@ -188,14 +223,13 @@ export function AgentMonitorGrid({
 								);
 							}}
 						>
-							<UiIcon name="sparks" className="size-4 text-muted" />
 							{t(translation.Agents.MonitorTidy)}
 						</button>
 					) : null}
 					<button
 						type="button"
 						data-tour="monitor-layout"
-						className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-text/5"
+						className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-text/5"
 						onClick={() => setPickingLayout(true)}
 					>
 						<UiIcon name="multi-window" className="size-4 text-muted" />
@@ -203,7 +237,7 @@ export function AgentMonitorGrid({
 					</button>
 				</div>
 				{visiblePanels.length > 0 ? (
-					<div className="-my-1 ml-auto flex min-w-0 max-w-full overflow-x-auto py-1">{rail}</div>
+					<div className="flex min-w-0 max-w-full overflow-x-auto py-1 @min-[50rem]/toolbar:ml-auto">{rail}</div>
 				) : null}
 			</div>
 
@@ -211,7 +245,9 @@ export function AgentMonitorGrid({
 				<MonitorTasks
 					key={project.projectPath}
 					project={project}
-					panels={panels}
+					panels={shownPanels}
+					waitingRunIds={waitingRunIds}
+					busyRunIds={busyRunIds}
 					workspaces={workspaces}
 					active={activeWorkspace}
 					select={onSelectWorkspace}
@@ -253,7 +289,8 @@ export function AgentMonitorGrid({
 								onSelect={onSelectPanel}
 								onPickSize={openSizeChooser}
 								onRename={openRenameDialog}
-								onClear={onClear}
+								onClear={closePanel}
+								onSessionOpened={onSessionOpened}
 								dragging={draggingId === panel.runId}
 								dropTarget={dropTargetId === panel.runId && draggingId !== panel.runId}
 								onDragStart={startDrag}
@@ -291,7 +328,7 @@ export function AgentMonitorGrid({
 				}}
 				onPickScript={(project, scriptName) => {
 					setChoosing(false);
-					void onStart({
+					void startPanel({
 						projectPath: project.projectPath,
 						kind: "script",
 						sourceId: scriptName,
@@ -305,7 +342,7 @@ export function AgentMonitorGrid({
 				availableAgents={availableAgents}
 				onSelectAgent={(agentId, resumeSessionId) => {
 					if (!agentProject) return;
-					void onStart({
+					void startPanel({
 						projectPath: agentProject.projectPath,
 						kind: "agent",
 						sourceId: agentId,
@@ -329,13 +366,31 @@ export function AgentMonitorGrid({
 				onDeleteAgent={onDeleteAgent}
 			/>
 
+			<ConfirmModal
+				open={closingPanels.length > 0}
+				title={t(translation.Agents.MonitorCloseProjectTitle)}
+				description={t(translation.Agents.MonitorCloseProjectDesc, {
+					panels: closingPanels.length,
+					project: closingPanels[0]?.projectName || closingPath,
+				})}
+				confirmLabel={t(translation.Agents.MonitorCloseProject)}
+				destructive
+				onConfirm={() => {
+					// A hidden assistant in this project would otherwise keep it selected with no button.
+					if (closingPath === projectPath) onSelectWorkspace(null);
+					for (const panel of closingPanels) void closePanel(panel.runId);
+					setClosingPath(null);
+				}}
+				onCancel={() => setClosingPath(null)}
+			/>
+
 			<SwarmLaunchModal
 				open={launchingSwarm}
 				projects={launchingSwarm ? launchProjects : []}
 				agents={availableAgents}
 				onClose={() => setLaunchingSwarm(false)}
 				onLaunch={async (plan) => {
-					await launchSwarm({ createWorkspace: onCreateWorkspace, start: onStart }, plan);
+					await launchSwarm({ createWorkspace: onCreateWorkspace, start: startPanel }, plan);
 				}}
 			/>
 		</div>

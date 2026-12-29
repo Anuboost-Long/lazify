@@ -40,6 +40,13 @@ export interface SpokenReplies {
 const ENABLED_KEY = "lazify.assistant-spoken-replies";
 const VOICE_KEY = "lazify.assistant-voice";
 const listeners = new Set<() => void>();
+const save = (key: string, value: string) => {
+	try {
+		localStorage.setItem(key, value);
+	} catch {
+		// Kept for this session even when storage is unavailable.
+	}
+};
 let audio: HTMLAudioElement | null = null;
 let output: ReturnType<typeof createVoiceOutput> | null = null;
 let stream: { cancel(): Promise<void> } | null = null;
@@ -106,6 +113,10 @@ export function stopSpeaking() {
 async function speakStreaming(text: string, mine: number) {
 	const { speed, volume } = assistantSettings();
 	const speech = await streamSpeech(text, state.voiceId, speed);
+	if (mine !== utterance) {
+		void speech.cancel().catch(() => undefined);
+		return true;
+	}
 	stream = speech;
 	output = createVoiceOutput(speech.sampleRate, voiceEffect(state.voiceId), volume);
 	const playing = output;
@@ -221,7 +232,7 @@ async function enable(mayDownload: boolean) {
 	} catch {
 		return update({ setup: { step: "failed", reason: "voice" } });
 	}
-	localStorage.setItem(ENABLED_KEY, "true");
+	save(ENABLED_KEY, "true");
 	update({ enabled: true, setup: null });
 }
 
@@ -231,13 +242,13 @@ export const cancelVoiceSetup = () => update({ setup: null });
 
 export function turnOffSpokenReplies() {
 	stopSpeaking();
-	localStorage.setItem(ENABLED_KEY, "false");
+	save(ENABLED_KEY, "false");
 	update({ enabled: false, setup: null });
 }
 
 export function chooseVoice(voiceId: string) {
 	stopSpeaking();
-	localStorage.setItem(VOICE_KEY, voiceId);
+	save(VOICE_KEY, voiceId);
 	update({ voiceId });
 }
 

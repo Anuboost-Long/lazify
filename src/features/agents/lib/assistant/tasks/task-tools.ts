@@ -1,5 +1,6 @@
 import type { TaskInput, TaskStatus } from "@/shared/lib/tasks/types";
 
+import { requireTrustedFolder, resolveAccount } from "../../swarm/swarm-accounts";
 import { requestAssistantApproval } from "../../swarm/swarm-approval";
 import { isCurrentLeader } from "../../swarm/swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "../../swarm/swarm-tools";
@@ -141,14 +142,10 @@ async function send(args: Args, host: SwarmHost, tasks: TaskPort) {
 	const agent = (await host.agents()).find((a) => a.id === agentId);
 	if (!existing && !agent?.available) throw new Refusal("Agent unavailable. Choose an agent from swarm_agents.");
 	const agentLabel = agent?.label ?? agentId;
-	let accountId: string | undefined;
-	if (args.account !== undefined) {
-		const wanted = text(args.account, "account").toLowerCase();
-		const accounts = (await host.accounts?.()) ?? [];
-		accountId = accounts.find((a) => a.id.toLowerCase() === wanted || a.label.toLowerCase() === wanted)?.id;
-		if (!accountId)
-			throw new Refusal(`Unknown account. Omit account or choose: ${accounts.map((a) => a.label).join(", ")}.`);
-	}
+	const account = args.account === undefined ? undefined : text(args.account, "account");
+	const login = existing ? undefined : await resolveAccount(host, agentId, account, projectPath);
+	await requireTrustedFolder(agentId, login, { projectPath, projectName });
+	const accountId = login?.id;
 	const built = await tasks.buildPrompt(task.id);
 	if (!built?.prompt.trim()) throw new Refusal("Empty task prompt. Check the task and its preset before sending.");
 	lead(host);
@@ -170,7 +167,12 @@ async function send(args: Args, host: SwarmHost, tasks: TaskPort) {
 	const runId = existing ? open().runId : await sessions.start({ projectPath, agentId, accountId });
 	if (!runId) throw new Refusal("Session failed to start. Check the agent and retry.");
 	lead(host);
-	sessions.paste(runId, built.prompt);
+	const sent = sessions.paste(runId, built.prompt);
+	if (existing && (await sent) === false)
+		throw new Refusal(
+			"The task wasn't sent. The session may have ended or be showing a question only the user can answer: check it with agent_read.",
+			projectPath,
+		);
 	await tasks.recordRun({
 		taskId: task.id,
 		agentRunId: runId,

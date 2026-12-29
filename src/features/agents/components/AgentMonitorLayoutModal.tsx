@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { BodyText, CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
+import { BodyText, CaptionText, SectionTitle } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
@@ -26,10 +26,7 @@ function LayoutPreview({ columns }: Readonly<{ columns: MonitorColumns }>) {
 	const across = PREVIEW_CELLS[columns];
 
 	return (
-		<div
-			aria-hidden
-			className="flex h-9 w-12 shrink-0 flex-col gap-[3px] rounded-lg border border-border bg-soft p-1"
-		>
+		<div aria-hidden className="flex h-9 w-12 shrink-0 flex-col gap-[3px] rounded-lg border border-border bg-soft p-1">
 			{[0, 1].map((row) => (
 				<div key={row} className="flex flex-1 gap-[3px]">
 					{Array.from({ length: across }, (_, cell) => `${row}-${cell}`).map((cellKey) => (
@@ -41,12 +38,7 @@ function LayoutPreview({ columns }: Readonly<{ columns: MonitorColumns }>) {
 	);
 }
 
-export function AgentMonitorLayoutModal({
-	open,
-	columns,
-	onSelect,
-	onClose,
-}: Readonly<AgentMonitorLayoutModalProps>) {
+export function AgentMonitorLayoutModal({ open, columns, onSelect, onClose }: Readonly<AgentMonitorLayoutModalProps>) {
 	const { t } = useTranslation();
 
 	return (
@@ -54,15 +46,12 @@ export function AgentMonitorLayoutModal({
 			<div
 				className={clsx(
 					"w-104 max-w-[calc(100vw-2rem)] overflow-hidden",
-					"rounded-shell border border-border bg-soft shadow-panel",
+					"rounded-xl border border-border bg-soft shadow-panel",
 				)}
 			>
 				<div className="flex items-center justify-between gap-4 border-b border-border px-6 py-5">
 					<div className="min-w-0">
-						<OverlineText className="text-muted">{t(translation.Agents.LiveMonitor)}</OverlineText>
-						<SectionTitle className="mt-1 truncate text-2xl">
-							{t(translation.Agents.MonitorLayout)}
-						</SectionTitle>
+						<SectionTitle className="truncate text-xl">{t(translation.Agents.MonitorLayout)}</SectionTitle>
 					</div>
 
 					<button
@@ -70,7 +59,7 @@ export function AgentMonitorLayoutModal({
 						onClick={onClose}
 						aria-label={t(translation.GlobalTerm.Close)}
 						className={clsx(
-							"shrink-0 rounded-xl border border-border bg-bg p-2 transition-colors duration-150",
+							"shrink-0 rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5 transition-colors duration-150",
 							"text-muted hover:border-accent/30 hover:text-text",
 						)}
 					>
@@ -78,8 +67,10 @@ export function AgentMonitorLayoutModal({
 					</button>
 				</div>
 
-				<div className="flex flex-col gap-2 px-6 py-5">
-					<CaptionText tone="muted">{t(translation.Agents.MonitorLayoutDesc)}</CaptionText>
+				<div className="flex flex-col divide-y divide-border">
+					<CaptionText tone="muted" className="px-6 py-3">
+						{t(translation.Agents.MonitorLayoutDesc)}
+					</CaptionText>
 
 					{MONITOR_COLUMN_CHOICES.map((choice) => {
 						const current = choice === columns;
@@ -94,11 +85,9 @@ export function AgentMonitorLayoutModal({
 									onClose();
 								}}
 								className={clsx(
-									"flex items-center gap-3 rounded-2xl border px-4 py-3 text-left",
+									"flex items-center gap-3 px-6 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 									"transition-colors duration-150",
-									current
-										? "border-accent/50 bg-accent/6"
-										: "border-border bg-bg hover:border-accent/50 hover:bg-accent/6",
+									current ? "bg-accent/6" : "hover:bg-text/5",
 								)}
 							>
 								<LayoutPreview columns={choice} />

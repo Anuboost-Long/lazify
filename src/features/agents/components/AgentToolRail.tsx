@@ -28,6 +28,7 @@ interface AgentToolRailProps {
 export interface RailButtonProps {
 	icon: UiIconName;
 	label: string;
+	caption?: string;
 	selected: boolean;
 	onClick: () => void;
 
@@ -44,6 +45,7 @@ export interface RailButtonProps {
 export function RailButton({
 	icon,
 	label,
+	caption,
 	selected,
 	onClick,
 	live,
@@ -60,13 +62,19 @@ export function RailButton({
 				aria-label={label}
 				aria-pressed={selected}
 				className={clsx(
-					"relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
+					"relative flex min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-accent",
+					caption ? "gap-1 whitespace-nowrap px-1.5 text-xs font-medium" : "size-8",
 					selected ? "bg-accent/10 text-accent" : "text-muted enabled:hover:bg-accent/6 enabled:hover:text-text",
 					disabled && "cursor-not-allowed opacity-40",
 				)}
 			>
 				<UiIcon name={icon} filled={selected} className={clsx("h-4 w-4", live && !selected && "text-accent")} />
 
+				{caption && (
+					<span aria-hidden className="@min-[50rem]/toolbar:@max-[70rem]/toolbar:hidden">
+						{caption}
+					</span>
+				)}
 				{badge && badge > 0 ? (
 					<span
 						className={clsx(

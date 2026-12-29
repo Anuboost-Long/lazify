@@ -42,7 +42,7 @@ export const monitorTools: SwarmTool[] = [
 			const sessions = port.list();
 			const checked = await Promise.all(
 				sessions.map(async (s) => {
-					const tail = cleanTranscript(await port.backlog(s.runId)).slice(-300);
+					const tail = cleanTranscript(await port.backlog(s.runId).catch(() => "")).slice(-300);
 					return { s, tail, reason: reasonFor(s.exited, tail, unchangedMs(s.runId, tail, now)) };
 				}),
 			);

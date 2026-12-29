@@ -15,7 +15,8 @@ export interface SessionPort {
 	list(): SessionInfo[];
 	backlog(runId: string): Promise<string>;
 	write(runId: string, text: string, valid: () => boolean): Promise<boolean>;
-	paste(runId: string, text: string): void;
+	/** Resolves to false when nothing was submitted. */
+	paste(runId: string, text: string): Promise<boolean> | void;
 	start(input: {
 		projectPath: string;
 		agentId: string;

@@ -38,8 +38,8 @@ const writes = vi.fn();
 const backlog = vi.fn(async () => ({ data: "" }));
 const workspace = (id: string) => ({ id, projectName: "Demo", projectPath: "/demo", name: id, createdAt: "now" });
 const workers = [
-	{ name: "A", scope: "src" },
-	{ name: "B", scope: "tests" },
+	{ name: "A", scope: "src", kind: "other" as const },
+	{ name: "B", scope: "tests", kind: "other" as const },
 ];
 const plan = { project: "Demo", agentId: "codex", workers, operation: "Op", objective: "noop", reportCompletion: true };
 const code = "aaaaaaaaaaaaaaaa";

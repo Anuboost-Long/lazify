@@ -7,10 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { leadableSessions } from "@/features/agents/components/swarm/OpenSessionPicker";
 import { saveWallLayout } from "@/features/agents/hooks/monitor-session-registry";
 import { useMonitorPanels, type MonitorPanel } from "@/features/agents/hooks/use-monitor-panels";
-import { clearLeaders, reserveLeader } from "@/features/agents/lib/swarm/swarm-leaders";
+import { clearLeaders, leaderFor, reserveLeader } from "@/features/agents/lib/swarm/swarm-leaders";
 import { forgetRuns, listSwarms, resumeSwarms, trackSwarm } from "@/features/agents/lib/swarm/swarm-runs";
+import { translation } from "@/i18n/translation";
+import { dismissFailure, failureNotice } from "@/shared/ui/toast/failure-toast";
 
 vi.mock("@/features/agents/lib/swarm/swarm-server", () => ({ canLead: () => true }));
+const input = vi.hoisted(() => ({ sendWorkerInput: vi.fn() }));
+vi.mock("@/features/agents/lib/swarm/swarm-input", () => input);
 const terminal = vi.hoisted(() => ({
 	announceReplacement: vi.fn(),
 	beginRestart: vi.fn(),
@@ -77,7 +81,11 @@ function grant(attach = reserveLeader("fake-only", "claude").bind) {
 	);
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+	vi.clearAllMocks();
+	input.sendWorkerInput.mockResolvedValue(true);
+	dismissFailure();
+});
 afterEach(() => {
 	cleanup();
 	clearLeaders();
@@ -280,3 +288,28 @@ it("still binds the lead when the first listings after the restart don't show th
 	expect(id).toBe("new-run");
 	expect(lead.attach).toHaveBeenCalledExactlyOnceWith("new-run", "/demo");
 });
+
+it.each([true, false])(
+	"reports a first instruction only when it isn't delivered (delivered: %s)",
+	async (delivered) => {
+		stubLazify([session("live-run", "/demo", "old-transcript")]);
+		input.sendWorkerInput.mockResolvedValue(delivered);
+		const view = await mount();
+		const lead = grant();
+		let id: string | null = null;
+		await act(async () => {
+			id = await view.result.current.promote("live-run", lead, "Review it");
+		});
+
+		expect(id).toBe("new-run");
+		expect(input.sendWorkerInput).toHaveBeenCalledExactlyOnceWith("new-run", "Review it", true, expect.any(Function));
+		if (delivered) expect(failureNotice()).toBeNull();
+		else
+			expect(failureNotice()).toMatchObject({
+				titleKey: translation.Agents.LeadNotTold,
+				messageKey: translation.Agents.LeadNotToldDesc,
+			});
+		expect(leaderFor("new-run")).toBe(lead.attach.mock.results[0]?.value);
+		expect(view.result.current.panels.find((panel) => panel.runId === "new-run")?.swarmRole).toBe("leader");
+	},
+);

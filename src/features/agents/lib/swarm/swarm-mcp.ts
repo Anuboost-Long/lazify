@@ -130,6 +130,8 @@ export function swarmMcpHandler(token: string, host: SwarmHost, onCall: (call: S
 		} catch {
 			return rpcError(null, -32700, "The request body isn't valid JSON.");
 		}
+		if (typeof rpc !== "object" || rpc === null || Array.isArray(rpc))
+			return rpcError(null, -32600, "Send one JSON-RPC request object.");
 		if (rpc.id === undefined) return { status: 202, body: "" };
 		try {
 			if (leader === null && rpc.method === "tools/call") return json(403, { error: "Launch not bound" });

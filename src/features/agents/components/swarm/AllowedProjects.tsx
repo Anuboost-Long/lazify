@@ -48,12 +48,12 @@ export function AllowedProjects({
 			) : null}
 
 			{shown.length ? (
-				<ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-bg">
+				<ul data-agent-risk="write" className="max-h-56 divide-y divide-border overflow-y-auto border-y border-border">
 					{shown.map((project) => {
 						const on = allowed.includes(project.projectPath);
 						return (
 							<li key={project.projectPath} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
-								<span className="min-w-0 flex-1">
+								<span title={project.projectPath} className="min-w-0 flex-1">
 									<span className="block truncate text-xs text-text">{project.projectName}</span>
 									<span className="block truncate text-[11px] text-muted">{project.projectPath}</span>
 								</span>

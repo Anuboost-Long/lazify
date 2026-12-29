@@ -19,19 +19,22 @@ export function AgentMonitorSlot({ invite, index, onAdd }: Readonly<AgentMonitor
 			<button
 				type="button"
 				onClick={onAdd}
-				className="group relative flex h-full items-center justify-center rounded-lg border border-dashed border-border bg-soft/40 text-muted transition-colors hover:border-accent/50 hover:bg-accent/5 hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+				className="group relative flex h-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-soft/40 text-muted transition-colors hover:border-accent/50 hover:bg-accent/5 hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
 			>
 				{index !== undefined && (
 					<span
 						aria-hidden
-						className="absolute left-3 top-3 font-mono text-[10px] leading-none text-muted/60 group-hover:opacity-0 group-focus-visible:opacity-0"
+						className="absolute left-3 top-3 font-mono text-[11px] leading-none text-muted/60 group-hover:opacity-0 group-focus-visible:opacity-0"
 					>
 						{String(index).padStart(2, "0")}
 					</span>
 				)}
-				<span className="flex items-center gap-2 text-sm font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
+				<span className="flex items-center gap-2 text-sm font-medium whitespace-nowrap">
 					<UiIcon name="plus" className="size-4" />
 					{t(translation.Agents.MonitorAddPanel)}
+				</span>
+				<span aria-hidden className="text-xs leading-relaxed text-muted">
+					{t(translation.Agents.MonitorSourceAgent)} · {t(translation.Agents.MonitorSourceScript)}
 				</span>
 			</button>
 		);
@@ -100,7 +103,7 @@ export function AgentMonitorSlot({ invite, index, onAdd }: Readonly<AgentMonitor
 				aria-hidden
 				className={clsx(
 					"relative z-10 inline-flex items-center border border-accent/35 bg-bg/90",
-					"font-mono text-[11px] font-semibold uppercase leading-none tracking-[0.16em] text-accent",
+					"whitespace-nowrap text-sm font-semibold leading-relaxed text-accent",
 					"shadow-[0_0_0_5px_color-mix(in_srgb,var(--color-bg)_72%,transparent)]",
 					"transition-[background-color,color,border-color] duration-150",
 					"group-hover:border-accent group-hover:bg-accent group-hover:text-bg",
@@ -110,6 +113,9 @@ export function AgentMonitorSlot({ invite, index, onAdd }: Readonly<AgentMonitor
 					<UiIcon name="plus" className="size-5" strokeWidth={2.2} />
 				</span>
 				<span className="px-4">{t(translation.Agents.MonitorAddPanel)}</span>
+			</span>
+			<span aria-hidden className="relative bg-bg/90 px-2 text-xs leading-relaxed">
+				{t(translation.Agents.MonitorSourceAgent)} · {t(translation.Agents.MonitorSourceScript)}
 			</span>
 		</button>
 	);

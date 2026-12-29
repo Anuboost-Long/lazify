@@ -1,4 +1,5 @@
 import { redactTokens } from "../../app-control/snapshot/redact";
+import { requireTrustedFolder, resolveAccount } from "../../swarm/swarm-accounts";
 import { requestAssistantApproval } from "../../swarm/swarm-approval";
 import { isCurrentLeader, type Leader } from "../../swarm/swarm-leaders";
 import { Refusal, type SwarmHost, type SwarmTool } from "../../swarm/swarm-tools";
@@ -75,7 +76,7 @@ export const sessionTools: SwarmTool[] = [
 						all
 							.filter((s) => s.projectPath === projectPath)
 							.map(async (s) => {
-								const tail = (await output(port, s.runId)).slice(-300);
+								const tail = (await output(port, s.runId).catch(() => "")).slice(-300);
 								const state = s.exited ? "ended" : /(?:^|\n)\s*[>›❯$#]\s*$/.test(tail) ? "idle" : "working";
 								return {
 									runId: s.runId,
@@ -145,7 +146,9 @@ export const sessionTools: SwarmTool[] = [
 			if (session(port, runId, true).projectPath !== projectPath)
 				throw new Refusal("Project changed. Refresh agents_overview.");
 			if (!(await port.write(runId, message, () => isCurrentLeader(leader))))
-				throw new Refusal("Message failed. Check agents_overview for a live session.");
+				throw new Refusal(
+					"Message failed. The session may have ended or be showing a question only the user can answer: check it with agent_read.",
+				);
 			trackHandoff({ leader, runId, projectName, label: title });
 			return { projectPath, result: { runId, sent: true } };
 		},
@@ -167,22 +170,16 @@ export const sessionTools: SwarmTool[] = [
 			const prompt = args.prompt === undefined ? undefined : text(args.prompt, "prompt");
 			const agent = (await host.agents()).find((a) => a.id === agentId && a.available);
 			if (!agent) throw new Refusal("Agent unavailable. Choose one from swarm_agents.");
-			let accountId;
-			if (args.account !== undefined) {
-				const wanted = text(args.account, "account").trim().toLowerCase();
-				const accounts = (await host.accounts?.()) ?? [];
-				accountId = accounts.find((a) => a.id.toLowerCase() === wanted || a.label.toLowerCase() === wanted)?.id;
-				if (!accountId)
-					throw new Refusal(
-						`Unknown account. Omit account or choose from: ${accounts.map((a) => a.label).join(", ") || "none"}.`,
-					);
-			}
+			const account = args.account === undefined ? undefined : text(args.account, "account");
+			const login = await resolveAccount(host, agentId, account, projectPath);
+			if (prompt) await requireTrustedFolder(agentId, login, { projectPath, projectName });
+			const accountId = login?.id;
 			await approve(leader, projectPath, projectName, `Start ${agent.label} in ${projectName}`, prompt);
 			const runId = await port.start({ projectPath, agentId, accountId, title });
 			if (!runId) throw new Refusal("Agent failed to start. Check availability with swarm_agents.");
 			if (prompt) {
 				check(leader);
-				port.paste(runId, prompt);
+				void port.paste(runId, prompt);
 				trackHandoff({ leader, runId, projectName, label: title ?? agent.label });
 			}
 			return { projectPath, result: { runId } };

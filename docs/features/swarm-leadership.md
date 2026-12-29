@@ -63,6 +63,25 @@ no transcript yet, so it is refused too. Offered from Swarm access and from the 
 assistant card.
 Exercised with mocked transport only (tests/features/agents/swarm-promote.test.tsx).
 
+### Codex sessions (2026-12-23)
+
+Codex runs sessions in a shared background server that outlives the terminal and
+keeps a conversation open for about a minute after its last turn. A lead can't use
+that server, so resuming such a session as the lead stopped on "This conversation is
+open in another app" (`r` retry, `f` fork), and any `f` Lazify typed there forked it.
+Evidence: `codex-lead-probe.md`.
+
+- Every Codex session Lazify starts gets `--no-daemon` when the installed Codex
+  lists it, so no server holds its conversation. An older Codex is started without it.
+- A Codex lead starts with `agents.enabled=false`, so it can't use its built-in
+  subagents, which copy the whole conversation and don't show in Lazify.
+- Lazify doesn't type into that screen. A promotion whose instruction wasn't sent
+  shows a toast saying what to press.
+- A session promoted with no task is told to use `swarm_start` and to continue any
+  work the restart interrupted.
+- A resumed Codex session's id is recorded at launch, like Claude's.
+- Sessions started before this, or outside Lazify, can still hit the screen once.
+
 Only mocked transport, terminal and rendered fixtures have been exercised.
 Live testing needs separate authorization, a trusted disposable project,
 fresh opt-in access and explicit approval of each proposed start and message.

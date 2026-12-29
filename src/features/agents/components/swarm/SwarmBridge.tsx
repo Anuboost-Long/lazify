@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { sendWorkerInput } from "@/features/agents/lib/swarm/swarm-input";
 import { leaderFor } from "@/features/agents/lib/swarm/swarm-leaders";
 import { translation } from "@/i18n/translation";
+import { listAccountSignIns } from "@/platform/agents";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
@@ -61,6 +62,7 @@ function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
 				</p>
 			</>
 		);
+	const mixed = new Set(request.workers.map((worker) => `${worker.agentLabel}/${worker.accountLabel}`)).size > 1;
 	return (
 		<>
 			<SectionTitle className="mt-1 text-xl">Start “{request.operation}”?</SectionTitle>
@@ -81,7 +83,14 @@ function ApprovalBody({ request }: Readonly<{ request: ApprovalRequest }>) {
 							{worker.name}
 							{worker.task && <span className="block whitespace-pre-wrap text-muted">{worker.task}</span>}
 						</span>
-						<span className="max-w-[50%] break-all font-mono text-xs text-muted">{worker.scope}</span>
+						<span className="max-w-[50%] text-right text-xs text-muted">
+							<span className="block break-all font-mono">{worker.scope}</span>
+							{mixed && (
+								<span className="mt-1 block">
+									{[worker.agentLabel, worker.accountLabel].filter(Boolean).join(" · ")}
+								</span>
+							)}
+						</span>
 					</li>
 				))}
 			</ul>
@@ -103,6 +112,10 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 	latest.current = { projects, monitor, navigate, t };
 	const approvals = useSyncExternalStore(subscribeApprovals, pendingApprovals);
 	const current = approvals[0] ?? null;
+	// The next request takes this one's place, so the rest of a double click must not answer it.
+	const answer = (clicks: number, verdict: "approved" | "declined") => {
+		if (current && clicks <= 1) answerApproval(current.id, verdict);
+	};
 
 	useEffect(() => {
 		const appControl = createAppControl({
@@ -136,7 +149,7 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 			tasks: () => taskPort,
 			projects: () => latest.current.projects,
 			agents: () => globalThis.lazify.listAgents(),
-			accounts: async () => (await globalThis.lazify.listAgentAccounts()).accounts,
+			accounts: listAccountSignIns,
 			launcher: {
 				createWorkspace: (input) => latest.current.monitor.createWorkspace(input),
 				start: (input) => latest.current.monitor.start(input),
@@ -188,7 +201,10 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 			<AgentCursorLayer />
 			<BaseModal open={current !== null} onClose={() => current && answerApproval(current.id, "declined")}>
 				{current ? (
-					<div className="w-130 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border bg-soft shadow-panel">
+					<div
+						key={current.id}
+						className="w-130 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border bg-soft shadow-panel"
+					>
 						<div className="max-h-[65vh] overflow-y-auto px-5 py-4">
 							<OverlineText className="text-muted">Swarm access</OverlineText>
 							<ApprovalBody request={current.request} />
@@ -196,14 +212,14 @@ export function SwarmBridge({ projects }: Readonly<SwarmBridgeProps>) {
 						<footer className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
 							<button
 								type="button"
-								onClick={() => answerApproval(current.id, "declined")}
+								onClick={(event) => answer(event.detail, "declined")}
 								className="rounded-lg border border-border px-4 py-2 text-sm text-text transition-colors hover:bg-text/5"
 							>
 								Decline
 							</button>
 							<button
 								type="button"
-								onClick={() => answerApproval(current.id, "approved")}
+								onClick={(event) => answer(event.detail, "approved")}
 								className={clsx(
 									"rounded-lg border border-accent/50 bg-accent px-4 py-2 text-sm font-semibold text-bg",
 									"transition-colors hover:bg-accent/85",

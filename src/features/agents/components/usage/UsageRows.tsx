@@ -20,7 +20,7 @@ export function Stat({ label, value, period }: Readonly<{ label: string; value: 
 				{formatTokens(value)}
 			</MonoText>
 			{period ? (
-				<SmallText as="span" className="text-muted! block text-[10px]">
+				<SmallText as="span" className="text-muted! block text-[11px]">
 					{period}
 				</SmallText>
 			) : null}
@@ -42,8 +42,8 @@ export function ModelRows({ models }: Readonly<{ models: NonNullable<AgentUsageS
 				<tr>
 					<th />
 					{periods.map(([label]) => (
-						<th key={label} className="py-1 font-normal">
-							<SmallText as="span" className="text-muted! text-[10px]">
+						<th key={label} className="py-1 text-right font-normal">
+							<SmallText as="span" className="text-muted! text-[11px]">
 								{label}
 							</SmallText>
 						</th>
@@ -53,14 +53,18 @@ export function ModelRows({ models }: Readonly<{ models: NonNullable<AgentUsageS
 			<tbody>
 				{models.map((model) => (
 					<tr key={model.name}>
-						<th className="py-1 pr-2 font-normal">
+						<th className="py-1 pr-2 font-normal wrap-anywhere">
 							<SmallText as="span" className="text-muted!">
 								{model.name}
 							</SmallText>
 						</th>
 						{periods.map(([label, period]) => (
-							<td key={label} className="py-1" title={model[period].total.toLocaleString()}>
-								<MonoText as="span" className="text-text! text-[11px]">
+							<td
+								key={label}
+								className="py-1 pl-1 text-right tabular-nums"
+								title={model[period].total.toLocaleString()}
+							>
+								<MonoText as="span" className={clsx("text-[11px]", model[period].total ? "text-text!" : "text-muted!")}>
 									{formatTokens(model[period].total)}
 								</MonoText>
 							</td>
@@ -98,10 +102,10 @@ export function Sparkline({ history, onExpand }: Readonly<{ history: UsageHistor
 	const chart = (
 		<>
 			<div className="flex w-11 shrink-0 flex-col justify-between border-r border-border pr-2 text-right">
-				<MonoText as="span" className="text-muted! text-[10px] leading-none">
+				<MonoText as="span" className="text-muted! text-[11px] leading-none">
 					{formatTokens(peak)}
 				</MonoText>
-				<MonoText as="span" className="text-muted! text-[10px] leading-none">
+				<MonoText as="span" className="text-muted! text-[11px] leading-none">
 					0
 				</MonoText>
 			</div>
@@ -149,7 +153,7 @@ export function UsageHistoryChart({ history }: Readonly<{ history: UsageHistory 
 			<div className="grid h-80 grid-cols-[3.5rem_minmax(0,1fr)] gap-3">
 				<div className="flex flex-col justify-between border-r border-border pr-2 text-right">
 					{ticks.map((tick) => (
-						<MonoText key={tick} as="span" className="text-muted! text-[10px] leading-none">
+						<MonoText key={tick} as="span" className="text-muted! text-[11px] leading-none">
 							{formatTokens(tick)}
 						</MonoText>
 					))}
@@ -179,7 +183,7 @@ export function UsageHistoryChart({ history }: Readonly<{ history: UsageHistory 
 
 			<div className="ml-17 mt-2 flex justify-between">
 				{dateLabels.map((day) => (
-					<MonoText key={day.date} as="span" className="text-muted! text-[10px]">
+					<MonoText key={day.date} as="span" className="text-muted! text-[11px]">
 						{new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
 					</MonoText>
 				))}
@@ -357,7 +361,7 @@ export function LimitBar({
 				))}
 			</div>
 			{source === "reported" && Number.isFinite(observedMs) ? (
-				<SmallText as="span" className="text-muted! block text-[10px]">
+				<SmallText as="span" className="text-muted! block text-[11px]">
 					{t(translation.Agents.ReadingStale)} {formatResetMoment(observedAt)}
 				</SmallText>
 			) : null}

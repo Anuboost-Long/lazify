@@ -5,8 +5,8 @@ import { translation } from "@/i18n/translation";
 import { usageKey } from "@/shared/lib/agents/usage/key";
 import type { AgentUsageReport, AgentUsageSummary } from "@/shared/types/lazify";
 import { MonoText, SectionTitle, SmallText } from "@/shared/typography";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
 import { IconButton } from "@/shared/ui/IconButton";
-import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import { AgentGlyph } from "../AgentGlyph";
 import { railPanelShell, type RailPanelVariant } from "../rail-panel-shell";
@@ -75,16 +75,11 @@ export function AgentUsagePanel({
 						onClick={() => setExpandedAgentId(null)}
 						className="text-text"
 					/>
-				) : (
-					<UiIcon
-						name="activity"
-						className={variant === "modal" ? "h-4 w-4 text-accent" : "ml-1 h-3.5 w-3.5 text-muted"}
-					/>
-				)}
+				) : null}
 
 				<div className={variant === "modal" ? "min-w-0 flex-1" : "min-w-0"}>
 					{variant === "modal" ? (
-						<SectionTitle as="span" className="text-sm! block leading-none truncate">
+						<SectionTitle as="span" className="text-sm! block leading-khmer truncate">
 							{expandedAgent?.label ?? t(translation.Agents.Usage)}
 						</SectionTitle>
 					) : (
@@ -94,6 +89,15 @@ export function AgentUsagePanel({
 					)}
 				</div>
 
+				{report?.generatedAt && (
+					<time
+						dateTime={report.generatedAt}
+						title={new Date(report.generatedAt).toLocaleString()}
+						className="shrink-0 text-xs tabular-nums text-muted"
+					>
+						{new Date(report.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+					</time>
+				)}
 				<div className="ml-auto flex items-center">
 					<IconButton
 						icon="refresh-circle"
@@ -114,20 +118,17 @@ export function AgentUsagePanel({
 			{!pending && profiles.length > 1 ? (
 				<label className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2 text-xs text-muted">
 					{t(translation.Agents.Account)}
-					<select
-						className="min-w-0 flex-1 rounded-lg border border-border bg-soft px-2 py-1.5 text-sm font-medium text-text focus-visible:outline-2 focus-visible:outline-accent sm:max-w-64"
+					<SelectInput
+						aria-label={t(translation.Agents.Account)}
+						size="sm"
+						className="flex-1 sm:max-w-64"
 						value={profileId}
-						onChange={(event) => {
-							select(event.target.value);
+						onChange={(id) => {
+							select(id);
 							setExpandedAgentId(null);
 						}}
-					>
-						{profiles.map(({ id, label }) => (
-							<option key={id} value={id}>
-								{label}
-							</option>
-						))}
-					</select>
+						options={profiles.map(({ id, label }) => ({ value: id, label }))}
+					/>
 				</label>
 			) : null}
 
@@ -158,7 +159,7 @@ export function AgentUsagePanel({
 						onSetBudget={(weeklyTokens) => onSetBudget(usageKey(expandedAgent), weeklyTokens)}
 					/>
 				) : (
-					<div className={variant === "rail" ? "space-y-2 p-2" : "divide-y divide-border"}>
+					<div className="divide-y divide-border">
 						{providers.map((agent) => (
 							<UsageAgent
 								key={usageKey(agent)}
@@ -197,17 +198,16 @@ function UsageAgent({
 
 	const rail = variant === "rail";
 	return (
-		<section
-			className={
-				rail
-					? "space-y-2 rounded-xl border border-border bg-text/3 p-2"
-					: "grid gap-3 px-4 py-4 sm:grid-cols-[10rem_minmax(0,1fr)]"
-			}
-		>
+		<section className={rail ? "space-y-2 px-3 py-3" : "grid gap-3 px-4 py-4 sm:grid-cols-[10rem_minmax(0,1fr)]"}>
 			<div className="min-w-0">
-				<button type="button" onClick={onExpand} className="flex w-full items-center gap-2 text-left hover:underline">
+				<button
+					type="button"
+					onClick={onExpand}
+					title={agent.label}
+					className="flex w-full items-center gap-2 text-left font-medium hover:underline pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-accent"
+				>
 					<AgentGlyph agentId={agent.agentId} className="h-4 w-4 shrink-0" />
-					<SmallText as="span" className="text-text! truncate">
+					<SmallText as="span" title={agent.label} className="text-text! truncate">
 						{agent.label}
 					</SmallText>
 				</button>
@@ -284,10 +284,10 @@ function UsageHistory({
 	const { t } = useTranslation();
 
 	return (
-		<section className="min-h-128 space-y-5 px-4 py-5">
+		<section className="space-y-5 px-4 py-5">
 			<div className="flex items-center gap-2">
 				<AgentGlyph agentId={agent.agentId} className="h-4 w-4 shrink-0" />
-				<SmallText as="span" className="text-text! truncate">
+				<SmallText as="span" title={agent.label} className="text-text! truncate">
 					{agent.label}
 				</SmallText>
 				<MonoText as="span" className="text-muted! ml-auto shrink-0 text-[11px]">

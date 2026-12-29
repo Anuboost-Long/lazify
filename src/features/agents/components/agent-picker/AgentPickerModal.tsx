@@ -5,10 +5,12 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { AgentSessionSummary } from "@/shared/lib/agents/agent-sessions";
-import { OverlineText, SectionTitle } from "@/shared/typography";
+import { SectionTitle } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
+import { reportFailure } from "@/shared/ui/toast/failure-toast";
 
+import { monitorLabels } from "../monitor/monitor-labels";
 import { SetupSteps } from "../monitor/SetupSteps";
 import { useModalHeight } from "../monitor/use-modal-height";
 import { AgentChoiceList } from "./AgentChoiceList";
@@ -36,11 +38,6 @@ interface AgentPickerModalProps {
 	embedded?: boolean;
 }
 
-const ACCENT_LINE = {
-	background: "linear-gradient(to right, transparent, var(--lz-accent), transparent)",
-	opacity: 0.55,
-} as const;
-
 export function AgentPickerModal({
 	open,
 	agents,
@@ -53,11 +50,14 @@ export function AgentPickerModal({
 	monitorFlow = false,
 	embedded = false,
 }: Readonly<AgentPickerModalProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const labels = monitorLabels(i18n.resolvedLanguage);
 	const [creating, setCreating] = useState(false);
 
 	const [browsing, setBrowsing] = useState(false);
 	const [sessions, setSessions] = useState<AgentSessionSummary[] | null>(null);
+	const [sessionsFailed, setSessionsFailed] = useState(false);
+	const [createFailed, setCreateFailed] = useState(false);
 	const [label, setLabel] = useState("");
 	const [command, setCommand] = useState("");
 	const [image, setImage] = useState<string | undefined>(undefined);
@@ -71,6 +71,7 @@ export function AgentPickerModal({
 		setCommand("");
 		setImage(undefined);
 		setBusy(false);
+		setCreateFailed(false);
 	};
 
 	const handleClose = () => {
@@ -88,10 +89,16 @@ export function AgentPickerModal({
 
 		let cancelled = false;
 		setSessions(null);
+		setSessionsFailed(false);
 
-		void globalThis.lazify.listAgentSessions(projectPath).then((result) => {
-			if (!cancelled) setSessions(result);
-		});
+		void globalThis.lazify.listAgentSessions(projectPath).then(
+			(result) => {
+				if (!cancelled) setSessions(result);
+			},
+			() => {
+				if (!cancelled) setSessionsFailed(true);
+			},
+		);
 
 		return () => {
 			cancelled = true;
@@ -117,23 +124,27 @@ export function AgentPickerModal({
 		pickerStage,
 		agents.length,
 		resumable.length,
+		sessionsFailed,
+		createFailed,
 	]);
 
 	const handleCreate = async () => {
 		if (!canSubmit) return;
 
 		setBusy(true);
+		setCreateFailed(false);
 		try {
 			await onCreate({ label: label.trim(), command: command.trim(), image });
 			resetForm();
 		} catch {
 			setBusy(false);
+			setCreateFailed(true);
 		}
 	};
 
 	const handleDelete = async (event: React.MouseEvent, agentId: string) => {
 		event.stopPropagation();
-		await onDelete(agentId);
+		await onDelete(agentId).catch(() => reportFailure(labels.saveFailed, labels.saveFailedDesc));
 	};
 
 	const title = () => {
@@ -151,6 +162,7 @@ export function AgentPickerModal({
 					command={command}
 					image={image}
 					canSubmit={canSubmit}
+					failure={createFailed ? `${labels.saveFailed}. ${labels.saveFailedDesc}` : null}
 					fileInputRef={fileInputRef}
 					onLabelChange={setLabel}
 					onCommandChange={setCommand}
@@ -162,7 +174,14 @@ export function AgentPickerModal({
 		}
 
 		if (browsing) {
-			return <ResumeSessionList sessions={sessions} resumable={resumable} onSelect={handleSelect} />;
+			return (
+				<ResumeSessionList
+					sessions={sessions}
+					failure={sessionsFailed ? labels.sessionsFailed : null}
+					resumable={resumable}
+					onSelect={handleSelect}
+				/>
+			);
 		}
 
 		return (
@@ -193,7 +212,7 @@ export function AgentPickerModal({
 				className={clsx(
 					monitorFlow ? "w-[640px]" : "w-[500px]",
 					"max-w-[calc(100vw-2rem)] overflow-hidden",
-					"rounded-2xl border border-border bg-soft shadow-panel",
+					"rounded-xl border border-border bg-soft shadow-panel",
 					"motion-safe:transition-[height] motion-safe:duration-240 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)]",
 					"motion-reduce:transition-none",
 				)}
@@ -206,9 +225,6 @@ export function AgentPickerModal({
 						!monitorFlow && "px-5 py-4",
 					)}
 				>
-					{!monitorFlow ? (
-						<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
-					) : null}
 					<div className="flex items-center justify-between gap-4">
 						<div className="flex items-center gap-3">
 							{creating || browsing || onBack ? (
@@ -217,7 +233,7 @@ export function AgentPickerModal({
 									onClick={creating || browsing ? resetForm : onBack}
 									aria-label={t(translation.GlobalTerm.Back)}
 									className={clsx(
-										"rounded-lg border border-border bg-bg p-2 transition-colors duration-150",
+										"rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5 transition-colors duration-150",
 										"text-muted hover:border-accent/30 hover:text-text",
 									)}
 								>
@@ -225,10 +241,7 @@ export function AgentPickerModal({
 								</button>
 							) : null}
 							<div>
-								<OverlineText className="text-muted">
-									{t(monitorFlow ? translation.Agents.LiveMonitor : translation.Agents.Eyebrow)}
-								</OverlineText>
-								<SectionTitle className="mt-1 text-2xl">{title()}</SectionTitle>
+								<SectionTitle className="text-xl">{title()}</SectionTitle>
 							</div>
 						</div>
 						<button
@@ -236,7 +249,7 @@ export function AgentPickerModal({
 							onClick={handleClose}
 							aria-label={t(translation.GlobalTerm.Close)}
 							className={clsx(
-								"rounded-lg border border-border bg-bg p-2 transition-colors duration-150",
+								"rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5 transition-colors duration-150",
 								"text-muted hover:border-accent/30 hover:text-text",
 							)}
 						>

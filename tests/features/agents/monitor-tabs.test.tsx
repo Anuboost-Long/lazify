@@ -14,7 +14,7 @@ it("distinguishes the selected project from its task filter and keeps task actio
 	const create = vi.fn();
 	render(
 		<>
-			<MonitorProjects projects={[project]} path={project.projectPath} select={select} />
+			<MonitorProjects projects={[project]} path={project.projectPath} select={select} onCloseAll={vi.fn()} />
 			<MonitorTasks
 				project={project}
 				panels={[]}

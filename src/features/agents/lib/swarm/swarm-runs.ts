@@ -252,6 +252,24 @@ export function rearmNotice(run: Run) {
 	announcedSettled.delete(run.workspaceId);
 }
 
+/** Gives a worker a new assignment. The returned function puts the old one back, for a follow-up that never reached it. */
+export function reassign(run: Run, code: string | undefined) {
+	const { runId, completion, completionCode, blocked, capture, noticed } = run;
+	run.completion = null;
+	rearmNotice(run);
+	run.completionCode = code;
+	clearBlock(run);
+	persistTracked();
+	return () => {
+		if (run.runId !== runId || run.completionCode !== code || run.completion) return;
+		Object.assign(run, { completion, completionCode, blocked, capture, noticed });
+		watchIdle(run);
+		if (completion && !noticed) run.noticeTimer = setTimeout(() => sendNotice(run, "reported"), NOTICE_DELAY_MS);
+		persistTracked();
+		notifyChange(run.workspaceId);
+	};
+}
+
 export const listSwarms = (leader: Leader | undefined) =>
 	[...swarms.values()]
 		.filter((swarm) => swarm.leader === leader && !swarm.starting)
@@ -345,6 +363,7 @@ export function watchRuns() {
 			runs.set(toRunId, run);
 			const swarm = swarms.get(run.workspaceId);
 			if (swarm) swarm.runIds = swarm.runIds.map((id) => (id === fromRunId ? toRunId : id));
+			persistTracked();
 			notifyChange(run.workspaceId);
 		}),
 	];
@@ -367,7 +386,7 @@ interface PersistedSwarm {
  * Only what a reload needs to pick the workers back up: no leader, no token, no
  * access. A swarm is kept while any of its sessions is still live.
  */
-function persistTracked() {
+export function persistTracked() {
 	const records: PersistedSwarm[] = [...swarms.values()]
 		.filter((swarm) => !swarm.starting && swarm.runIds.some((id) => LIVE.includes(runs.get(id)?.state ?? "stopped")))
 		.map((swarm) => ({
@@ -451,7 +470,10 @@ export function adoptSwarms(leader: Leader, formerRunId: string) {
 /** Stops speaking for a leader without losing the workers it started: they are still sessions on screen. */
 export function detachLeaders() {
 	clearLeaders();
-	for (const swarm of swarms.values()) delete swarm.leader;
+	for (const swarm of swarms.values()) {
+		swarm.formerLeaderRunId = swarm.leader?.runId ?? swarm.formerLeaderRunId;
+		delete swarm.leader;
+	}
 }
 
 export function forgetRuns() {
@@ -606,7 +628,10 @@ export function waitForChange(workspaceId: string, timeoutMs: number, stopOnWork
 /** Output from `since` (a cursor from an earlier read), or the latest page when omitted. Read-only. */
 export function readRun(run: Run, since?: number) {
 	const end = run.dropped + run.output.length;
-	const from = since === undefined ? Math.max(run.dropped, end - READ_PAGE_CHARACTERS) : Math.max(since, run.dropped);
+	const from =
+		since === undefined
+			? Math.max(run.dropped, end - READ_PAGE_CHARACTERS)
+			: Math.min(Math.max(since, run.dropped), end);
 	const text = run.output.slice(from - run.dropped, from - run.dropped + READ_PAGE_CHARACTERS);
 	const cursor = from + text.length;
 	return {

@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { errorMessage } from "@/platform/error-message";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
@@ -12,6 +13,9 @@ import { canLead, leadLaunch, subscribeSwarmServer, swarmServerState } from "../
 import { leadableSessions } from "./OpenSessionPicker";
 import { SwarmAccessModal } from "./SwarmAccessModal";
 import { SwarmLeadForm } from "./SwarmLeadForm";
+
+const TAKE_THE_LEAD =
+	"You now lead Lazify swarms: use swarm_start from the lazify-swarm tools when I ask for a swarm, not your own built-in subagents. If this restart interrupted your work, continue it now. Otherwise wait for my next message.";
 
 /**
  * Lets a coding agent in another project start and follow a swarm here. Off
@@ -73,7 +77,7 @@ export function SwarmAccess({
 				? `Lead this task using Lazify swarm tools in ${projectPath}. Assign scoped tasks, coordinate workers, read their results and give me one consolidated answer here. Request completion reports and publish the settled result with swarm_summary. Respect all approval decisions.\n\n${task.trim()}`
 				: undefined;
 			const id = session
-				? await promote(session.runId, leadLaunch(session.sourceId), instruction, setFailure)
+				? await promote(session.runId, leadLaunch(session.sourceId), instruction ?? TAKE_THE_LEAD, setFailure)
 				: await start({
 						kind: "agent",
 						sourceId: lead.id,
@@ -87,7 +91,7 @@ export function SwarmAccess({
 				setOpen(false);
 			} else setFailure((current) => current ?? "");
 		} catch (error) {
-			setFailure(error instanceof Error ? error.message : "");
+			setFailure(errorMessage(error, ""));
 		} finally {
 			setLaunching(false);
 		}
@@ -100,11 +104,11 @@ export function SwarmAccess({
 				aria-haspopup="dialog"
 				onClick={() => setOpen(true)}
 				className={clsx(
-					"flex h-7 items-center gap-1.5 rounded-full border border-border bg-soft px-2.5 text-xs text-text",
+					"flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-soft px-2.5 text-xs text-text",
 					"transition-colors hover:border-accent/50 focus-visible:outline-2 focus-visible:outline-accent",
 				)}
 			>
-				<span aria-hidden className={clsx("h-1.5 w-1.5 rounded-full", running ? "bg-success" : "bg-muted/50")} />
+				<span aria-hidden className={clsx("h-1.5 w-1.5 rounded-full", running ? "bg-success" : "ring-1 ring-muted")} />
 				<span>Swarm access</span>
 			</button>
 

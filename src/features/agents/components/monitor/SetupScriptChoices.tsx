@@ -46,9 +46,9 @@ export function SetupScriptChoices({
 	const shown = splitByApp ? selectedApp.entries : visibleScripts;
 
 	return (
-		<div className="flex flex-col gap-2 px-6">
+		<div className="mx-5 flex flex-col divide-y divide-border">
 			{splitByApp && (
-				<div className="overflow-hidden rounded-xl border border-border">
+				<div className="overflow-hidden">
 					<ScriptAppTabs apps={apps} selectedFolder={selectedApp.folder} onSelect={setSelectedFolder} />
 				</div>
 			)}

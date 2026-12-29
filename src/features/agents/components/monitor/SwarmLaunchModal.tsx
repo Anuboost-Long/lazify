@@ -1,6 +1,8 @@
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
+import { errorMessage } from "@/platform/error-message";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
@@ -10,12 +12,18 @@ import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { normalizedScope, scopeProblem } from "../../lib/swarm/swarm-plan";
+import { monitorLabels } from "./monitor-labels";
 
 interface WorkerDraft {
 	id: string;
 	name: string;
 	scope: string;
 }
+
+const defaultWorkers = (): WorkerDraft[] => [
+	{ id: crypto.randomUUID(), name: "Implementation", scope: "src" },
+	{ id: crypto.randomUUID(), name: "Verification", scope: "tests" },
+];
 
 interface SwarmLaunchModalProps {
 	open: boolean;
@@ -37,11 +45,12 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 	const [operation, setOperation] = useState("");
 	const [objective, setObjective] = useState("");
 	const [agentId, setAgentId] = useState("");
-	const [workers, setWorkers] = useState<WorkerDraft[]>([
-		{ id: crypto.randomUUID(), name: "Implementation", scope: "src" },
-		{ id: crypto.randomUUID(), name: "Verification", scope: "tests" },
-	]);
+	const [workers, setWorkers] = useState(defaultWorkers);
+	// Whose folders the workers were made for, and whether someone has changed them since.
+	const allocation = useRef<{ projectPath?: string; edited: boolean }>({ edited: false });
 	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	const { i18n } = useTranslation();
 	const [projectMenu, setProjectMenu] = useState<{ x: number; y: number } | null>(null);
 	const [agentMenu, setAgentMenu] = useState<{ x: number; y: number } | null>(null);
 	const [scopePicker, setScopePicker] = useState<string | null>(null);
@@ -74,12 +83,18 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 	useEffect(() => {
 		if (!selectedProject) return;
 		let cancelled = false;
+		if (allocation.current.projectPath !== selectedProject.projectPath) {
+			allocation.current = { projectPath: selectedProject.projectPath, edited: false };
+			setScopeOptions([]);
+			setWorkers(defaultWorkers());
+		}
 		void globalThis.lazify
 			.importProjectIndexFromDirectory(selectedProject.projectPath)
 			.then((result) => {
 				if (cancelled) return;
 				const folders = result.tree.filter((node) => node.type === "folder").map((node) => node.name);
 				setScopeOptions(folders);
+				if (allocation.current.edited) return;
 				setWorkers((current) =>
 					folders.length >= 2
 						? folders.slice(0, 3).map((scope, index) => ({
@@ -97,13 +112,17 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 		};
 	}, [selectedProject?.projectPath]);
 
-	const updateWorker = (id: string, patch: Partial<WorkerDraft>) => {
-		setWorkers((current) => current.map((worker) => (worker.id === id ? { ...worker, ...patch } : worker)));
+	const editWorkers = (change: (current: WorkerDraft[]) => WorkerDraft[]) => {
+		allocation.current.edited = true;
+		setWorkers(change);
 	};
+	const updateWorker = (id: string, patch: Partial<WorkerDraft>) =>
+		editWorkers((current) => current.map((worker) => (worker.id === id ? { ...worker, ...patch } : worker)));
 
 	const launch = async () => {
 		if (!selectedProject || !canLaunch) return;
 		setBusy(true);
+		setFailure(null);
 		try {
 			await onLaunch({
 				project: selectedProject,
@@ -116,7 +135,11 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 					scope: normalizedScope(worker.scope),
 				})),
 			});
+			allocation.current.edited = false;
 			onClose();
+		} catch (error) {
+			const reason = errorMessage(error, "");
+			setFailure(`${monitorLabels(i18n.resolvedLanguage).launchFailed} ${reason}`.trim());
 		} finally {
 			setBusy(false);
 		}
@@ -127,12 +150,11 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 			<>
 				<div
 					inert={picking}
-					className="flex max-h-[88vh] w-[640px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-soft shadow-panel"
+					className="flex max-h-[88vh] w-[640px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-soft shadow-panel [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-accent [&_button]:pointer-coarse:min-h-11"
 				>
 					<header className="flex items-start justify-between gap-4 border-b border-border px-5 pb-4 pt-4">
 						<div>
-							<OverlineText className="text-muted">Live monitor</OverlineText>
-							<SectionTitle className="mt-1 text-2xl">Start a swarm</SectionTitle>
+							<SectionTitle className="text-xl">Start a swarm</SectionTitle>
 							<CaptionText tone="muted" className="mt-2 block">
 								Workers share this folder, so each receives an exclusive scope.
 							</CaptionText>
@@ -141,7 +163,7 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 							type="button"
 							disabled={busy}
 							onClick={onClose}
-							className="rounded-lg border border-border bg-bg p-2 text-muted transition-colors hover:border-accent/30 hover:text-text disabled:opacity-45"
+							className="shrink-0 rounded-lg p-2 text-muted transition-colors pointer-coarse:p-3.5 hover:bg-text/5 hover:text-text disabled:opacity-45"
 						>
 							<UiIcon name="xmark" className="h-4 w-4" />
 						</button>
@@ -149,8 +171,8 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 
 					<div className="min-h-0 space-y-5 overflow-y-auto px-5 py-5">
 						<div className="space-y-3 border-b border-border pb-5">
-							<div className="grid grid-cols-2 gap-4">
-								<label className="flex flex-col gap-1.5">
+							<div className="grid grid-cols-2 gap-3">
+								<label className="flex min-w-0 flex-col gap-1.5">
 									<OverlineText className="text-muted">Project</OverlineText>
 									<button
 										type="button"
@@ -160,11 +182,13 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 										}}
 										className="flex h-10 items-center justify-between rounded-lg border border-border bg-bg px-3 text-left text-sm text-text transition-colors hover:border-accent/50"
 									>
-										<span className="truncate">{selectedProject?.projectName ?? "Choose project"}</span>
-										<UiIcon name="collapse" className="h-3.5 w-3.5 shrink-0 text-muted" />
+										<span title={selectedProject?.projectPath} className="truncate">
+											{selectedProject?.projectName ?? "Choose project"}
+										</span>
+										<UiIcon name="arrow-right" className="h-3.5 w-3.5 shrink-0 rotate-90 text-muted" />
 									</button>
 								</label>
-								<label className="flex flex-col gap-1.5">
+								<label className="flex min-w-0 flex-col gap-1.5">
 									<OverlineText className="text-muted">Agent</OverlineText>
 									<button
 										type="button"
@@ -174,10 +198,13 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 										}}
 										className="flex h-10 items-center justify-between rounded-lg border border-border bg-bg px-3 text-left text-sm text-text transition-colors hover:border-accent/50"
 									>
-										<span className="truncate">
+										<span
+											title={availableAgents.find((agent) => agent.id === selectedAgentId)?.label}
+											className="truncate"
+										>
 											{availableAgents.find((agent) => agent.id === selectedAgentId)?.label ?? "Choose agent"}
 										</span>
-										<UiIcon name="collapse" className="h-3.5 w-3.5 shrink-0 text-muted" />
+										<UiIcon name="arrow-right" className="h-3.5 w-3.5 shrink-0 rotate-90 text-muted" />
 									</button>
 								</label>
 							</div>
@@ -197,29 +224,30 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 						</div>
 
 						<div>
-							<div className="flex items-end justify-between pb-3">
+							<div className="flex items-center justify-between gap-2 pb-3">
 								<div>
-									<OverlineText className="text-accent">Generated allocation</OverlineText>
-									<CaptionText tone="muted">Exclusive ownership lanes derived from the project.</CaptionText>
+									<OverlineText className="text-text">
+										Generated allocation <span aria-hidden>({workers.length})</span>
+									</OverlineText>
 								</div>
 								<button
 									type="button"
 									onClick={() =>
-										setWorkers((current) => [
+										editWorkers((current) => [
 											...current,
 											{ id: crypto.randomUUID(), name: `Specialist ${current.length + 1}`, scope: "" },
 										])
 									}
-									className="group flex h-8 items-center gap-2 border border-border px-2.5 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:bg-accent/8 hover:text-accent"
+									className="group flex min-h-8 rounded-md whitespace-nowrap items-center gap-2 border border-border px-2.5 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:bg-accent/8 hover:text-accent"
 								>
 									<UiIcon name="plus" className="h-3.5 w-3.5" />
 									<span>Add ownership lane</span>
-									<span className="border-l border-border pl-2 font-mono text-[9px] uppercase tracking-[0.12em] text-muted group-hover:border-accent/30">
+									<span className="border-l border-border pl-2 font-mono text-[11px] text-muted group-hover:border-accent/30">
 										Manual
 									</span>
 								</button>
 							</div>
-							<div className="grid grid-cols-[28px_1fr_1fr_auto] gap-3 border-y border-border py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+							<div className="grid grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.25fr)_2rem] pointer-coarse:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.25fr)_2.75rem] gap-3 border-y border-border py-2 text-xs font-medium text-muted">
 								<span>#</span>
 								<span>Worker role</span>
 								<span>Exclusive scope</span>
@@ -228,9 +256,9 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 							{workers.map((worker, index) => (
 								<div
 									key={worker.id}
-									className="grid min-h-14 grid-cols-[28px_1fr_1fr_auto] items-center gap-3 border-b border-border px-1 py-2.5"
+									className="grid min-h-14 grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.25fr)_2rem] pointer-coarse:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.25fr)_2.75rem] items-center gap-3 border-b border-border py-2.5"
 								>
-									<span className="font-mono text-xs text-accent">{String(index + 1).padStart(2, "0")}</span>
+									<span className="font-mono text-xs text-muted">{String(index + 1).padStart(2, "0")}</span>
 									<TextInput
 										value={worker.name}
 										onChange={(event) => updateWorker(worker.id, { name: event.target.value })}
@@ -243,15 +271,17 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 											scopeTrigger.current = event.currentTarget;
 											setScopePicker(worker.id);
 										}}
-										className="flex h-10 items-center justify-between border-b border-border bg-transparent px-1 text-left text-sm text-text hover:border-accent/50"
+										className="flex min-h-8 min-w-0 items-center justify-between gap-1 rounded-md border border-border bg-bg px-2 text-left text-sm text-text hover:border-accent/50"
 									>
-										<span className="truncate font-mono">{worker.scope || "Select ownership scope"}</span>
-										<UiIcon name="folder" className="h-4 w-4 text-muted" />
+										<span title={worker.scope} className="truncate font-mono">
+											{worker.scope || "Select ownership scope"}
+										</span>
+										<UiIcon name="folder" className="h-4 w-4 shrink-0 text-muted" />
 									</button>
 									<button
 										type="button"
 										disabled={workers.length === 1}
-										onClick={() => setWorkers((current) => current.filter((candidate) => candidate.id !== worker.id))}
+										onClick={() => editWorkers((current) => current.filter((candidate) => candidate.id !== worker.id))}
 										className="p-2 text-muted hover:text-error disabled:opacity-35"
 									>
 										<UiIcon name="xmark" className="h-4 w-4" />
@@ -262,14 +292,20 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 						</div>
 					</div>
 
-					<footer className="flex items-center justify-between border-t border-border px-5 py-3">
-						<CaptionText tone="muted">Each worker is launched and named in Live Monitor.</CaptionText>
+					<footer className="flex items-center justify-between gap-3 border-t border-border px-5 py-3">
+						{failure ? (
+							<p role="alert" className="min-w-0 wrap-anywhere text-xs text-error">
+								{failure}
+							</p>
+						) : (
+							<CaptionText tone="muted">Each worker is launched and named in Live Monitor.</CaptionText>
+						)}
 						<button
 							type="button"
 							disabled={!canLaunch}
 							onClick={() => void launch()}
 							className={clsx(
-								"rounded-lg border border-accent/50 bg-accent px-4 py-2 text-sm font-semibold text-bg transition-colors",
+								"shrink-0 whitespace-nowrap rounded-lg border border-accent/50 bg-accent px-4 py-2 text-sm font-semibold text-bg transition-colors",
 								"enabled:hover:bg-accent/85 disabled:cursor-not-allowed disabled:opacity-45",
 							)}
 						>
@@ -292,7 +328,7 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 					onClose={() => setScopePicker(null)}
 					contentClassName={picking ? "pointer-events-none [&>div]:pointer-events-auto" : undefined}
 				>
-					<div className="w-[460px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border bg-soft shadow-panel">
+					<div className="w-[460px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-soft shadow-panel [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-accent [&_button]:pointer-coarse:min-h-11">
 						<header className="border-b border-border px-5 py-4">
 							<OverlineText className="text-muted">Ownership scope</OverlineText>
 							<SectionTitle className="mt-1 text-xl">Select a folder or file</SectionTitle>
@@ -308,8 +344,10 @@ export function SwarmLaunchModal({ open, projects, agents, onClose, onLaunch }: 
 									}}
 									className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-text hover:bg-accent/8 hover:text-accent"
 								>
-									<UiIcon name="folder" className="h-4 w-4 text-muted" />
-									<span className="font-mono">{scope}</span>
+									<UiIcon name="folder" className="h-4 w-4 shrink-0 text-muted" />
+									<span title={scope} className="truncate font-mono">
+										{scope}
+									</span>
 								</button>
 							))}
 						</div>

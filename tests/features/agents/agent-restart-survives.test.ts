@@ -120,6 +120,23 @@ describe("restarting an agent in place", () => {
 	});
 });
 
+it.each([
+	["s-own", "s-own"],
+	["s-unspoken", undefined],
+	[undefined, undefined],
+])("resumes only the panel's own conversation (%s)", async (sessionId, resumed) => {
+	const { restartAgentSession } = await import("@/features/agents/hooks/restart-agent-session");
+	vi.mocked(globalThis.lazify.listSessions).mockResolvedValue([{ ...SESSION, sessionId }] as never);
+	vi.mocked(globalThis.lazify.agentRunAccount).mockResolvedValue("work");
+	vi.mocked(globalThis.lazify.listAgentSessions).mockResolvedValue([
+		{ agentId: "codex", sessionId: "s-newer", title: "", updatedAt: 2 },
+		{ agentId: "codex", sessionId: "s-own", title: "", updatedAt: 1 },
+	]);
+	await restartAgentSession({ runId: "pty-old", kind: "agent", sourceId: "codex", projectPath: "/work/app" });
+	const [args] = vi.mocked(globalThis.lazify.openAgentTerminal).mock.calls;
+	expect([args[4], args[6]]).toEqual([resumed, "work"]);
+});
+
 it("never resumes a leader by recency or selects a worker conversation for its replacement", async () => {
 	const { registerSession } = await import("@/features/agents/hooks/monitor-session-registry");
 	const { restartAgentSession } = await import("@/features/agents/hooks/restart-agent-session");

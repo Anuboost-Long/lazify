@@ -23,6 +23,15 @@ touching anything that starts, restarts or reads an agent session.
   currently chosen one.
 - Every agent terminal is tagged `accountId`, so the tag survives a reload.
 
+## Swarm guardrails
+
+- Tools that start an agent resolve the account with `resolveAccount`, which refuses a
+  signed-out login before the user is asked. Don't add another account lookup, and don't
+  enforce it in `openAgentTerminal`, where users first sign in.
+- Logic goes to Claude, UI and animation to Codex (`routingProblem` in `swarm-plan.ts`).
+- Codex must start with `--no-daemon` from its first launch; adding it on resume is too
+  late. See `docs/features/codex-lead-probe.md`.
+
 ## Where agent files are read
 
 - Anything that reads an agent's transcripts or stats takes its folders from

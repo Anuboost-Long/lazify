@@ -117,6 +117,10 @@ export class AttentionDetector {
 		return this.sessions.get(runId)?.waiting ?? false;
 	}
 
+	isBusy(runId: string): boolean {
+		return this.sessions.get(runId)?.busy ?? false;
+	}
+
 	/**
 	 * The rolling tail this run's readings are taken from — what is on screen now.
 	 *

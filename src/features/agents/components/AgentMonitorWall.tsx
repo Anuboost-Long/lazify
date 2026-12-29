@@ -1,3 +1,5 @@
+import { useCallback, useRef } from "react";
+
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
@@ -38,12 +40,20 @@ export function AgentMonitorWall({
 	onPickPath,
 	onOpenConsole,
 }: Readonly<AgentMonitorWallProps>) {
+	const latest = useRef(monitor);
+	latest.current = monitor;
+	const showSession = useCallback(async (runId: string) => {
+		await latest.current.sync().catch(() => undefined);
+		latest.current.setTarget(runId);
+	}, []);
+
 	return (
 		<AgentMonitorGrid
 			projects={projects}
 			panels={monitor.panels}
 			onStart={monitor.start}
 			onClear={monitor.clear}
+			onSessionOpened={showSession}
 			onSetSize={monitor.setSize}
 			onRename={monitor.rename}
 			onReorder={monitor.reorder}

@@ -40,14 +40,15 @@ function Control({ icon, label, tone, disabled = false, onClick }: Readonly<Cont
 				disabled={disabled}
 				aria-label={label}
 				className={clsx(
-					"flex h-8 w-8 items-center justify-center rounded-lg border transition-colors",
-					"border-black/6 dark:border-white/6",
-					disabled
-						? "cursor-not-allowed text-muted opacity-40"
-						: clsx("hover:bg-text/6", toneClass),
+					"flex min-h-8 w-full min-w-0 items-center justify-center gap-1 leading-khmer pointer-coarse:min-h-11 rounded-md px-1.5 text-xs transition-colors",
+					"focus-visible:outline-2 focus-visible:outline-accent",
+					disabled ? "cursor-not-allowed text-muted opacity-40" : clsx("hover:bg-text/6", toneClass),
 				)}
 			>
-				<UiIcon name={icon} className="h-3.5 w-3.5" />
+				<UiIcon name={icon} className="h-3.5 w-3.5 shrink-0" />
+				<span aria-hidden className="wrap-anywhere">
+					{label}
+				</span>
 			</button>
 		</Tooltip>
 	);
@@ -55,11 +56,11 @@ function Control({ icon, label, tone, disabled = false, onClick }: Readonly<Cont
 
 function StatusRow({ label, value }: Readonly<{ label: string; value: string }>) {
 	return (
-		<div className="px-1.5 py-1">
+		<div className="px-1.5 py-2">
 			<SmallText as="span" className="text-muted! block">
 				{label}
 			</SmallText>
-			<MonoText as="span" className="block truncate text-[11px] text-text">
+			<MonoText as="span" className="block wrap-anywhere text-xs text-text">
 				{value}
 			</MonoText>
 		</div>
@@ -109,14 +110,8 @@ export function AgentDebugPanel({
 	}, [runId, isRunning]);
 
 	return (
-		<aside
-			className={clsx(
-				"flex w-72 shrink-0 flex-col overflow-hidden border-l border-border",
-				"bg-text/2",
-			)}
-		>
+		<aside className={clsx("flex w-72 shrink-0 flex-col overflow-hidden border-l border-border", "bg-text/2")}>
 			<header className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-				<UiIcon name="bug" className="ml-1 h-3.5 w-3.5 text-muted" />
 				<SmallText as="span" className="text-text! truncate">
 					{t(translation.Agents.Debug)}
 				</SmallText>
@@ -126,7 +121,7 @@ export function AgentDebugPanel({
 				</div>
 			</header>
 
-			<div className="flex items-center gap-1 border-b border-border px-2 py-2">
+			<div className="grid grid-cols-3 gap-1 [&>span]:min-w-0 border-b border-border px-2 py-2">
 				<Control
 					icon="play"
 					label={t(translation.Agents.DebugStart)}
@@ -150,11 +145,11 @@ export function AgentDebugPanel({
 				/>
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+			<div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-1.5">
 				{terminal ? (
 					<>
 						<StatusRow label={t(translation.Agents.DebugScript)} value={terminal.label} />
-						<div className="px-1.5 py-1">
+						<div className="px-1.5 py-2">
 							<SmallText as="span" className="text-muted! block">
 								{t(translation.Agents.DebugStatus)}
 							</SmallText>
@@ -166,7 +161,7 @@ export function AgentDebugPanel({
 						{pid ? <StatusRow label={t(translation.Agents.DebugProcess)} value={String(pid)} /> : null}
 
 						{ports.length > 0 ? (
-							<div className="px-1.5 py-1">
+							<div className="px-1.5 py-2">
 								<SmallText as="span" className="text-muted! block">
 									{t(translation.Agents.DebugListening)}
 								</SmallText>
@@ -174,7 +169,7 @@ export function AgentDebugPanel({
 									<MonoText
 										key={`${port.address}:${port.port}`}
 										as="span"
-										className="block truncate text-[11px] text-text"
+										className="block wrap-anywhere text-xs text-text"
 									>
 										{`${port.address}:${port.port}`}
 									</MonoText>

@@ -20,11 +20,7 @@ interface AgentPreviewPanelProps {
 	visible: boolean;
 }
 
-export function AgentPreviewPanel({
-	detectedUrl,
-	isRunning,
-	visible,
-}: Readonly<AgentPreviewPanelProps>) {
+export function AgentPreviewPanel({ detectedUrl, isRunning, visible }: Readonly<AgentPreviewPanelProps>) {
 	const { t } = useTranslation();
 	const viewRef = useRef<Guest | null>(null);
 
@@ -169,7 +165,7 @@ export function AgentPreviewPanel({
 		>
 			<form
 				onSubmit={submitAddress}
-				className="flex items-center gap-0.5 border-b border-border px-1.5 py-1.5"
+				className="flex items-center gap-0.5 overflow-x-auto border-b border-border px-1.5 py-1.5"
 			>
 				<Control
 					icon="arrow-left"
@@ -192,6 +188,7 @@ export function AgentPreviewPanel({
 
 				<input
 					value={address}
+					title={address}
 					onChange={(event) => {
 						setAddress(event.target.value);
 						setRejected(false);
@@ -201,10 +198,10 @@ export function AgentPreviewPanel({
 					aria-label={t(translation.Agents.PreviewAddress)}
 					aria-invalid={rejected}
 					className={clsx(
-						"min-w-0 flex-1 rounded-lg border bg-soft px-2.5 py-1",
+						"min-h-8 min-w-32 flex-1 rounded-md border bg-bg pointer-coarse:min-h-11 px-2.5 py-1",
 						"font-mono text-[11px] text-text outline-hidden transition-colors",
 						"placeholder:text-muted focus:border-accent",
-						rejected ? "border-error" : "border-black/6 dark:border-white/6",
+						rejected ? "border-error" : "border-border",
 					)}
 				/>
 
@@ -227,9 +224,7 @@ export function AgentPreviewPanel({
 				/>
 				<Control
 					icon="media-video"
-					label={t(
-						pagePip.open ? translation.Agents.PreviewPipPageClose : translation.Agents.PreviewPipPage,
-					)}
+					label={t(pagePip.open ? translation.Agents.PreviewPipPageClose : translation.Agents.PreviewPipPage)}
 					active={pagePip.open}
 					disabled={!target}
 					onClick={() => {
@@ -255,9 +250,7 @@ export function AgentPreviewPanel({
 				</SmallText>
 			) : null}
 
-			{pipNotice ? (
-				<SmallText className="text-muted! border-b border-border px-3 py-1.5">{pipNotice}</SmallText>
-			) : null}
+			{pipNotice ? <SmallText className="text-muted! border-b border-border px-3 py-1.5">{pipNotice}</SmallText> : null}
 
 			<div className="relative min-h-0 flex-1">
 				{target ? (
@@ -273,8 +266,16 @@ export function AgentPreviewPanel({
 				) : null}
 
 				{target && !failedUrl ? null : (
-					<div className="absolute inset-0 flex items-center justify-center bg-soft px-6">
-						<MonoText className="text-center text-[11px] text-muted">{placeholder}</MonoText>
+					<div className="absolute inset-0 flex flex-col items-start gap-1 bg-soft/50 p-4">
+						<SmallText className="font-medium">{t(translation.Agents.Preview)}</SmallText>
+						<MonoText
+							className={clsx(
+								"max-h-full overflow-auto wrap-anywhere text-left text-xs leading-relaxed",
+								failedUrl ? "text-error" : "text-muted",
+							)}
+						>
+							{placeholder}
+						</MonoText>
 					</div>
 				)}
 			</div>

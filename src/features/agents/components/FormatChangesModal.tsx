@@ -2,14 +2,15 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { FormatOutcome } from "@/shared/lib/formatting";
 import { translation } from "@/i18n/translation";
 import { useProjectFormatter } from "@/shared/hooks/use-formatter";
+import type { FormatOutcome } from "@/shared/lib/formatting";
 import { MonoText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { splitPath } from "../utils/paths";
+import { monitorLabels } from "./monitor/monitor-labels";
 
 /**
  * What formatting would do, before it does any of it.
@@ -62,10 +63,7 @@ function FileGroup({
 							/>
 							<MonoText
 								as="span"
-								className={clsx(
-									"min-w-0 flex-1 truncate text-[12px]",
-									tone === "error" ? "text-error!" : "text-text!",
-								)}
+								className={clsx("min-w-0 flex-1 truncate text-[12px]", tone === "error" ? "text-error!" : "text-text!")}
 								title={entry}
 							>
 								{name}
@@ -79,15 +77,12 @@ function FileGroup({
 	);
 }
 
-export function FormatChangesModal({
-	projectPath,
-	open,
-	onClose,
-	onFormatted,
-}: Readonly<FormatChangesModalProps>) {
-	const { t } = useTranslation();
+export function FormatChangesModal({ projectPath, open, onClose, onFormatted }: Readonly<FormatChangesModalProps>) {
+	const { t, i18n } = useTranslation();
+	const labels = monitorLabels(i18n.resolvedLanguage);
 	const { busy, preview, format } = useProjectFormatter(projectPath);
 	const [planned, setPlanned] = useState<FormatOutcome | null>(null);
+	const [failed, setFailed] = useState<"check" | "format" | null>(null);
 
 	useEffect(() => {
 		if (!open) {
@@ -96,10 +91,16 @@ export function FormatChangesModal({
 		}
 
 		let cancelled = false;
+		setFailed(null);
 
-		void preview().then((result) => {
-			if (!cancelled) setPlanned(result);
-		});
+		void preview().then(
+			(result) => {
+				if (!cancelled) setPlanned(result);
+			},
+			() => {
+				if (!cancelled) setFailed("check");
+			},
+		);
 
 		return () => {
 			cancelled = true;
@@ -109,7 +110,13 @@ export function FormatChangesModal({
 	if (!open) return null;
 
 	const proceed = async () => {
-		await format();
+		setFailed(null);
+		try {
+			await format();
+		} catch {
+			setFailed("format");
+			return;
+		}
 		onFormatted?.();
 		onClose();
 	};
@@ -138,7 +145,12 @@ export function FormatChangesModal({
 				</header>
 
 				<div className="min-h-0 flex-1 divide-y divide-border overflow-auto">
-					{planned === null ? (
+					{failed ? (
+						<p role="alert" className="px-4 py-3 text-xs text-error">
+							{failed === "check" ? labels.formatCheckFailed : labels.formatStopped}
+						</p>
+					) : null}
+					{failed === "check" ? null : planned === null ? (
 						<SmallText className="text-muted! block px-4 py-6 text-center">
 							{t(translation.Agents.FormatChecking)}
 						</SmallText>
@@ -150,21 +162,13 @@ export function FormatChangesModal({
 								</SmallText>
 							) : null}
 
-							<FileGroup
-								title={t(translation.Agents.FormatWillRewrite)}
-								paths={willRewrite}
-								tone="accent"
-							/>
+							<FileGroup title={t(translation.Agents.FormatWillRewrite)} paths={willRewrite} tone="accent" />
 							<FileGroup
 								title={t(translation.Agents.FormatCannot)}
 								paths={planned.failed.map((failure) => failure.path)}
 								tone="error"
 							/>
-							<FileGroup
-								title={t(translation.Agents.FormatAlreadyTidy)}
-								paths={planned.unchanged}
-								tone="muted"
-							/>
+							<FileGroup title={t(translation.Agents.FormatAlreadyTidy)} paths={planned.unchanged} tone="muted" />
 						</>
 					)}
 				</div>

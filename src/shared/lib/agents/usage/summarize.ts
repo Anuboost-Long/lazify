@@ -28,8 +28,8 @@ function sessionWindowFor(
 
 	if (!window || typeof window.utilization !== "number") return derived;
 
-	const resetsAt = window.resets_at ? new Date(window.resets_at).toISOString() : null;
-	const resetsMs = resetsAt ? Date.parse(resetsAt) : 0;
+	const resetsMs = Date.parse(window.resets_at ?? "") || 0;
+	const resetsAt = resetsMs ? new Date(resetsMs).toISOString() : null;
 
 	// The cached window has already expired, so its percentage says nothing about
 	// the block running now — the transcripts are the better answer.

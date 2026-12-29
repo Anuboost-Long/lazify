@@ -1,17 +1,18 @@
 import { desktop } from "@chain/sdk";
 
-import { readAccountIdentity } from "@/shared/lib/agents/account-identity";
-import { accountEnvFor, agentHomes, listAgentAccounts } from "@/shared/lib/agents/accounts-store";
+import { accountSignIn, readAccountIdentity } from "@/shared/lib/agents/account-identity";
+import { accountEnvFor, agentHomes, DEFAULT_ACCOUNT_ID, listAgentAccounts } from "@/shared/lib/agents/accounts-store";
 import { watchAgentActivity } from "@/shared/lib/agents/agent-activity-watcher";
 import type { AgentActivityEvent } from "@/shared/lib/agents/agent-activity-watcher";
 import { getAgentDefinition, listAgents as listRegisteredAgents, resumeArgs } from "@/shared/lib/agents/agent-registry";
 import type { AgentDescriptor } from "@/shared/lib/agents/agent-registry";
-import { listAccountSessions } from "@/shared/lib/agents/agent-sessions";
+import { accountOfTranscript, listAccountSessions } from "@/shared/lib/agents/agent-sessions";
 import { AttentionDetector } from "@/shared/lib/agents/attention-detector";
 import { Autopilot } from "@/shared/lib/agents/autopilot";
 import type { AutopilotHold } from "@/shared/lib/agents/autopilot-policy";
 import { launchExtrasFor } from "@/shared/lib/agents/launch-extras";
 import { prepareSessionLint } from "@/shared/lib/agents/session-lint";
+import { logError } from "@/shared/lib/diagnostics/logger";
 
 import { autopilotSettings, isAutopilotActive } from "./autopilot";
 import { formatAfterTurn } from "./formatting";
@@ -59,6 +60,22 @@ export async function listAccountDetails() {
 	return perAgent.flat();
 }
 
+/** Every account, Default included, and whether each agent is signed in under it. */
+export async function listAccountSignIns() {
+	const { accounts, activeId } = await listAgentAccounts();
+	return Promise.all(
+		[{ id: DEFAULT_ACCOUNT_ID, label: "Default" }, ...accounts].map(async (account) => ({
+			...account,
+			active: account.id === activeId,
+			signIn: Object.fromEntries(
+				await Promise.all(
+					ACCOUNT_AGENTS.map(async (agentId) => [agentId, await accountSignIn(agentId, account.id)] as const),
+				),
+			),
+		})),
+	);
+}
+
 export interface AgentRunEvent {
 	runId: string;
 	projectPath: string;
@@ -85,6 +102,7 @@ const doneListeners = new Set<(event: AgentRunEvent) => void>();
 const focusListeners = new Set<(event: { runId: string; projectPath: string }) => void>();
 const autopilotListeners = new Set<(event: AutopilotAnsweredEvent) => void>();
 const activityListeners = new Set<(event: AgentActivityEvent) => void>();
+const busyListeners = new Set<(event: { runId: string; busy: boolean }) => void>();
 
 const DONE_NOTIFICATION = "agent-done:";
 
@@ -120,21 +138,27 @@ const emitAttention = (runId: string, waiting: boolean, hold: AutopilotHold | nu
 	}
 };
 
-const detector = new AttentionDetector((runId) => {
-	const run = describe(runId);
-	if (!run) return;
+const detector = new AttentionDetector(
+	(runId) => {
+		const run = describe(runId);
+		if (!run) return;
 
-	reportedDone.add(runId);
-	for (const listener of doneListeners) listener(run);
+		reportedDone.add(runId);
+		for (const listener of doneListeners) listener(run);
 
-	void formatAfterTurn(run.projectPath).catch(() => undefined);
+		void formatAfterTurn(run.projectPath).catch(() => undefined);
 
-	void alertWhenAway(
-		`${DONE_NOTIFICATION}${runId}`,
-		`${run.agentLabel} is done`,
-		`${run.projectName} finished the task you gave it.`,
-	);
-}, setAgentBusy);
+		void alertWhenAway(
+			`${DONE_NOTIFICATION}${runId}`,
+			`${run.agentLabel} is done`,
+			`${run.projectName} finished the task you gave it.`,
+		);
+	},
+	(runId, busy) => {
+		setAgentBusy(runId, busy);
+		for (const listener of busyListeners) listener({ runId, busy });
+	},
+);
 
 const autopilot = new Autopilot({
 	isActive: (runId) => {
@@ -248,13 +272,6 @@ export async function listAgents(): Promise<AgentDescriptor[]> {
 	return listRegisteredAgents();
 }
 
-async function accountOfSession(agentId: string, projectPath: string, sessionId?: string) {
-	if (!sessionId) return null;
-
-	const sessions = await listAccountSessions(projectPath);
-	return sessions.find((session) => session.agentId === agentId && session.sessionId === sessionId)?.accountId ?? null;
-}
-
 export async function openAgentTerminal(
 	agentId: string,
 	projectPath: string,
@@ -274,12 +291,13 @@ export async function openAgentTerminal(
 
 	const resume = resumeSessionId ? resumeArgs(agentId, resumeSessionId) : null;
 	const pinnedSessionId = agentId === "claude" ? (resumeSessionId ?? crypto.randomUUID()) : undefined;
+	const knownSessionId = pinnedSessionId ?? (resume ? resumeSessionId : undefined);
 
 	// Findings from the app's own analysis, wired into this session only.
 	const [lint, account] = await Promise.all([
 		prepareSessionLint(agentId, projectPath),
 		accountId ??
-			accountOfSession(agentId, projectPath, resumeSessionId).then(
+			(resumeSessionId ? accountOfTranscript(agentId, projectPath, resumeSessionId) : Promise.resolve(null)).then(
 				async (found) => found ?? (await listAgentAccounts()).activeId,
 			),
 	]);
@@ -307,7 +325,7 @@ export async function openAgentTerminal(
 			hidden: String(hidden),
 			accountId: account,
 			...(swarmLead?.assistant ? { assistant: "true" } : {}),
-			...(pinnedSessionId ? { sessionId: pinnedSessionId } : {}),
+			...(knownSessionId ? { sessionId: knownSessionId } : {}),
 		},
 	});
 
@@ -383,6 +401,11 @@ export async function isWaiting(runId: string): Promise<boolean> {
 	return detector.isWaiting(runId);
 }
 
+export function agentTurn(runId: string): "waiting" | "working" | "idle" {
+	if (detector.isWaiting(runId)) return "waiting";
+	return detector.isBusy(runId) ? "working" : "idle";
+}
+
 export function clearAttentionOnSubmit(runId: string, data: string): void {
 	if (/[\r\n]/.test(data) && detector.clear(runId)) {
 		emitAttention(runId, false);
@@ -403,6 +426,9 @@ export const onAgentAttention = (callback: (event: AgentAttentionEvent) => void)
 
 export const onAgentDone = (callback: (event: AgentRunEvent) => void) => subscribe(doneListeners, callback);
 
+export const onAgentBusy = (callback: (event: { runId: string; busy: boolean }) => void) =>
+	subscribe(busyListeners, callback);
+
 export const onAgentFocus = (callback: (event: { runId: string; projectPath: string }) => void) =>
 	subscribe(focusListeners, callback);
 
@@ -414,6 +440,10 @@ let watchingActivity: Promise<() => void> | null = null;
 export const onAgentActivity = (callback: (event: AgentActivityEvent) => void) => {
 	watchingActivity ??= watchAgentActivity((event) => {
 		for (const listener of activityListeners) listener(event);
+	}).catch((error: unknown) => {
+		watchingActivity = null;
+		void logError("agents", "Agent activity can't be watched", error);
+		return () => undefined;
 	});
 	activityListeners.add(callback);
 

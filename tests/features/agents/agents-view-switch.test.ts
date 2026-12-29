@@ -157,18 +157,19 @@ describe("Agents opens directly into Live Monitor", () => {
 		expectStep("agents.tour_slot_title", "monitor-slot");
 	});
 
-	it("ignores the retired shortcut and a legacy Tabs preference", async () => {
+	it("ignores a legacy Tabs preference and switches to Chat and back with the shortcut", async () => {
 		localStorage.setItem("lazify-monitor-wall", JSON.stringify({ monitorMode: false, refs: {} }));
 		localStorage.setItem(tourKey, "seen");
 		renderAgents([project]);
 		expectMonitorOnly();
 		const invitation = target("monitor-slot");
 		expect(invitation?.getAttribute("aria-label")).toBe("agents.monitor_add_panel");
-		for (const mod of ["Meta", "Control"]) {
-			await userEvent.keyboard(`{${mod}>}{Shift>}m{/Shift}{/${mod}}`);
-			expectMonitorOnly();
-			expect(target("monitor-slot")).toBe(invitation);
-		}
+		await userEvent.keyboard("{Control>}{Shift>}m{/Shift}{/Control}");
+		expect(target("monitor-slot")).toBeNull();
+		expect(localStorage.getItem("lazify.agents-view")).toBe("chat");
+		await userEvent.keyboard("{Control>}{Shift>}m{/Shift}{/Control}");
+		expectMonitorOnly();
+		expect(target("monitor-slot")).toBeTruthy();
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 });

@@ -1,3 +1,6 @@
+import { selectHandleOf } from "@/shared/ui/form/select-handles";
+
+import { labelText } from "../snapshot/redact";
 import { risk } from "./risk";
 import type { Action, ActResult, Approval, Ref, RefSource } from "./types";
 
@@ -37,7 +40,7 @@ function isSecretField(el: Element): boolean {
 	if (el.closest("[data-agent-redact], [data-redacted]")) return true;
 	if (el instanceof HTMLInputElement && el.type === "password") return true;
 	const hints = ["autocomplete", "name", "id", "aria-label", "placeholder"].map((name) => el.getAttribute(name) ?? "");
-	return SECRET_FIELD.test(hints.join(" ")) || /cc-|current-password|new-password/.test(hints[0]);
+	return SECRET_FIELD.test([...hints, labelText(el)].join(" ")) || /cc-|current-password|new-password/.test(hints[0]);
 }
 
 function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
@@ -101,11 +104,16 @@ function perform(el: Element, action: Action): ActResult {
 			notify(el, action.text);
 			return "ok";
 		case "select": {
-			if (!(el instanceof HTMLSelectElement)) return "refused";
-			const option = Array.from(el.options).find((o) => o.value === action.value || o.label === action.value);
+			const custom = selectHandleOf(el);
+			const native = el instanceof HTMLSelectElement ? el : null;
+			const option = [...(custom?.options ?? native?.options ?? [])].find(
+				(o) => o.value === action.value || o.label === action.value,
+			);
 			if (!option || option.disabled) return "refused";
-			setNativeValue(el, option.value);
-			notify(el);
+			custom?.choose(option.value);
+			if (!native) return "ok";
+			setNativeValue(native, option.value);
+			notify(native);
 			return "ok";
 		}
 		case "slider":
@@ -123,7 +131,7 @@ function perform(el: Element, action: Action): ActResult {
 
 function isRefusedInAdvance(el: Element, action: Action): boolean {
 	if (action.kind === "type") return !isTextField(el) || isSecretField(el);
-	if (action.kind === "select") return !(el instanceof HTMLSelectElement);
+	if (action.kind === "select") return !(el instanceof HTMLSelectElement) && !selectHandleOf(el);
 	if (action.kind === "slider") return sliderProblem(el, action.value) !== undefined;
 	return false;
 }

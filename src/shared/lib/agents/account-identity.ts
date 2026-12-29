@@ -9,6 +9,8 @@ export interface AccountIdentity {
 	plan: string | null;
 }
 
+export type SignIn = "signed_in" | "signed_out" | "unknown";
+
 const NOBODY: AccountIdentity = { email: null, plan: null };
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
@@ -53,23 +55,62 @@ function codexIdentity(raw: string | null): AccountIdentity {
 	return { email: text(claims?.email), plan: text(auth?.chatgpt_plan_type) };
 }
 
-const IDENTITY_FILE: Record<string, { file: string; read: (raw: string | null) => AccountIdentity }> = {
-	claude: { file: ".claude.json", read: claudeIdentity },
-	codex: { file: "auth.json", read: codexIdentity },
+function claudeSignedIn(data: Record<string, unknown>): boolean {
+	const signedIn = data.oauthAccount as Record<string, unknown> | undefined;
+	return text(signedIn?.emailAddress) !== null;
+}
+
+function codexSignedIn(data: Record<string, unknown>): boolean {
+	const tokens = data.tokens as Record<string, unknown> | undefined;
+	return text(tokens?.id_token) !== null || text(data.OPENAI_API_KEY) !== null;
+}
+
+interface IdentitySource {
+	file: string;
+	read: (raw: string | null) => AccountIdentity;
+	signedIn: (data: Record<string, unknown>) => boolean;
+}
+
+const IDENTITY_FILE: Record<string, IdentitySource> = {
+	claude: { file: ".claude.json", read: claudeIdentity, signedIn: claudeSignedIn },
+	codex: { file: "auth.json", read: codexIdentity, signedIn: codexSignedIn },
 };
+
+async function identityPath(agentId: string, accountId: string, file: string): Promise<string> {
+	if (accountId !== DEFAULT_ACCOUNT_ID) return `${await appDataPath()}/agent-accounts/${accountId}/${agentId}/${file}`;
+
+	const home = (await environmentVariable("HOME")) ?? "";
+	return `${home}${agentId === "codex" ? "/.codex" : ""}/${file}`;
+}
 
 export async function readAccountIdentity(agentId: string, accountId: string): Promise<AccountIdentity> {
 	const source = IDENTITY_FILE[agentId];
 	if (!source) return NOBODY;
 
-	const folder =
-		accountId === DEFAULT_ACCOUNT_ID
-			? ((await environmentVariable("HOME")) ?? "") + (agentId === "codex" ? "/.codex" : "")
-			: `${await appDataPath()}/agent-accounts/${accountId}/${agentId}`;
+	const path = await identityPath(agentId, accountId, source.file);
 
 	try {
-		return source.read(await readTextFile(`${folder}/${source.file}`));
+		return source.read(await readTextFile(path));
 	} catch {
 		return NOBODY;
+	}
+}
+
+/** "signed_out" blocks a launch, so anything that cannot be judged is "unknown". */
+export async function accountSignIn(agentId: string, accountId: string): Promise<SignIn> {
+	const source = IDENTITY_FILE[agentId];
+	if (!source) return "unknown";
+
+	try {
+		if (accountId === DEFAULT_ACCOUNT_ID && !(await environmentVariable("HOME"))) return "unknown";
+
+		const raw = await readTextFile(await identityPath(agentId, accountId, source.file));
+		if (raw === null) return "signed_out";
+
+		const data = parseObject(raw);
+		if (!data) return "unknown";
+		return source.signedIn(data) ? "signed_in" : "signed_out";
+	} catch {
+		return "unknown";
 	}
 }

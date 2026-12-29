@@ -6,6 +6,7 @@ import { CaptionText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { ProjectPickerPanel } from "@/shared/ui/project-picker/ProjectPickerPanel";
 
+import { monitorLabels } from "./monitor-labels";
 import { SetupChoiceRow } from "./SetupChoiceRow";
 import { SetupScriptChoices } from "./SetupScriptChoices";
 
@@ -16,6 +17,7 @@ interface SetupStageBodyProps {
 	projects: SyncedWorkspaceProject[];
 	project: SyncedWorkspaceProject | null;
 	scripts: Record<string, string> | null;
+	scriptsFailed: boolean;
 	visibleScripts: [string, string][];
 	query: string;
 	onPickProject: (project: SyncedWorkspaceProject) => void;
@@ -29,6 +31,7 @@ export function SetupStageBody({
 	projects,
 	project,
 	scripts,
+	scriptsFailed,
 	visibleScripts,
 	query,
 	onPickProject,
@@ -36,7 +39,7 @@ export function SetupStageBody({
 	onPickScriptRoute,
 	onPickScript,
 }: Readonly<SetupStageBodyProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 
 	const searching = query.trim().length > 0;
 	const noMatches =
@@ -62,7 +65,7 @@ export function SetupStageBody({
 						{t(translation.Agents.MonitorChooseSourceDesc, { project: project.projectName })}
 					</CaptionText>
 
-					<div className="flex flex-col gap-2 px-6">
+					<div className="mx-5 flex flex-col divide-y divide-border">
 						<SetupChoiceRow
 							icon="terminal"
 							emphasis
@@ -87,17 +90,23 @@ export function SetupStageBody({
 						{t(translation.Agents.MonitorChooseScriptDesc)}
 					</CaptionText>
 
-					<SetupScriptChoices
-						scripts={scripts}
-						visibleScripts={visibleScripts}
-						isSearching={searching}
-						onPickScript={onPickScript}
-					/>
+					{scriptsFailed ? (
+						<p role="alert" className="px-6 text-xs text-error">
+							{monitorLabels(i18n.resolvedLanguage).scriptsFailed}
+						</p>
+					) : (
+						<SetupScriptChoices
+							scripts={scripts}
+							visibleScripts={visibleScripts}
+							isSearching={searching}
+							onPickScript={onPickScript}
+						/>
+					)}
 				</>
 			) : null}
 
 			{noMatches ? (
-				<div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
+				<div className="flex items-center gap-2 px-5 py-3 wrap-anywhere">
 					<UiIcon name="search" className="h-5 w-5 text-muted/50" />
 					<CaptionText tone="muted">{t(translation.Agents.MonitorNoMatches, { query: query.trim() })}</CaptionText>
 				</div>

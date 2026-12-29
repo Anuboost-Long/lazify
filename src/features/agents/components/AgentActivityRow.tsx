@@ -2,10 +2,10 @@ import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import type { AutopilotHold } from "@/shared/lib/agents/autopilot-policy";
 import { CaptionText, SmallText } from "@/shared/typography";
 import UiIcon, { type UiIconName } from "@/shared/ui/icons/UiIcon";
 
-import type { AutopilotHold } from "@/shared/lib/agents/autopilot-policy";
 import type { AgentActivityEntry, AgentActivityKind } from "../hooks/use-agent-activity";
 
 interface AgentActivityRowProps {
@@ -51,11 +51,7 @@ function timeOf(at: number) {
 	});
 }
 
-export function AgentActivityRow({
-	entry,
-	projectPath,
-	onOpenRun,
-}: Readonly<AgentActivityRowProps>) {
+export function AgentActivityRow({ entry, projectPath, onOpenRun }: Readonly<AgentActivityRowProps>) {
 	const { t } = useTranslation();
 
 	const waiting = entry.kind === "waiting";
@@ -74,40 +70,44 @@ export function AgentActivityRow({
 			type="button"
 			onClick={() => onOpenRun(entry)}
 			className={clsx(
-				"flex w-full items-start gap-2 rounded-lg px-1.5 py-1 text-left",
+				"flex w-full items-start gap-2 px-1.5 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 				"transition-colors hover:bg-text/6",
 			)}
 			title={entry.question ? `${entry.question}\n${entry.projectPath}` : entry.projectPath}
 		>
-			<UiIcon
-				name={ICONS[entry.kind]}
-				className={clsx("mt-0.5 h-3.5 w-3.5 shrink-0", ICON_TONES[entry.kind])}
-			/>
+			<UiIcon name={ICONS[entry.kind]} className={clsx("mt-0.5 h-3.5 w-3.5 shrink-0", ICON_TONES[entry.kind])} />
 
 			<span className="min-w-0 flex-1">
-				<SmallText as="span" className="text-text! block truncate">
+				<SmallText as="span" className="text-text! block font-medium leading-khmer">
 					{t(HEADLINES[entry.kind])}
 				</SmallText>
 
+				{waiting && entry.question && (
+					<span aria-hidden className="line-clamp-2 wrap-anywhere text-xs leading-relaxed text-text">
+						{entry.question}
+					</span>
+				)}
 				{detail ? (
-					<CaptionText tone="muted" className={clsx("block truncate", waiting && "text-accent/80!")}>
+					<CaptionText
+						tone="muted"
+						title={detail}
+						className={clsx("block wrap-anywhere leading-khmer", waiting && "text-accent/80!")}
+					>
 						{detail}
 					</CaptionText>
 				) : null}
 
 				<SmallText
 					as="span"
-					className={clsx(
-						"block truncate",
-						entry.projectPath === projectPath ? "text-text/70!" : "text-muted!",
-					)}
+					title={`${entry.agentLabel} · ${entry.projectName}`}
+					className={clsx("block truncate", entry.projectPath === projectPath ? "text-text/70!" : "text-muted!")}
 				>
 					{`${entry.agentLabel} · ${entry.projectName}`}
 				</SmallText>
 			</span>
 
-			<SmallText as="span" className="text-muted! shrink-0">
-				{timeOf(entry.at)}
+			<SmallText as="span" className="text-muted! shrink-0 tabular-nums">
+				<time title={new Date(entry.at).toLocaleString()}>{timeOf(entry.at)}</time>
 			</SmallText>
 		</button>
 	);

@@ -40,6 +40,7 @@ interface AgentMonitorPanelProps {
 	onPickSize: (runId: string) => void;
 	onRename: (runId: string) => void;
 	onClear: (runId: string) => void;
+	onSessionOpened?: (runId: string) => void;
 	onDragStart: (runId: string, event: ReactPointerEvent) => void;
 }
 
@@ -56,6 +57,7 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 	onPickSize,
 	onRename,
 	onClear,
+	onSessionOpened,
 	dragging,
 	dropTarget,
 	onDragStart,
@@ -86,15 +88,17 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 			onFocusCapture={() => onSelect(runId)}
 			style={allowSpan && (panel.size === "tall" || panel.size === "large") ? { gridRow: "span 2" } : undefined}
 			className={clsx(
-				"@container relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-terminal",
+				"@container relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-terminal",
 				"ring-1 ring-inset transition-opacity duration-150",
-				dropTarget ? "ring-2 ring-accent" : selected ? "ring-accent/60" : "ring-border",
+				dropTarget ? "ring-2 ring-accent" : "ring-border",
 				allowSpan && (panel.size === "wide" || panel.size === "large") && "md:col-span-2",
 				dragging && "opacity-40",
 			)}
 		>
 			<div
 				onPointerDown={(event) => {
+					// Dialogs opened from the header sit elsewhere in the page but their events arrive here.
+					if (!event.currentTarget.contains(event.target as Node)) return;
 					if ((event.target as HTMLElement).closest("button:not([data-drag-through])")) return;
 					onDragStart(runId, event);
 				}}
@@ -102,7 +106,8 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 				className={clsx(
 					"grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-0.5 border-b border-border px-2 py-1.5 @md:px-3",
 					"cursor-grab touch-none select-none active:cursor-grabbing",
-					selected ? "bg-accent/10 border-l-[3px] border-l-accent pl-[5px] @md:pl-[9px]" : "bg-text/[0.045]",
+					"bg-soft",
+					selected && "border-l-[3px] border-l-accent pl-[5px] @md:pl-[9px]",
 				)}
 			>
 				<Tooltip
@@ -122,8 +127,15 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 						aria-label={`${t(translation.Agents.MonitorRename)} — ${detail}`}
 						className="flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-sm font-semibold text-text hover:bg-text/10 focus-visible:outline-accent"
 					>
-						{selected && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent" />}
-						<span className="truncate">{heading}</span>
+						{panel.title && (panel.swarmRole === "worker" || project.length > 14) ? (
+							<>
+								<span className="max-w-[40%] truncate text-muted">{project}</span>
+								<span aria-hidden>/</span>
+								<span className="truncate">{panel.title}</span>
+							</>
+						) : (
+							<span className="truncate">{heading}</span>
+						)}
 					</button>
 				</Tooltip>
 				<div className="row-span-2 flex items-center gap-1 whitespace-nowrap">
@@ -136,7 +148,7 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 								: state === "working"
 									? "text-success"
 									: state === "standby"
-										? "bg-accent/10 text-accent"
+										? "text-muted"
 										: "bg-text/5 text-muted",
 						)}
 					>
@@ -160,20 +172,30 @@ export const AgentMonitorPanel = memo(function AgentMonitorPanel({
 							agentId={panel.sourceId}
 							sessionId={panel.sessionId}
 							projectPath={panel.projectPath}
+							onOpened={onSessionOpened}
 						/>
 					) : null}
 					<IconButton
 						icon="xmark"
 						title={t(translation.Agents.MonitorClearPanel)}
 						aria-label={t(translation.Agents.MonitorClearPanel)}
-						onClick={() => onClear(runId)}
+						onClick={(event) => {
+							// Closing slides the next panel's button under the pointer.
+							if (event.detail > 1) return;
+							onClear(runId);
+						}}
 					/>
 				</div>
-				<div className="col-start-1 flex min-w-0 items-center gap-1.5 px-1 text-xs leading-4 text-muted">
+				<div title={detail} className="col-start-1 flex min-w-0 items-center gap-1.5 px-1 text-xs leading-4 text-muted">
 					{panel.kind === "agent" ? (
 						<AgentGlyph agentId={panel.sourceId} className="size-3.5 shrink-0" />
 					) : (
 						<UiIcon name="terminal" className="size-3.5 shrink-0" />
+					)}
+					{panel.swarmRole === "worker" && (
+						<span aria-hidden className="max-w-1/3 shrink-0 truncate font-medium text-text">
+							{labels.worker}
+						</span>
 					)}
 					<span className="truncate font-medium text-text/90">{identity}</span>
 					<span aria-hidden className="mx-0.5 h-3 w-px shrink-0 bg-border" />

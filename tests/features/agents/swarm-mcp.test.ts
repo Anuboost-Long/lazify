@@ -104,8 +104,8 @@ const twoWorkers = (extra: object = {}) => ({
 	objective: "List files in your scope",
 	agentId: "claude",
 	workers: [
-		{ name: "Implementation", scope: "src" },
-		{ name: "Verification", scope: "tests" },
+		{ name: "Implementation", scope: "src", kind: "other" },
+		{ name: "Verification", scope: "tests", kind: "other" },
 	],
 	...extra,
 });
@@ -174,6 +174,7 @@ describe("swarm MCP transport", () => {
 		expect(names).toEqual([
 			"swarm_projects",
 			"swarm_agents",
+			"swarm_accounts",
 			"swarm_start",
 			"swarm_list",
 			"swarm_status",
@@ -307,6 +308,199 @@ describe("a lead agent allocating its own subagents", () => {
 	});
 });
 
+describe("account sign-in and work-type routing", () => {
+	const signIns = () => [
+		{ id: "default", label: "Default", signIn: { claude: "signed_in", codex: "signed_out" } as const },
+		{ id: "ccpg", label: "CCPG", active: true, signIn: { claude: "signed_out", codex: "signed_in" } as const },
+		{ id: "infinity", label: "Infinity", signIn: { claude: "unknown", codex: "signed_in" } as const },
+	];
+
+	beforeEach(() => {
+		host.agents = async () => [
+			{ id: "claude", label: "Claude", available: true },
+			{ id: "codex", label: "Codex", available: true },
+		];
+		host.accounts = async () => signIns();
+	});
+
+	const mixed = (first: object = {}, second: object = {}) =>
+		twoWorkers({
+			workers: [
+				{ name: "Api", scope: "src", kind: "logic", account: "default", ...first },
+				{ name: "Motion", scope: "ui", kind: "ui", agentId: "codex", ...second },
+			],
+		});
+
+	const requests = () => {
+		const seen: unknown[] = [];
+		const stop = subscribeApprovals(() => {
+			const next = pendingApprovals()[0];
+			if (!next) return;
+			seen.push(next.request);
+			answerApproval(next.id, "approved");
+		});
+		return { seen, stop };
+	};
+
+	it("lists each login's sign-in state and nothing else about it", async () => {
+		host.accounts = async () =>
+			signIns().map((account) => ({ ...account, email: "fake@example.invalid", token: "fake-token-value" }));
+		const { data, text } = await tool("swarm_accounts");
+		expect(data).toEqual([
+			{ id: "default", label: "Default", active: false, signIn: { claude: "signed_in", codex: "signed_out" } },
+			{ id: "ccpg", label: "CCPG", active: true, signIn: { claude: "signed_out", codex: "signed_in" } },
+			{ id: "infinity", label: "Infinity", active: false, signIn: { claude: "unknown", codex: "signed_in" } },
+		]);
+		expect(text).not.toMatch(/fake|email|token|@/);
+	});
+
+	it("starts Claude and Codex workers, each under its own agent and account", async () => {
+		const { seen, stop } = requests();
+		const start = await tool("swarm_start", mixed());
+		stop();
+		expect(start.isError).toBe(false);
+		expect(started).toEqual([
+			{ sourceId: "claude", accountId: "default" },
+			{ sourceId: "codex", accountId: "ccpg" },
+		]);
+		expect(seen).toMatchObject([
+			{
+				agentLabel: "Claude, Codex",
+				accountLabel: "Default, CCPG",
+				workers: [
+					{ name: "Api", agentLabel: "Claude", accountLabel: "Default" },
+					{ name: "Motion", agentLabel: "Codex", accountLabel: "CCPG" },
+				],
+			},
+		]);
+	});
+
+	it("lets a worker's account override the swarm's", async () => {
+		const { stop } = requests();
+		await tool("swarm_start", { ...mixed({ account: undefined }, { account: "ccpg" }), account: "infinity" });
+		stop();
+		expect(started.map((entry) => entry.accountId)).toEqual(["infinity", "ccpg"]);
+	});
+
+	it.each([
+		["a named account signed out for a worker's agent", mixed({}, { account: "default" }), /Default.*codex.*CCPG/],
+		["the active account signed out, when none is named", mixed({ account: undefined }), /CCPG.*claude.*Default/],
+		["a signed-out account for the whole swarm", twoWorkers({ account: "ccpg" }), /CCPG.*claude.*Default/],
+	])("refuses %s before asking the user", async (_label, args, message) => {
+		const createWorkspace = vi.spyOn(host.launcher, "createWorkspace");
+		const { seen, stop } = requests();
+		const result = await tool("swarm_start", args);
+		stop();
+		expect(result.isError).toBe(true);
+		expect(result.text).toMatch(message);
+		expect(seen).toEqual([]);
+		expect(createWorkspace).not.toHaveBeenCalled();
+		expect(started).toEqual([]);
+	});
+
+	it.each([
+		["logic work on codex", { kind: "logic", agentId: "codex" }, /"claude"/],
+		["ui work on claude", { kind: "ui", agentId: "claude" }, /"codex"/],
+		["ui work left on the swarm's claude", { kind: "ui" }, /"codex"/],
+		["an unknown kind", { kind: "design" }, /logic, ui, other/],
+	])("refuses %s and changes nothing", async (_label, worker, message) => {
+		const { seen, stop } = requests();
+		const result = await tool("swarm_start", twoWorkers({ workers: [{ name: "A", scope: "src", ...worker }] }));
+		stop();
+		expect(result.isError).toBe(true);
+		expect(result.text).toMatch(message);
+		expect(seen).toEqual([]);
+		expect(started).toEqual([]);
+	});
+
+	it.each(["claude", "codex"])("lets other work go to %s, under the active account", async (agentId) => {
+		host.accounts = async () => [
+			{ id: "both", label: "Both", active: true, signIn: { claude: "signed_in", codex: "signed_in" } },
+		];
+		const { stop } = requests();
+		const result = await tool("swarm_start", twoWorkers({ agentId }));
+		stop();
+		expect(result.isError).toBe(false);
+		expect(started).toEqual([
+			{ sourceId: agentId, accountId: "both" },
+			{ sourceId: agentId, accountId: "both" },
+		]);
+	});
+
+	it.each(["unavailable", "signed out everywhere"])("falls back when the routed agent is %s", async (reason) => {
+		if (reason === "unavailable")
+			host.agents = async () => [
+				{ id: "claude", label: "Claude", available: true },
+				{ id: "codex", label: "Codex", available: false },
+			];
+		else
+			host.accounts = async () => [
+				{ id: "default", label: "Default", active: true, signIn: { claude: "signed_in", codex: "signed_out" } },
+			];
+		const { stop } = requests();
+		const result = await tool("swarm_start", {
+			...twoWorkers({ workers: [{ name: "A", scope: "src", kind: "ui" }] }),
+			account: "default",
+		});
+		stop();
+		expect(result.isError).toBe(false);
+		expect(started.map((entry) => entry.sourceId)).toEqual(["claude"]);
+	});
+
+	it("refuses a worker with no kind before asking, naming it and the choices", async () => {
+		const createWorkspace = vi.spyOn(host.launcher, "createWorkspace");
+		const { seen, stop } = requests();
+		const result = await tool(
+			"swarm_start",
+			twoWorkers({
+				agentId: "codex",
+				workers: [
+					{ name: "Labelled", scope: "src", kind: "other" },
+					{ name: "Unlabelled", scope: "tests" },
+				],
+			}),
+		);
+		stop();
+		expect(result.isError).toBe(true);
+		expect(result.text).toMatch(/"Unlabelled".*"kind".*logic, ui, other/);
+		expect(seen).toEqual([]);
+		expect(createWorkspace).not.toHaveBeenCalled();
+		expect(started).toEqual([]);
+		expect(calls.at(-1)?.outcome).toBe("refused");
+	});
+
+	it("sends logic work to codex when claude is unavailable", async () => {
+		host.agents = async () => [
+			{ id: "claude", label: "Claude", available: false },
+			{ id: "codex", label: "Codex", available: true },
+		];
+		const { stop } = requests();
+		const result = await tool("swarm_start", {
+			...twoWorkers({ agentId: "codex" }),
+			workers: [{ name: "A", scope: "src", kind: "logic" }],
+		});
+		stop();
+		expect(result.isError).toBe(false);
+		expect(started.map((entry) => entry.sourceId)).toEqual(["codex"]);
+	});
+
+	it("doesn't fall back while the routed agent might be signed in somewhere", async () => {
+		host.accounts = async () => [
+			{ id: "default", label: "Default", active: true, signIn: { claude: "signed_in", codex: "signed_out" } },
+			{ id: "maybe", label: "Maybe", signIn: { claude: "signed_in", codex: "unknown" } },
+		];
+		const result = await tool("swarm_start", twoWorkers({ workers: [{ name: "A", scope: "src", kind: "ui" }] }));
+		expect(result.text).toMatch(/"codex"/);
+		expect(started).toEqual([]);
+	});
+
+	it("refuses a worker whose own agent isn't available", async () => {
+		const result = await tool("swarm_start", mixed({}, { agentId: "nope", kind: "other" }));
+		expect(result.text).toMatch(/"nope" isn't available/);
+		expect(started).toEqual([]);
+	});
+});
+
 describe("safety rules", () => {
 	it("starts nothing when the user declines, and says so", async () => {
 		const createWorkspace = vi.spyOn(host.launcher, "createWorkspace");
@@ -346,8 +540,8 @@ describe("safety rules", () => {
 			objective: "List files in your scope",
 			agentLabel: "Claude",
 			workers: [
-				{ name: "Implementation", scope: "src" },
-				{ name: "Verification", scope: "tests" },
+				{ name: "Implementation", scope: "src", kind: "other" },
+				{ name: "Verification", scope: "tests", kind: "other" },
 			],
 		});
 	});
@@ -369,8 +563,8 @@ describe("safety rules", () => {
 			"overlapping scopes",
 			{
 				workers: [
-					{ name: "A", scope: "src" },
-					{ name: "B", scope: "src/api" },
+					{ name: "A", scope: "src", kind: "other" },
+					{ name: "B", scope: "src/api", kind: "other" },
 				],
 			},
 			/overlap/,
@@ -379,11 +573,11 @@ describe("safety rules", () => {
 		["no workers", { workers: [] }, /at least one worker/],
 		[
 			"too many workers",
-			{ workers: Array.from({ length: 7 }, (_, index) => ({ name: `W${index}`, scope: `d${index}` })) },
+			{ workers: Array.from({ length: 7 }, (_, index) => ({ name: `W${index}`, scope: `d${index}`, kind: "other" })) },
 			/at most 6/,
 		],
 		["an unavailable agent", { agentId: "codex" }, /isn't available/],
-		["a scope outside the project", { workers: [{ name: "A", scope: "../x" }] }, /inside the project/],
+		["a scope outside the project", { workers: [{ name: "A", scope: "../x", kind: "other" }] }, /inside the project/],
 	])("refuses %s and changes nothing", async (_label, override, message) => {
 		const createWorkspace = vi.spyOn(host.launcher, "createWorkspace");
 		const result = await tool("swarm_start", twoWorkers(override));
@@ -440,7 +634,7 @@ describe("verified leader ownership", () => {
 		first.bind("one", "/w/demo");
 		reserveLeader("fixture-two", "codex").bind("two", "/w/demo");
 		const start = vi.spyOn(host.launcher, "start");
-		const plan = twoWorkers({ workers: [{ name: "Build", scope: "src", task: "List modules" }] });
+		const plan = twoWorkers({ workers: [{ name: "Build", scope: "src", task: "List modules", kind: "other" }] });
 		const pending = asLeader("fixture-one", "swarm_start", plan);
 		await vi.waitFor(() => expect(pendingApprovals()).toHaveLength(1));
 		expect(pendingApprovals()[0].request).toMatchObject({ workers: plan.workers });

@@ -1,19 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const files = new Map<string, string>();
+const unreadable = new Set<string>();
 
 vi.mock("@/platform/exec", () => ({ environmentVariable: async () => "/home/me" }));
 vi.mock("@/platform/folders", () => ({
 	appDataPath: async () => "/data",
-	readTextFile: async (path: string) => files.get(path) ?? null,
+	readTextFile: async (path: string) => {
+		if (unreadable.has(path)) throw new Error("PERMISSION_DENIED");
+		return files.get(path) ?? null;
+	},
 }));
 
-const { readAccountIdentity } = await import("@/shared/lib/agents/account-identity");
+const { accountSignIn, readAccountIdentity } = await import("@/shared/lib/agents/account-identity");
 
 const jwt = (claims: object) =>
 	`header.${btoa(JSON.stringify(claims)).replaceAll("+", "-").replaceAll("/", "_")}.signature`;
 
-beforeEach(() => files.clear());
+beforeEach(() => {
+	files.clear();
+	unreadable.clear();
+});
 
 describe("account identity", () => {
 	it("reads Claude's email and organisation from its own settings file", async () => {
@@ -54,5 +61,68 @@ describe("account identity", () => {
 		expect(await readAccountIdentity("codex", "default")).toEqual({ email: null, plan: null });
 		expect(await readAccountIdentity("claude", "ghost")).toEqual({ email: null, plan: null });
 		expect(await readAccountIdentity("custom-thing", "default")).toEqual({ email: null, plan: null });
+	});
+});
+
+const LOGINS = [
+	{
+		agentId: "claude",
+		accountId: "default",
+		path: "/home/me/.claude.json",
+		login: { oauthAccount: { emailAddress: "a@example.com" } },
+	},
+	{
+		agentId: "claude",
+		accountId: "work",
+		path: "/data/agent-accounts/work/claude/.claude.json",
+		login: { oauthAccount: { emailAddress: "w@example.com" } },
+	},
+	{
+		agentId: "codex",
+		accountId: "default",
+		path: "/home/me/.codex/auth.json",
+		login: { tokens: { id_token: jwt({ email: "c@example.com" }), access_token: "fake-only" } },
+	},
+	{
+		agentId: "codex",
+		accountId: "work",
+		path: "/data/agent-accounts/work/codex/auth.json",
+		login: { tokens: { id_token: jwt({ email: "d@example.com" }), access_token: "fake-only" } },
+	},
+];
+
+describe("account sign-in", () => {
+	it.each(LOGINS)("reads $agentId's login for the $accountId account", async ({ agentId, accountId, path, login }) => {
+		expect(await accountSignIn(agentId, accountId)).toBe("signed_out");
+
+		files.set(path, JSON.stringify(login));
+		expect(await accountSignIn(agentId, accountId)).toBe("signed_in");
+
+		files.set(path, "{not json");
+		expect(await accountSignIn(agentId, accountId)).toBe("unknown");
+
+		unreadable.add(path);
+		expect(await accountSignIn(agentId, accountId)).toBe("unknown");
+	});
+
+	it("counts a Codex API key as signed in", async () => {
+		files.set("/home/me/.codex/auth.json", JSON.stringify({ OPENAI_API_KEY: "fake-only", tokens: null }));
+
+		expect(await accountSignIn("codex", "default")).toBe("signed_in");
+	});
+
+	it("keeps each agent's login separate within one account", async () => {
+		files.set(
+			"/data/agent-accounts/work/claude/.claude.json",
+			JSON.stringify({ oauthAccount: { emailAddress: "w@example.com" } }),
+		);
+
+		expect(await accountSignIn("claude", "work")).toBe("signed_in");
+		expect(await accountSignIn("codex", "work")).toBe("signed_out");
+	});
+
+	it("can't tell for an unsupported or custom agent", async () => {
+		expect(await accountSignIn("custom-thing", "default")).toBe("unknown");
+		expect(await accountSignIn("custom-thing", "work")).toBe("unknown");
 	});
 });

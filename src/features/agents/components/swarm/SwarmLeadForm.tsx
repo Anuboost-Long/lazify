@@ -58,14 +58,16 @@ export function SwarmLeadForm({
 									disabled={launching}
 									onClick={() => onLead(agent.id)}
 									className={clsx(
-										"flex min-h-12 items-center gap-3 rounded-xl border px-3.5 text-left text-sm text-text",
+										"flex min-h-12 items-center gap-3 rounded-lg border px-3.5 text-left text-sm text-text",
 										"transition-colors disabled:opacity-50",
-										chosen ? "border-accent/60 bg-accent/8" : "border-border bg-bg hover:border-accent/40",
+										chosen ? "border-accent bg-bg" : "border-border bg-bg hover:border-accent/40",
 										FOCUS,
 									)}
 								>
 									<AgentGlyph agentId={agent.id} image={agent.image} className="h-5 w-5 shrink-0" />
-									<span className="min-w-0 flex-1 truncate">{agent.label}</span>
+									<span title={agent.label} className="min-w-0 flex-1 truncate">
+										{agent.label}
+									</span>
 									{chosen ? <UiIcon name="check-circle" className="h-4 w-4 shrink-0 text-accent" /> : null}
 								</button>
 							);
@@ -86,16 +88,16 @@ export function SwarmLeadForm({
 					disabled={launching}
 					onClick={onChooseFolder}
 					className={clsx(
-						"group flex min-h-14 items-center gap-3 rounded-xl border border-border bg-bg px-3.5 text-left",
+						"group flex min-h-14 items-center gap-3 rounded-lg border border-border bg-bg px-3.5 text-left",
 						"transition-colors hover:border-accent/40 disabled:opacity-50",
 						FOCUS,
 					)}
 				>
-					<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-soft text-muted group-hover:text-accent">
+					<span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted group-hover:text-accent">
 						<UiIcon name="folder" className="h-[18px] w-[18px]" />
 					</span>
 					{folder ? (
-						<span className="min-w-0 flex-1">
+						<span title={folder.projectPath} className="min-w-0 flex-1">
 							<span className="block truncate text-sm text-text">{folder.projectName}</span>
 							<span className="block truncate text-[11px] text-muted">{folder.projectPath}</span>
 						</span>
@@ -118,7 +120,7 @@ export function SwarmLeadForm({
 					onChange={(event) => onTask(event.target.value)}
 					placeholder="What should the leader delegate and report back?"
 					className={clsx(
-						"resize-none rounded-xl border border-border bg-bg p-3.5 text-sm text-text placeholder:text-muted",
+						"resize-none rounded-lg border border-border bg-bg p-3.5 text-sm text-text placeholder:text-muted",
 						FOCUS,
 					)}
 				/>

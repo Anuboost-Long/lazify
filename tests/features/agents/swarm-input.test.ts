@@ -111,6 +111,15 @@ it("keeps follow-up content inside one paste and submits separately", async () =
 	]);
 });
 
+it("still pastes when a long session's history no longer holds the paste mode", async () => {
+	backlog.mockResolvedValueOnce({ data: "x".repeat(200_000), seq: 3 });
+	void sendWorkerInput("A", "one\ntwo", false);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(write).toHaveBeenCalledExactlyOnceWith("A", "\x1b[200~one\rtwo\x1b[201~");
+	await vi.advanceTimersByTimeAsync(200);
+	expect(write).toHaveBeenLastCalledWith("A", "\r");
+});
+
 it("uses plain input when bracketed paste is disabled and keeps Return separate", async () => {
 	backlog.mockResolvedValueOnce({ data: enable + "\x1b[?2004l", seq: 3 });
 	sendWorkerInput("A", "hello", true);

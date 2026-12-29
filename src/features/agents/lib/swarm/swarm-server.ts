@@ -4,6 +4,7 @@ import type { LaunchExtras } from "@/shared/lib/agents/launch-extras";
 import { assistantBrief } from "../assistant/assistant-brief";
 import { assistantSettings, modelFor } from "../assistant/assistant-settings";
 import { startAgentNotices } from "../assistant/notices/agent-notices";
+import { queueLeadNotice } from "./lead-notices";
 import { declineAllApprovals } from "./swarm-approval";
 import { isCurrentLeader, reserveLeader, type LeadLaunch, type Leader } from "./swarm-leaders";
 import { swarmMcpHandler, type SwarmCall } from "./swarm-mcp";
@@ -84,6 +85,8 @@ const LEAD_WIRING: Record<string, (address: string, assistant: boolean) => strin
 				]
 			: []),
 		"-c",
+		"agents.enabled=false",
+		"-c",
 		`mcp_servers.lazify-swarm.url=${JSON.stringify(address)}`,
 		"-c",
 		`mcp_servers.lazify-swarm.bearer_token_env_var="${LEAD_TOKEN_VARIABLE}"`,
@@ -150,7 +153,7 @@ export function leadLaunch(agentId: string, assistant = false, revealed = false)
 
 function tellLeader(leader: Leader | undefined, text: string) {
 	if (!leader || !isCurrentLeader(leader)) return;
-	void host?.write(leader.runId, text, () => isCurrentLeader(leader));
+	void queueLeadNotice(leader, text, (notice) => host?.write(leader.runId, notice, () => isCurrentLeader(leader)));
 }
 
 const NOTICE_STATE: Record<WorkerNotice["state"], string> = {

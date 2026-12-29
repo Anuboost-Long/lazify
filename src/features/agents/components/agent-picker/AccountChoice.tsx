@@ -9,13 +9,15 @@ import { ContextMenu } from "@/shared/ui/ContextMenu";
 import { fieldChromeClassName } from "@/shared/ui/form/FormInput";
 import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { reportFailure } from "@/shared/ui/toast/failure-toast";
 
 import { AccountNameForm } from "../accounts/AccountNameForm";
+import { monitorLabels } from "../monitor/monitor-labels";
 
 type Editing = "rename" | "add" | null;
 
 export function AccountChoice() {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const [accounts, setAccounts] = useState<AgentAccount[]>([]);
 	const [activeId, setActiveId] = useState(DEFAULT_ACCOUNT_ID);
 	const [editing, setEditing] = useState<Editing>(null);
@@ -32,9 +34,15 @@ export function AccountChoice() {
 	const active = rows.find((row) => row.id === activeId) ?? rows[0];
 	const otherLabels = rows.filter((row) => editing === "add" || row.id !== active.id).map((row) => row.label);
 
-	const choose = (accountId: string) => {
+	const choose = async (accountId: string) => {
 		setActiveId(accountId);
-		void globalThis.lazify.setActiveAgentAccount(accountId);
+		try {
+			await globalThis.lazify.setActiveAgentAccount(accountId);
+		} catch {
+			const labels = monitorLabels(i18n.resolvedLanguage);
+			setActiveId((current) => (current === accountId ? active.id : current));
+			reportFailure(labels.saveFailed, labels.saveFailedDesc);
+		}
 	};
 
 	const save = async (name: string) => {
@@ -79,8 +87,10 @@ export function AccountChoice() {
 					fieldChromeClassName("default", "sm"),
 				)}
 			>
-				<span className="truncate">{active.label}</span>
-				<UiIcon name="collapse" className="h-3.5 w-3.5 shrink-0 text-muted" />
+				<span title={active.label} className="truncate">
+					{active.label}
+				</span>
+				<UiIcon name="arrow-right" className="h-3.5 w-3.5 shrink-0 rotate-90 text-muted" />
 			</button>
 			<ContextMenu
 				position={menuAt}
@@ -89,7 +99,7 @@ export function AccountChoice() {
 					key: row.id,
 					label: row.label,
 					selected: row.id === active.id,
-					onSelect: () => choose(row.id),
+					onSelect: () => void choose(row.id),
 				}))}
 			/>
 

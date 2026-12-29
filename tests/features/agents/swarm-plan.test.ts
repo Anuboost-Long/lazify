@@ -50,7 +50,7 @@ describe("swarm scope validation", () => {
 });
 
 describe("launchSwarm", () => {
-	it("creates one workspace and one titled session per worker, with the shared instruction", async () => {
+	it("starts a swarm made by hand without a kind: one workspace and one titled session per worker", async () => {
 		const createWorkspace = vi.fn((input) => ({ ...input, id: "swarm-1", createdAt: "now" }));
 		const start = vi.fn(async (input: { title: string }) => `run-${input.title}`);
 		const project = { projectName: "Demo", projectPath: "/w/demo" } as never;

@@ -3,6 +3,7 @@ import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
 import type { AppControl } from "../app-control/controller";
 import type { SessionPort, TaskPort } from "../assistant/ports";
+import { requireTrustedFolder, resolveAccount, type SwarmAccount } from "./swarm-accounts";
 import { requestApproval } from "./swarm-approval";
 import { leadershipChanged, isCurrentLeader, type Leader } from "./swarm-leaders";
 import {
@@ -14,6 +15,8 @@ import {
 	launchSwarm,
 	normalizedScope,
 	planProblem,
+	routingProblem,
+	WORK_KINDS,
 	type SwarmLauncher,
 	type SwarmWorker,
 } from "./swarm-plan";
@@ -23,14 +26,14 @@ import {
 	LATE_START_MS,
 	atSwarmLimit,
 	blockedRequest,
-	clearBlock,
 	closable,
 	reusable,
 	listSwarms,
 	markReleased,
 	markStopped,
+	persistTracked,
 	readRun,
-	rearmNotice,
+	reassign,
 	runOf,
 	swarmReport,
 	trackSwarm,
@@ -45,7 +48,7 @@ export interface SwarmHost {
 	projects: () => SyncedWorkspaceProject[];
 	agents: () => Promise<AgentDescriptor[]>;
 	/** Named logins an agent can run under. Absent when the host has no accounts. */
-	accounts?: () => Promise<{ id: string; label: string }[]>;
+	accounts?: () => Promise<SwarmAccount[]>;
 	/** The screen a launched lead may look at and operate. Absent when no window is ready. */
 	appControl?: () => AppControl | undefined;
 	/** Open agent sessions in every project, for an assistant lead. */
@@ -102,21 +105,19 @@ function resolveProject(host: SwarmHost, requested: string) {
 	throw new Refusal(`"${requested}" isn't a project Lazify has synced. Call swarm_projects for the list.`);
 }
 
-async function resolveAccount(host: SwarmHost, requested: string, projectPath: string) {
-	const accounts = (await host.accounts?.()) ?? [];
-	const wanted = requested.toLowerCase();
-	const found = accounts.find(
-		(account) => account.id.toLowerCase() === wanted || account.label.toLowerCase() === wanted,
-	);
-	if (found) return found;
-	const known = accounts.map((account) => account.label).join(", ");
-	throw new Refusal(
-		`"${requested}" isn't an account Lazify knows. ${known ? `Available: ${known}.` : "No named accounts are set up."}`,
-		projectPath,
-	);
+type RequestedWorker = SwarmWorker & { account?: string };
+
+const KIND_CHOICES =
+	"logic (backend, functionality, deep work) goes to claude; ui (UI, animation) goes to codex; other (neither, such as research or tests) goes to any agent.";
+
+function parseKind(value: unknown, worker: string) {
+	const kind = WORK_KINDS.find((candidate) => candidate === value);
+	if (kind) return kind;
+	const choices = WORK_KINDS.join(", ");
+	throw new Refusal(`Worker "${worker}" needs a "kind", one of: ${choices}. ${KIND_CHOICES}`);
 }
 
-function parseWorkers(args: Record<string, unknown>): SwarmWorker[] {
+function parseWorkers(args: Record<string, unknown>): RequestedWorker[] {
 	const { workers } = args;
 	if (!Array.isArray(workers) || workers.length === 0) throw new Refusal("A swarm needs at least one worker.");
 	if (workers.length > MAX_WORKERS) throw new Refusal(`A swarm can have at most ${MAX_WORKERS} workers.`);
@@ -126,6 +127,9 @@ function parseWorkers(args: Record<string, unknown>): SwarmWorker[] {
 			...(entry.task !== undefined ? { task: text(entry, "task") } : {}),
 			name: text(entry, "name"),
 			scope: normalizedScope(typeof entry.scope === "string" ? entry.scope : ""),
+			kind: parseKind(entry.kind, text(entry, "name")),
+			...(entry.agentId !== undefined ? { agentId: text(entry, "agentId") } : {}),
+			...(entry.account !== undefined ? { account: text(entry, "account") } : {}),
 		};
 	});
 }
@@ -168,8 +172,15 @@ const workerSchema = {
 		task: { type: "string", description: "Specific assignment for this worker." },
 		name: { type: "string", description: "The worker's role, e.g. Implementation." },
 		scope: { type: "string", description: "Exclusive file or directory inside the project, e.g. src/api." },
+		kind: {
+			type: "string",
+			enum: [...WORK_KINDS],
+			description: KIND_CHOICES,
+		},
+		agentId: { type: "string", description: "Agent for this worker. Leave out to use the swarm's agentId." },
+		account: { type: "string", description: "Login for this worker. Leave out to use the swarm's account." },
 	},
-	required: ["name", "scope"],
+	required: ["name", "scope", "kind"],
 };
 const workspaceProperty = { workspaceId: { type: "string", description: "From swarm_start." } };
 const runProperty = { runId: { type: "string", description: "A worker's runId from swarm_start or swarm_status." } };
@@ -192,6 +203,20 @@ export const swarmTools: SwarmTool[] = [
 		}),
 	},
 	{
+		name: "swarm_accounts",
+		description:
+			"List the logins an agent can run under: id, label, whether it is the one currently chosen, and per agent whether it is signed_in, signed_out or unknown.",
+		inputSchema: { type: "object", properties: {} },
+		run: async (_args, host) => ({
+			result: ((await host.accounts?.()) ?? []).map(({ id, label, active, signIn }) => ({
+				id,
+				label,
+				active: !!active,
+				signIn: signIn ?? {},
+			})),
+		}),
+	},
+	{
 		name: "swarm_start",
 		description: `Start a swarm in Lazify's Live Monitor. The user must approve first; this waits for their answer. At most ${MAX_WORKERS} workers and ${MAX_CONCURRENT_SWARMS} live swarms. Scopes must not overlap.`,
 		inputSchema: {
@@ -200,11 +225,11 @@ export const swarmTools: SwarmTool[] = [
 				project: { type: "string", description: "projectPath or projectName from swarm_projects." },
 				operation: { type: "string", description: "Short name for the swarm." },
 				objective: { type: "string", description: "The shared objective every worker receives." },
-				agentId: { type: "string", description: "An id from swarm_agents." },
+				agentId: { type: "string", description: "An id from swarm_agents, for workers that don't set their own." },
 				account: {
 					type: "string",
 					description:
-						"Optional: the id or name of the login the workers run under, as shown in Lazify's account picker. Leave out to use the account currently chosen there.",
+						"Optional: the id or name of the login, from swarm_accounts, for workers that don't set their own. Leave out to use the account currently chosen in Lazify.",
 				},
 				workers: { type: "array", items: workerSchema, minItems: 1, maxItems: MAX_WORKERS },
 				reportCompletion: {
@@ -218,16 +243,37 @@ export const swarmTools: SwarmTool[] = [
 		run: async (args, host) => {
 			const project = resolveProject(host, text(args, "project"));
 			const [operation, objective, agentId] = [text(args, "operation"), text(args, "objective"), text(args, "agentId")];
-			const workers = parseWorkers(args);
+			const requested = parseWorkers(args);
+			const account = args.account === undefined ? undefined : text(args, "account");
 			const reportCompletion = args.reportCompletion;
 			if (reportCompletion !== undefined && typeof reportCompletion !== "boolean")
 				throw new Refusal('"reportCompletion" must be true or false.', project.projectPath);
 			const reportsCompletion = reportCompletion === true;
 			const agents = await host.agents();
-			const problem = planProblem({ operation, objective, agentId, workers }, agents);
+			const accounts = (await host.accounts?.()) ?? [];
+			const snapshot: SwarmHost = { ...host, accounts: async () => accounts };
+			const labelOf = (id: string) => agents.find((agent) => agent.id === id)?.label ?? id;
+			const problem =
+				planProblem({ operation, objective, agentId, workers: requested }, agents) ??
+				requested
+					.map((worker) => routingProblem(worker, worker.agentId ?? agentId, agents, accounts))
+					.find((found) => found !== null);
 			if (problem) throw new Refusal(problem, project.projectPath);
-			const account =
-				args.account === undefined ? undefined : await resolveAccount(host, text(args, "account"), project.projectPath);
+			const resolved = await Promise.all(
+				requested.map(async ({ account: own, ...worker }) => {
+					const workerAgent = worker.agentId ?? agentId;
+					const login = await resolveAccount(snapshot, workerAgent, own ?? account, project.projectPath);
+					await requireTrustedFolder(workerAgent, login, project);
+					return {
+						worker: { ...worker, ...(login ? { accountId: login.id } : {}) },
+						agentLabel: labelOf(workerAgent),
+						accountLabel: login?.label,
+					};
+				}),
+			);
+			const workers = resolved.map((entry) => entry.worker);
+			const joined = (labels: (string | undefined)[]) => [...new Set(labels.filter(Boolean))].join(", ");
+			const accountLabel = joined(resolved.map((entry) => entry.accountLabel));
 			const limitMessage = `${MAX_CONCURRENT_SWARMS} swarms are already running. Wait for one to finish or stop it with swarm_stop.`;
 			if (atSwarmLimit()) throw new Refusal(limitMessage, project.projectPath);
 
@@ -239,10 +285,14 @@ export const swarmTools: SwarmTool[] = [
 				projectName: project.projectName,
 				operation,
 				objective,
-				agentLabel: agents.find((agent) => agent.id === agentId)?.label ?? agentId,
-				...(account ? { accountLabel: account.label } : {}),
+				agentLabel: joined(resolved.map((entry) => entry.agentLabel)),
+				...(accountLabel ? { accountLabel } : {}),
 				reportsCompletion,
-				workers,
+				workers: resolved.map((entry) => ({
+					...entry.worker,
+					agentLabel: entry.agentLabel,
+					...(entry.accountLabel ? { accountLabel: entry.accountLabel } : {}),
+				})),
 			});
 			if (answer !== "approved") declined(answer);
 			checkCaller(host);
@@ -275,7 +325,7 @@ export const swarmTools: SwarmTool[] = [
 					return workspace;
 				},
 				register(workspaceId, worker) {
-					if (!batch || batch.workspaceId !== workspaceId || !currentCaller(host)) return null;
+					if (batch?.workspaceId !== workspaceId || !currentCaller(host)) return null;
 					const run = registerWorker(batch, worker);
 					if (!run) return null;
 					const id = run.runId;
@@ -292,13 +342,13 @@ export const swarmTools: SwarmTool[] = [
 				operation,
 				objective,
 				agentId,
-				...(account ? { accountId: account.id } : {}),
 				workers,
 				reportCompletion: reportsCompletion,
 			}).finally(() => {
 				if (batch) {
 					delete batch.earlyExits;
 					batch.starting = false;
+					persistTracked();
 				}
 			});
 			checkCaller(host);
@@ -310,11 +360,13 @@ export const swarmTools: SwarmTool[] = [
 					project.projectPath,
 				);
 			const startedWorkers = launched.workers.map(({ runId, name, scope }) => ({ runId, name, scope }));
-			if (Date.now() - askedAt > LATE_START_MS)
+			if (Date.now() - askedAt > LATE_START_MS) {
+				const listed = startedWorkers.map((worker) => `${worker.name} (runId=${worker.runId})`).join(", ");
 				host.tell?.(
 					host.leader,
-					`[Lazify swarm] Your swarm_start "${operation}" was approved and started after your call may have timed out. workspaceId=${launched.workspace.id}. Workers: ${startedWorkers.map((worker) => `${worker.name} (runId=${worker.runId})`).join(", ")}. Use swarm_status or swarm_list with this workspaceId.`,
+					`[Lazify swarm] Your swarm_start "${operation}" was approved and started after your call may have timed out. workspaceId=${launched.workspace.id}. Workers: ${listed}. Use swarm_status or swarm_list with this workspaceId.`,
 				);
+			}
 			return {
 				projectPath: project.projectPath,
 				result: {
@@ -431,17 +483,22 @@ export const swarmTools: SwarmTool[] = [
 			// A prior marker can be redrawn by the terminal. Only the new code
 			// can settle this assignment. Keep opt-out workers uninstrumented.
 			const code = run.completionCode ? newCompletionCode() : undefined;
-			run.completion = null;
-			rearmNotice(run);
-			run.completionCode = code;
-			clearBlock(run);
+			const restore = reassign(run, code);
 			if (swarm.summary) {
 				delete swarm.summary;
 				leadershipChanged();
 			}
 			const payload = message + (code ? completionRequest(code) + blockedRequest(code) : "");
-			const delivered = await host.write(id, payload + "\n", valid);
-			if (!delivered || !valid()) throw new Refusal("Worker delivery cancelled or access expired.");
+			let delivered = false;
+			try {
+				delivered = await host.write(id, payload + "\n", valid);
+			} finally {
+				if (!delivered) restore();
+			}
+			if (!delivered || !valid())
+				throw new Refusal(
+					"Worker delivery cancelled or access expired. The worker may be showing a question only the user can answer: check it with swarm_read.",
+				);
 			return { projectPath: swarm.projectPath, result: { status: "approved", delivered: true } };
 		},
 	},
@@ -473,6 +530,7 @@ export const swarmTools: SwarmTool[] = [
 			const single = args.runId !== undefined;
 			const runs = single ? [workerOf(args, host).run.runId] : [...swarm.runIds];
 			const released: string[] = [];
+			const failed: string[] = [];
 			for (const runId of runs) {
 				checkCaller(host);
 				const run = runOf(swarm.workspaceId, runId);
@@ -488,9 +546,15 @@ export const swarmTools: SwarmTool[] = [
 				const sessionEnded = !reusable(run);
 				run.stopping = true;
 				try {
-					await host.release(runId).catch((error: unknown) => {
-						if (!sessionEnded) throw error;
-					});
+					try {
+						await host.release(runId);
+					} catch (error) {
+						if (!sessionEnded && runs.length === 1) throw error;
+						if (!sessionEnded) {
+							failed.push(runId);
+							continue;
+						}
+					}
 					if (runOf(swarm.workspaceId, runId) !== run) throw new Refusal("Worker changed during release.");
 					markReleased(run);
 					released.push(runId);
@@ -499,6 +563,11 @@ export const swarmTools: SwarmTool[] = [
 				}
 				checkCaller(host);
 			}
+			if (failed.length)
+				throw new Refusal(
+					`Couldn't close ${failed.join(", ")}. Closed: ${released.join(", ") || "none"}. Try those again.`,
+					swarm.projectPath,
+				);
 			return { projectPath: swarm.projectPath, result: { released } };
 		},
 	},
@@ -511,6 +580,7 @@ export const swarmTools: SwarmTool[] = [
 			const swarm = swarmOf(args, host);
 			const runs = args.runId === undefined ? [...swarm.runIds] : [workerOf(args, host).run.runId];
 			const stopped: string[] = [];
+			const failed: string[] = [];
 			for (const runId of runs) {
 				checkCaller(host);
 				const run = runOf(swarm.workspaceId, runId);
@@ -518,7 +588,13 @@ export const swarmTools: SwarmTool[] = [
 				if (run.stopping) throw new Refusal("Worker stop already pending.");
 				run.stopping = true;
 				try {
-					await host.stop(runId);
+					try {
+						await host.stop(runId);
+					} catch (error) {
+						if (runs.length === 1) throw error;
+						failed.push(runId);
+						continue;
+					}
 					if (runOf(swarm.workspaceId, runId) !== run) throw new Refusal("Worker changed during stop.");
 					markStopped(run);
 					stopped.push(runId);
@@ -527,6 +603,11 @@ export const swarmTools: SwarmTool[] = [
 				}
 				checkCaller(host);
 			}
+			if (failed.length)
+				throw new Refusal(
+					`Couldn't stop ${failed.join(", ")}, still running. Stopped: ${stopped.join(", ") || "none"}. Try those again.`,
+					swarm.projectPath,
+				);
 			return { projectPath: swarm.projectPath, result: { stopped } };
 		},
 	},

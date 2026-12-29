@@ -307,3 +307,23 @@ Live verification remains pending. In a future authorized no-op run with
 reportCompletion enabled, verify both workers report their own summaries and
 settled becomes true while both sessions remain open. Do not reload during
 the check. Stopped access discards the previous tracking data.
+
+## Accounts and routing (2026-12-23)
+
+- `swarm_accounts` lists each account, Default included, whether it is the chosen one,
+  and per agent `signed_in`, `signed_out` or `unknown`. No email or token is returned.
+- `swarm_start`, `agent_start`, `task_send` and `agent_handoff` resolve the account
+  through `resolveAccount` (`lib/swarm/swarm-accounts.ts`) before asking the user. A
+  signed-out account is refused, naming the ones that work. With no account named, the
+  chosen one is checked. `unknown` is allowed. Starting an agent by hand is not checked,
+  because that is where a user first signs in.
+- The status comes from the agent's own files (`accountSignIn` in
+  `src/shared/lib/agents/account-identity.ts`), so a login the provider has expired or
+  revoked still reads as signed in.
+- Every `swarm_start` worker must set `kind`: `logic` goes to Claude, `ui` (UI and
+  animation) goes to Codex, `other` goes to any. A mismatch is refused unless the right
+  agent is unavailable or signed out everywhere. The kind is the lead's own label;
+  nothing checks it against the work.
+- A worker can set its own `agentId` and `account`, so one swarm can mix agents. The
+  approval window then shows each worker's agent and account.
+- Swarms started from the Launch swarm window have no kind and aren't routed.

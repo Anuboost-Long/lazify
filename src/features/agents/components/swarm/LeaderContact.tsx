@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
 
 import type { MonitorWorkspace } from "../../hooks/monitor-session-registry";
 import type { MonitorPanel } from "../../hooks/use-monitor-panels";
@@ -12,6 +13,7 @@ import {
 	type Leader,
 } from "../../lib/swarm/swarm-leaders";
 import { hasMultipleWorkspaces, trackedSwarm } from "../../lib/swarm/swarm-runs";
+import { monitorLabels } from "../monitor/monitor-labels";
 
 function verifiedPanel(panels: MonitorPanel[], leader?: Leader) {
 	if (!leader || !isCurrentLeader(leader)) return;
@@ -27,7 +29,9 @@ export function useLeadership(panels: MonitorPanel[], workspace: MonitorWorkspac
 }
 
 export function LeaderContact({ workspace, panel }: { workspace: MonitorWorkspace; panel?: MonitorPanel }) {
+	const { i18n } = useTranslation();
 	const [message, setMessage] = useState("");
+	const [undelivered, setUndelivered] = useState(false);
 	const owner = trackedSwarm(workspace.id)?.leader;
 	if (!panel || !owner || !verifiedPanel([panel], owner)) {
 		return (
@@ -45,8 +49,13 @@ export function LeaderContact({ workspace, panel }: { workspace: MonitorWorkspac
 				event.preventDefault();
 				if (!valid() || !message.trim()) return;
 				const context = hasMultipleWorkspaces(owner) ? `[Swarm workspaceId=${workspace.id}] ` : "";
-				void sendWorkerInput(owner.runId, context + message.trim(), false, valid);
 				setMessage("");
+				setUndelivered(false);
+				void sendWorkerInput(owner.runId, context + message.trim(), false, valid).then((sent) => {
+					if (sent) return;
+					setMessage((typed) => typed || message);
+					setUndelivered(true);
+				});
 			}}
 		>
 			<span className="font-semibold text-accent">
@@ -63,6 +72,11 @@ export function LeaderContact({ workspace, panel }: { workspace: MonitorWorkspac
 			<button disabled={!message.trim()} className="rounded-md bg-accent px-3 py-1.5 text-white disabled:opacity-50">
 				Send to leader
 			</button>
+			{undelivered && (
+				<p role="alert" className="basis-full text-error">
+					{monitorLabels(i18n.resolvedLanguage).leaderNotTold}
+				</p>
+			)}
 			{summary && (
 				<details className="basis-full text-text" open>
 					<summary className="cursor-pointer font-semibold">Latest leader report</summary>

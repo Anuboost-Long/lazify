@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
@@ -16,6 +17,8 @@ interface AgentMonitorRailProps {
 
 	onPickPath: (() => void) | null;
 	onOpenConsole: () => void;
+
+	vertical?: boolean;
 }
 
 export function AgentMonitorRail({
@@ -26,18 +29,30 @@ export function AgentMonitorRail({
 	activityUnread,
 	onPickPath,
 	onOpenConsole,
+	vertical = false,
 }: Readonly<AgentMonitorRailProps>) {
 	const { t } = useTranslation();
 	const scoped = targetLabel !== null;
+	const tooltipSide = vertical ? "left" : "bottom";
+	const groupBreak = (
+		<span aria-hidden className={clsx("shrink-0 bg-border", vertical ? "my-1 h-px w-5" : "mx-1 h-5 w-px")} />
+	);
 
 	const forTarget = (label: string) =>
 		scoped ? `${label} — ${targetLabel}` : `${label} (${t(translation.Agents.MonitorNoTarget)})`;
 
 	return (
-		<div data-tour="monitor-tools" className="flex shrink-0 items-center gap-1">
+		<div
+			data-tour="monitor-tools"
+			className={clsx(
+				"flex shrink-0 items-center gap-0.5 px-1",
+				vertical && "h-full w-10 flex-col border-l border-border py-2",
+			)}
+		>
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="journal-page"
+				caption={vertical ? undefined : t(translation.Agents.Changes)}
 				label={forTarget(t(translation.Agents.Changes))}
 				selected={railTab === "changes"}
 				badge={changeCount}
@@ -46,7 +61,7 @@ export function AgentMonitorRail({
 			/>
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="git-branch"
 				label={forTarget(t(translation.Agents.GitChanges))}
 				selected={railTab === "git"}
@@ -55,8 +70,9 @@ export function AgentMonitorRail({
 			/>
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="folder"
+				caption={vertical ? undefined : t(translation.Agents.Files)}
 				label={forTarget(t(translation.Agents.Files))}
 				selected={railTab === "files"}
 				disabled={!scoped}
@@ -64,7 +80,7 @@ export function AgentMonitorRail({
 			/>
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="key"
 				label={forTarget(t(translation.EnvPane.Title))}
 				selected={railTab === "env"}
@@ -73,7 +89,7 @@ export function AgentMonitorRail({
 			/>
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="check-circle"
 				label={forTarget(t(translation.Tasks.Title))}
 				selected={railTab === "tasks"}
@@ -81,11 +97,12 @@ export function AgentMonitorRail({
 				onClick={() => onToggleRail("tasks")}
 			/>
 
-			<span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+			{groupBreak}
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="terminal"
+				caption={vertical ? undefined : t(translation.Agents.Console)}
 				label={forTarget(t(translation.Agents.Console))}
 				selected={false}
 				disabled={!scoped}
@@ -93,7 +110,7 @@ export function AgentMonitorRail({
 			/>
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="folder-plus"
 				label={forTarget(t(translation.Agents.PathToAgent))}
 				selected={false}
@@ -101,11 +118,12 @@ export function AgentMonitorRail({
 				onClick={() => onPickPath?.()}
 			/>
 
-			<span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+			{groupBreak}
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="bell"
+				caption={vertical ? undefined : t(translation.Agents.Activity)}
 				label={t(translation.Agents.Activity)}
 				selected={railTab === "activity"}
 				badge={activityUnread}
@@ -113,8 +131,9 @@ export function AgentMonitorRail({
 			/>
 
 			<RailButton
-				tooltipSide="bottom"
+				tooltipSide={tooltipSide}
 				icon="activity"
+				caption={vertical ? undefined : t(translation.Agents.Usage)}
 				label={t(translation.Agents.Usage)}
 				selected={railTab === "usage"}
 				onClick={() => onToggleRail("usage")}

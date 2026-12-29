@@ -8,7 +8,7 @@ import { DEFAULT_ACCOUNT_ID, listAgentAccounts, type AgentAccount } from "@/shar
 import { getClaudeUtilization } from "@/shared/lib/agents/claude-usage-api";
 import { getCodexRateLimit } from "@/shared/lib/agents/codex-usage-api";
 import { ContextMenu } from "@/shared/ui/ContextMenu";
-import { SelectInput } from "@/shared/ui/form/FormInput";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
 import { IconButton } from "@/shared/ui/IconButton";
 import { LabelButton } from "@/shared/ui/LabelButton";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
@@ -16,7 +16,13 @@ import { ConfirmModal } from "@/shared/ui/modal/ConfirmModal";
 
 import { continueSession } from "./continue-session";
 
-type Source = { runId: string; agentId: string; projectPath: string; sessionId: string };
+type Source = {
+	runId: string;
+	agentId: string;
+	projectPath: string;
+	sessionId: string;
+	onOpened?: (runId: string) => void;
+};
 const keys = translation.Agents;
 
 async function defaultExhausted(agent: string) {
@@ -51,7 +57,7 @@ export function HandoffMenu(source: Readonly<Source>) {
 	);
 }
 
-function Picker({ runId, agentId, projectPath, sessionId, close }: Readonly<Source & { close: () => void }>) {
+function Picker({ runId, agentId, projectPath, sessionId, onOpened, close }: Readonly<Source & { close: () => void }>) {
 	const { t } = useTranslation();
 	const [agent, setAgent] = useState(agentId);
 	const [from, setFrom] = useState("");
@@ -88,7 +94,7 @@ function Picker({ runId, agentId, projectPath, sessionId, close }: Readonly<Sour
 		setConfirm(false);
 		setBusy(true);
 		try {
-			const method = await continueSession({
+			const continued = await continueSession({
 				agentId,
 				projectPath,
 				sessionId,
@@ -96,7 +102,8 @@ function Picker({ runId, agentId, projectPath, sessionId, close }: Readonly<Sour
 				toAgentId: agent,
 				toAccountId: id,
 			});
-			setMessage(method === "brief" ? keys.HandoffBrief : keys.HandoffTranscript);
+			onOpened?.(continued.runId);
+			setMessage(continued.method === "brief" ? keys.HandoffBrief : keys.HandoffTranscript);
 		} catch {
 			setMessage(keys.HandoffError);
 		} finally {
@@ -131,27 +138,29 @@ function Picker({ runId, agentId, projectPath, sessionId, close }: Readonly<Sour
 						<label>
 							{t(keys.ChooseAgent)}
 							<SelectInput
+								aria-label={t(keys.ChooseAgent)}
 								disabled={busy}
 								value={agent}
-								onChange={(e) => {
+								onChange={(next) => {
 									setId("");
 									setOptions([]);
-									setAgent(e.target.value);
+									setAgent(next);
 								}}
-							>
-								<option value="claude">Claude</option>
-								<option value="codex">Codex</option>
-							</SelectInput>
+								options={[
+									{ value: "claude", label: "Claude" },
+									{ value: "codex", label: "Codex" },
+								]}
+							/>
 						</label>
 						<label>
 							{t(keys.Account)}
-							<SelectInput disabled={busy || !options.length} value={id} onChange={(e) => setId(e.target.value)}>
-								{options.map((a) => (
-									<option key={a.id} value={a.id}>
-										{a.label}
-									</option>
-								))}
-							</SelectInput>
+							<SelectInput
+								aria-label={t(keys.Account)}
+								disabled={busy || !options.length}
+								value={id}
+								onChange={setId}
+								options={options.map((a) => ({ value: a.id, label: a.label }))}
+							/>
 						</label>
 					</>
 				)}

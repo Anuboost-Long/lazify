@@ -1,5 +1,5 @@
-import { requestApproval } from "../swarm/swarm-approval";
-import { act, bindRefSource, sliderProblem, type Action } from "./actions";
+import { pendingApprovals, requestApproval } from "../swarm/swarm-approval";
+import { act, bindRefSource, sliderProblem, type Action, type Approval } from "./actions";
 import { guardAction } from "./approval/adapter";
 import { hideCursor, showCursor, wasTakenOver } from "./cursor";
 import { listScreens, resolveScreen, type ScreenError, type ScreenInfo, type ScreenTarget } from "./screens";
@@ -91,13 +91,17 @@ export function createAppControl({ root, goTo, selectProject, tasksLabel }: AppC
 		return !wasTakenOver();
 	};
 
+	// While Lazify is asking the user, its popup is the only thing an action could reach.
+	const perform = (ref: Ref, action: Action, approval?: Approval) =>
+		action.kind !== "scroll" && pendingApprovals().length > 0 ? "refused" : act(version, ref, action, approval);
+
 	const run = async (ref: Ref, action: Action): Promise<ActionOutcome> => {
 		const el = refs.get(ref);
 		if (!el?.isConnected) return "stale_ref";
 		const caption = captionFor(action, labelOf(el));
 		if (!(await glideTo(el, caption))) return "interrupted";
 
-		let result = act(version, ref, action);
+		let result = perform(ref, action);
 		if (result === "needs_approval") {
 			hideCursor();
 			const decision = await guardAction(
@@ -107,7 +111,7 @@ export function createAppControl({ root, goTo, selectProject, tasksLabel }: AppC
 			);
 			if (decision !== "approved") return decision;
 			if (!(await glideTo(el, caption))) return "interrupted";
-			result = act(version, ref, action, { ref, action });
+			result = perform(ref, action, { ref, action });
 		}
 		if (result === "ok") await pause(reducedMotion() ? 100 : PULSE_MS);
 		hideCursor();

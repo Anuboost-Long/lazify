@@ -241,7 +241,16 @@ export function useAgentTerminals(projectPath: string) {
 			setTerminals((current) => [...current, { ...tab, tabId, projectPath, runId: null, exited: false }]);
 			setActiveTab(tabId);
 
-			const runId = await start();
+			let runId: string;
+			try {
+				runId = await start();
+			} catch (error) {
+				setTerminals((current) => current.filter((terminal) => terminal.tabId !== tabId));
+				setActiveByProject((current) =>
+					current[projectPath] === tabId ? { ...current, [projectPath]: null } : current,
+				);
+				throw error;
+			}
 
 			setTerminals((current) =>
 				current.map((terminal) => (terminal.tabId === tabId ? { ...terminal, runId } : terminal)),
@@ -249,7 +258,7 @@ export function useAgentTerminals(projectPath: string) {
 
 			return runId;
 		},
-		[projectPath, setActiveTab, setTerminals],
+		[projectPath, setActiveByProject, setActiveTab, setTerminals],
 	);
 
 	const openTerminal = useCallback(

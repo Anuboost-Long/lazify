@@ -166,8 +166,8 @@ describe("asking for completion through the server", () => {
 		objective: "Goal",
 		agentId: "claude",
 		workers: [
-			{ name: "A", scope: "src" },
-			{ name: "B", scope: "tests" },
+			{ name: "A", scope: "src", kind: "other" },
+			{ name: "B", scope: "tests", kind: "other" },
 		],
 		...extra,
 	});

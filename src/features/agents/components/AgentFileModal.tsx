@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { useDiagnostics } from "@/shared/hooks/use-diagnostics";
 import type { ImportedProjectIndexNode } from "@/shared/types/lazify";
 import { SmallText } from "@/shared/typography";
@@ -19,6 +20,14 @@ import { CopyButton } from "@/shared/ui/CopyButton";
 import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
+
+interface LoadedFile {
+	content: string;
+	mimeType?: string;
+	byteLength?: number;
+}
+
+const EMPTY_FILE: LoadedFile = { content: "" };
 
 interface AgentFileModalProps {
 	file: ImportedProjectIndexNode | null;
@@ -43,11 +52,8 @@ export function AgentFileModal({
 }: Readonly<AgentFileModalProps>) {
 	const { t } = useTranslation();
 
-	const [loaded, setLoaded] = useState<{
-		content: string;
-		mimeType?: string;
-		byteLength?: number;
-	}>({ content: "" });
+	const [read, setRead] = useState<LoadedFile & { path?: string }>(EMPTY_FILE);
+	const loaded: LoadedFile = read.path === file?.absolutePath ? read : EMPTY_FILE;
 
 	const [svgMode, setSvgMode] = useState<"preview" | "code">("preview");
 
@@ -56,11 +62,12 @@ export function AgentFileModal({
 
 	useEffect(() => {
 		if (!file) {
-			setLoaded({ content: "" });
+			setRead(EMPTY_FILE);
 			return;
 		}
 
 		let cancelled = false;
+		const path = file.absolutePath;
 
 		const load = needsAssetBytes(file.name)
 			? globalThis.lazify.readProjectAssetFile(file.absolutePath).then((asset) => ({
@@ -72,11 +79,11 @@ export function AgentFileModal({
 
 		void load
 			.then((result) => {
-				if (!cancelled) setLoaded(result);
+				if (!cancelled) setRead({ ...result, path });
 			})
 			.catch((error) => {
 				if (!cancelled) {
-					setLoaded({ content: error instanceof Error ? error.message : "" });
+					setRead({ content: errorMessage(error, ""), path });
 				}
 			});
 

@@ -27,8 +27,16 @@ export const inRedactedRegion = (el: Element) => {
 	return nearest !== null && nearest.hasAttribute("data-agent-redact") && !nearest.hasAttribute("data-agent-visible");
 };
 
+/** What a field's labels call it, when its own attributes don't. */
+export const labelText = (el: Element) => {
+	const labelledBy = el.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
+	return [...((el as HTMLInputElement).labels ?? []), ...labelledBy.map((id) => el.ownerDocument.getElementById(id))]
+		.map((label) => label?.textContent ?? "")
+		.join(" ");
+};
+
 const looksSecret = (el: Element) =>
-	[el.getAttribute("name"), el.id, el.getAttribute("aria-label"), el.getAttribute("placeholder")].some(
+	[el.getAttribute("name"), el.id, el.getAttribute("aria-label"), el.getAttribute("placeholder"), labelText(el)].some(
 		(hint) => hint !== null && SECRET_NAME.test(spaced(hint)),
 	);
 

@@ -36,6 +36,7 @@ import {
 	speak,
 	spokenReplies,
 	stopSpeaking,
+	turnOffSpokenReplies,
 	turnOnSpokenReplies,
 } from "@/features/agents/lib/assistant/say/spoken-replies";
 
@@ -98,4 +99,50 @@ it("speaks at the chosen speed and volume", async () => {
 	} finally {
 		updateAssistantSettings({ speed: 1, volume: 1 });
 	}
+});
+
+it("releases a reply that was stopped before its audio began", async () => {
+	let begin: (speech: ReturnType<typeof chunks>) => void = () => undefined;
+	tts.streamSpeech.mockReturnValueOnce(new Promise((resolve) => (begin = resolve)));
+	const speaking = speak("Too late.");
+	stopSpeaking();
+	const speech = chunks([1]);
+	begin(speech);
+	await speaking;
+	expect(speech.cancel).toHaveBeenCalledTimes(1);
+	expect(output.create).not.toHaveBeenCalled();
+	expect(tts.synthesizeSpeech).not.toHaveBeenCalled();
+});
+
+it("can still stop the newer reply when an older one begins late", async () => {
+	let beginOld: (speech: ReturnType<typeof chunks>) => void = () => undefined;
+	tts.streamSpeech.mockReturnValueOnce(new Promise((resolve) => (beginOld = resolve)));
+	const older = speak("Old.");
+
+	const newer = {
+		...chunks(),
+		async *[Symbol.asyncIterator]() {
+			yield Int16Array.from([1]);
+			await new Promise(() => undefined);
+		},
+	};
+	tts.streamSpeech.mockResolvedValueOnce(newer);
+	void speak("New.");
+	await vi.waitFor(() => expect(output.play).toHaveBeenCalledTimes(1));
+	beginOld(chunks([1]));
+	await older;
+
+	stopSpeaking();
+	expect(newer.cancel).toHaveBeenCalledTimes(1);
+});
+
+it("turns spoken replies off even when the choice can't be saved", () => {
+	vi.stubGlobal("localStorage", {
+		getItem: () => null,
+		setItem: () => {
+			throw new Error("QuotaExceededError");
+		},
+	});
+	turnOffSpokenReplies();
+	expect(spokenReplies().enabled).toBe(false);
 });

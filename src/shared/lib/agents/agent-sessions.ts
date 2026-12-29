@@ -1,4 +1,4 @@
-import { listFolder, readFileSlice } from "@/platform/folders";
+import { listFolder, pathExists, readFileSlice } from "@/platform/folders";
 import { agentHomes, type AgentHome } from "@/shared/lib/agents/accounts-store";
 
 /**
@@ -109,6 +109,35 @@ function toTitle(text: string): string {
 	return flat.length > MAX_TITLE ? `${flat.slice(0, MAX_TITLE - 1)}…` : flat;
 }
 
+const firstPrompts = new Map<string, { title: string; updatedAt: number }>();
+const codexOrigins = new Map<string, { id?: unknown; cwd?: unknown }>();
+
+/** A session's first prompt never changes, so a file is searched again only while it has none and grows. */
+async function titleOf(
+	file: string,
+	updatedAt: number,
+	pick: (record: Record<string, unknown>) => string | null,
+): Promise<string> {
+	const known = firstPrompts.get(file);
+	if (known && (known.title || known.updatedAt === updatedAt)) return known.title;
+
+	const title = (await scanRecords(file, pick)) ?? "";
+	firstPrompts.set(file, { title, updatedAt });
+	return title;
+}
+
+async function codexOriginOf(file: string) {
+	const known = codexOrigins.get(file);
+	if (known) return known;
+
+	const meta = await scanRecords(file, (record) => record);
+	if (meta?.type !== "session_meta") return null;
+
+	const { id, cwd } = (meta.payload ?? {}) as { id?: unknown; cwd?: unknown };
+	codexOrigins.set(file, { id, cwd });
+	return { id, cwd };
+}
+
 /** Claude names each project's directory after its path, with the separators flattened. */
 const claudeProjectDir = (agentFolder: string, projectPath: string) =>
 	`${agentFolder}/projects/${projectPath.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -164,7 +193,7 @@ async function listClaudeSessions(
 			agentId: "claude",
 			accountId,
 			sessionId: sessionIdOf(file),
-			title: (await scanRecords(file, claudeTitleOf)) ?? "",
+			title: await titleOf(file, updatedAt, claudeTitleOf),
 			updatedAt,
 		})),
 	);
@@ -242,17 +271,14 @@ async function listCodexSessions(
 		// The opening record says which project the session ran in, which is what
 		// decides whether this file is one of the project's at all — so the probe
 		// costs a single line, however big the rest of the transcript is.
-		const meta = await scanRecords(file, (record) => record);
-		if (meta?.type !== "session_meta") continue;
-
-		const payload = (meta.payload ?? {}) as { id?: unknown; cwd?: unknown };
-		if (payload.cwd !== projectPath) continue;
+		const origin = await codexOriginOf(file);
+		if (origin?.cwd !== projectPath) continue;
 
 		sessions.push({
 			agentId: "codex",
 			accountId,
-			sessionId: typeof payload.id === "string" ? payload.id : sessionIdOf(file),
-			title: (await scanRecords(file, codexTitleOf)) ?? "",
+			sessionId: typeof origin.id === "string" ? origin.id : sessionIdOf(file),
+			title: await titleOf(file, updatedAt, codexTitleOf),
 			updatedAt,
 		});
 	}
@@ -266,8 +292,14 @@ export interface AccountSessionSummary extends AgentSessionSummary {
 }
 
 /** Recent sessions for a project, newest first, across the built-in agents and every account. */
-export async function listAccountSessions(projectPath: string, limit = 15): Promise<AccountSessionSummary[]> {
-	const [claudeHomes, codexHomes] = await Promise.all([agentHomes("claude"), agentHomes("codex")]);
+export async function listAccountSessions(
+	projectPath: string,
+	limit = 15,
+	accountId?: string,
+): Promise<AccountSessionSummary[]> {
+	const [claudeHomes, codexHomes] = (await Promise.all([agentHomes("claude"), agentHomes("codex")])).map((homes) =>
+		accountId ? homes.filter((home) => home.accountId === accountId) : homes,
+	);
 
 	const found = await Promise.all([
 		...claudeHomes.map((home) => listClaudeSessions(home, projectPath, limit)),
@@ -280,6 +312,28 @@ export async function listAccountSessions(projectPath: string, limit = 15): Prom
 		.slice(0, limit);
 }
 
-export async function listAgentSessions(projectPath: string, limit = 15): Promise<AgentSessionSummary[]> {
-	return (await listAccountSessions(projectPath, limit)).map(({ accountId: _accountId, ...session }) => session);
+/** The account whose folder holds this session's transcript, however old it is. */
+export async function accountOfTranscript(
+	agentId: string,
+	projectPath: string,
+	sessionId: string,
+): Promise<string | null> {
+	for (const { accountId, folder } of await agentHomes(agentId)) {
+		const found =
+			agentId === "claude"
+				? await pathExists(`${claudeProjectDir(folder, projectPath)}/${sessionId}.jsonl`)
+				: (await codexRolloutFiles(folder)).some(({ file }) => file.endsWith(`${sessionId}.jsonl`));
+		if (found) return accountId;
+	}
+	return null;
+}
+
+export async function listAgentSessions(
+	projectPath: string,
+	limit = 15,
+	fromAccountId?: string,
+): Promise<AgentSessionSummary[]> {
+	return (await listAccountSessions(projectPath, limit, fromAccountId)).map(
+		({ accountId: _accountId, ...session }) => session,
+	);
 }

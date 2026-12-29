@@ -17,7 +17,7 @@ export type ApprovalRequest =
 			agentLabel: string;
 			accountLabel?: string;
 			reportsCompletion: boolean;
-			workers: SwarmWorker[];
+			workers: (SwarmWorker & { agentLabel?: string; accountLabel?: string })[];
 	  }
 	| { kind: "message"; projectPath: string; projectName: string; workerName: string; message: string }
 	| { kind: "app"; projectPath: string; projectName: string; message: string };

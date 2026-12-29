@@ -1,14 +1,22 @@
+import { heldSessionWatch } from "./swarm-held";
+
 // PTY input works even when a worker's workspace has no mounted xterm.
 // Match xterm's bracketed paste and Enter, keeping Enter out of the paste burst.
 const STARTUP_GRACE_MS = 700;
 const STARTUP_TIMEOUT_MS = 5000;
 const SUBMIT_DELAY_MS = 200;
+// The terminal keeps its last 512 KB, up to 3 bytes a character. A backlog this long has
+// lost its start, where the agent turned bracketed paste on.
+const TRIMMED_BACKLOG_LENGTH = 150_000;
 
 // Keep each paste and its Return together, including across callers. The first
 // item subscribes immediately so it cannot miss a synchronous terminal exit.
 const tails = new Map<string, Promise<boolean>>();
+// New sessions holding their first text until the user answers a question on screen.
+const awaitingUser = new Set<string>();
 
 export function sendWorkerInput(runId: string, text: string, initial: boolean, valid: () => boolean = () => true) {
+	if (!initial && awaitingUser.has(runId)) return Promise.resolve(false);
 	const previous = tails.get(runId);
 	const start = () =>
 		new Promise<boolean>((resolve) => {
@@ -41,9 +49,11 @@ function deliver(
 	let bracketed = false;
 	let tail = "";
 	let liveModeSeen = false;
+	const session = heldSessionWatch();
 
 	function cancel(ok = false) {
 		phase = "done";
+		awaitingUser.delete(runId);
 		clearTimeout(timer);
 		clearTimeout(deadline);
 		stopData();
@@ -54,14 +64,22 @@ function deliver(
 
 	function paste() {
 		if (phase !== "waiting") return;
-		if (!valid()) return cancel();
-		phase = "pasted";
+		const blocker = valid() ? session.blocker() : "dialog";
+		if (blocker === "dialog" || (blocker && !initial)) return cancel();
 		clearTimeout(deadline);
 		clearTimeout(timer);
+		if (blocker) {
+			// Return would answer it. The next output, such as the user's answer, looks again.
+			timer = undefined;
+			awaitingUser.add(runId);
+			return;
+		}
+		awaitingUser.delete(runId);
+		phase = "pasted";
 		api.ptyWrite(runId, bracketed ? `\x1b[200~${payload.replaceAll("\n", "\r")}\x1b[201~` : payload);
 		timer = setTimeout(() => {
 			if (phase !== "pasted") return;
-			if (!valid()) return cancel();
+			if (!valid() || session.blocker(payload)) return cancel();
 			api.ptyWrite(runId, "\r");
 			cancel(true);
 		}, SUBMIT_DELAY_MS);
@@ -76,7 +94,7 @@ function deliver(
 		if (enabled !== disabled && !(backlog && liveModeSeen)) {
 			bracketed = enabled > disabled;
 			if (!backlog) liveModeSeen = true;
-		}
+		} else if (backlog && !liveModeSeen && data.length >= TRIMMED_BACKLOG_LENGTH) bracketed = true;
 		if (!backlog || !tail) tail = chunk.slice(-7);
 		if (!initial && backlog) {
 			// Keep the next paste out of the preceding Return's event-loop turn.
@@ -87,7 +105,9 @@ function deliver(
 	}
 
 	const stopData = api.onPtyData((event) => {
-		if (event.runId === runId) observe(event.data);
+		if (event.runId !== runId) return;
+		session.output(event);
+		observe(event.data);
 	});
 	const stopStatus = api.onScriptStatus((event) => {
 		if (event.runId === runId && event.status !== "running") cancel();
@@ -97,7 +117,10 @@ function deliver(
 	});
 	const deadline = setTimeout(paste, STARTUP_TIMEOUT_MS);
 	void api.ptyBacklog(runId).then(
-		({ data }) => observe(data, true),
+		(backlog) => {
+			session.backlog(backlog);
+			observe(backlog.data, true);
+		},
 		() => observe("", true),
 	);
 }

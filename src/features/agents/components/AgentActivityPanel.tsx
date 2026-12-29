@@ -83,10 +83,8 @@ export function AgentActivityPanel({
 	return (
 		<aside className={railPanelShell(variant)}>
 			<header className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-				<UiIcon name="bell" className="ml-1 h-3.5 w-3.5 text-muted" />
-
 				{variant === "modal" ? (
-					<SectionTitle as="span" className="text-sm! leading-none truncate">
+					<SectionTitle as="span" className="text-sm! leading-khmer truncate">
 						{t(translation.Agents.Activity)}
 					</SectionTitle>
 				) : (
@@ -95,6 +93,7 @@ export function AgentActivityPanel({
 					</SmallText>
 				)}
 
+				<span className="text-xs tabular-nums text-muted">{entries.length}</span>
 				<div className="ml-auto flex items-center">
 					{entries.length > 0 ? (
 						<IconButton
@@ -151,7 +150,7 @@ export function AgentActivityPanel({
 				) : null}
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-auto p-1.5">
+			<div className="min-h-0 flex-1 divide-y divide-border overflow-auto px-1.5">
 				{entries.length === 0 ? (
 					<SmallText className="text-muted! px-1.5 py-2">{t(translation.Agents.ActivityEmpty)}</SmallText>
 				) : (

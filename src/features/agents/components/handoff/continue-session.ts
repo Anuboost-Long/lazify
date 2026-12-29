@@ -14,5 +14,5 @@ export async function continueSession(input: HandoffInput) {
 		result.accountId,
 	);
 	if (result.method === "brief") pasteIntoTerminal(runId, result.prompt);
-	return result.method;
+	return { method: result.method, runId };
 }

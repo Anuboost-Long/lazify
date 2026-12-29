@@ -96,7 +96,7 @@ export async function prepareHandoff(input: HandoffInput): Promise<HandoffResult
 	const homes = await agentHomes(agentId);
 	const source = homes.find((h) => h.accountId === fromAccountId);
 	if (!source) throw new Error("Source account not found");
-	const project = "/projects/" + projectPath.replace(/[/.]/g, "-");
+	const project = "/projects/" + projectPath.replace(/[^a-zA-Z0-9]/g, "-");
 	const name = sessionId + ".jsonl";
 	const path =
 		agentId === "claude"

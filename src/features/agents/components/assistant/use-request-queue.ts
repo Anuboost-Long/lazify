@@ -5,7 +5,11 @@ export interface QueuedRequest {
 	text: string;
 }
 
-export function useRequestQueue(busy: boolean, deliver: (text: string) => Promise<"sent" | "assistant-missing">) {
+export function useRequestQueue(
+	busy: boolean,
+	deliver: (text: string) => Promise<"sent" | "assistant-missing">,
+	onUndelivered?: (text: string) => void,
+) {
 	const [queue, setQueue] = useState<QueuedRequest[]>([]);
 	const items = useRef<QueuedRequest[]>([]);
 	const busyRef = useRef(busy);
@@ -13,6 +17,8 @@ export function useRequestQueue(busy: boolean, deliver: (text: string) => Promis
 	const nextId = useRef(0);
 	busyRef.current = busy;
 	deliverRef.current = deliver;
+	const undeliveredRef = useRef(onUndelivered);
+	undeliveredRef.current = onUndelivered;
 
 	const publish = useCallback((next: QueuedRequest[]) => {
 		items.current = next;
@@ -23,7 +29,9 @@ export function useRequestQueue(busy: boolean, deliver: (text: string) => Promis
 		if (busy || items.current.length === 0) return;
 		const [first, ...rest] = items.current;
 		publish(rest);
-		void deliverRef.current(first.text);
+		void deliverRef.current(first.text).then((result) => {
+			if (result !== "sent") undeliveredRef.current?.(first.text);
+		});
 	}, [busy, queue, publish]);
 
 	const submit = useCallback(

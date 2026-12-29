@@ -9,6 +9,8 @@ import { summarize } from "@/shared/lib/agents/usage/summarize";
 import { emptyTotals } from "@/shared/lib/agents/usage/totals";
 import type { AgentUsageReport, AgentUsageSummary } from "@/shared/types/agents";
 
+import { pickOption } from "../../shared/ui/form/pick-option";
+
 vi.mock("@chain/sdk", () => ({ desktop: {} }));
 afterEach(() => {
 	cleanup();
@@ -66,8 +68,8 @@ function Harness({ variant }: { variant: "modal" | "rail" }) {
 		/>
 	);
 }
-const selector = () => screen.getByRole("combobox", { name: "Account" }) as HTMLSelectElement;
-const choose = (value: string) => fireEvent.change(selector(), { target: { value } });
+const selector = () => screen.getByRole("combobox", { name: "Account" }) as HTMLButtonElement;
+const choose = (value: string) => pickOption(selector(), value);
 
 it.each(["modal", "rail"] as const)(
 	"isolates profiles across details, manual and activity refreshes in the %s",

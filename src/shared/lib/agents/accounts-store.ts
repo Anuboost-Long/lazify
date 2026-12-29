@@ -1,5 +1,6 @@
 import { environmentVariable } from "@/platform/exec";
 import { appDataPath, createFolder, readTextFile, writeTextFile } from "@/platform/folders";
+import { inTurn } from "@/shared/lib/in-turn";
 
 export const DEFAULT_ACCOUNT_ID = "default";
 
@@ -30,27 +31,39 @@ export interface AgentHome {
 
 const storeFilePath = async () => `${await appDataPath()}/agent-accounts.json`;
 
+/** The id names a folder, and a disk refuses a name over 255 bytes. */
+const MAX_ID_LENGTH = 48;
+
 const slug = (label: string) =>
 	label
 		.toLowerCase()
 		.trim()
 		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-/, "")
+		.slice(0, MAX_ID_LENGTH)
 		.replace(/^-|-$/g, "");
 
-async function read(): Promise<AccountsFile> {
-	try {
-		const parsed = JSON.parse((await readTextFile(await storeFilePath())) ?? "") as Partial<AccountsFile>;
-		const accounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
-		const activeId = accounts.some((account) => account.id === parsed.activeId) ? parsed.activeId : DEFAULT_ACCOUNT_ID;
+async function readStored(): Promise<AccountsFile> {
+	const text = await readTextFile(await storeFilePath());
+	if (text === null) return { accounts: [], activeId: DEFAULT_ACCOUNT_ID };
 
-		return { accounts, activeId: activeId ?? DEFAULT_ACCOUNT_ID };
-	} catch {
-		return { accounts: [], activeId: DEFAULT_ACCOUNT_ID };
-	}
+	const parsed = JSON.parse(text) as Partial<AccountsFile>;
+	const accounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
+	const activeId = accounts.some((account) => account.id === parsed.activeId) ? parsed.activeId : DEFAULT_ACCOUNT_ID;
+
+	return { accounts, activeId: activeId ?? DEFAULT_ACCOUNT_ID };
 }
 
-async function write(file: AccountsFile): Promise<void> {
-	await writeTextFile(await storeFilePath(), JSON.stringify(file, null, 2));
+const read = (): Promise<AccountsFile> => readStored().catch(() => ({ accounts: [], activeId: DEFAULT_ACCOUNT_ID }));
+
+const oneChangeAtATime = inTurn();
+
+/** A file that can't be read is left as it is, so a change never replaces every account with none. */
+function update(change: (file: AccountsFile) => AccountsFile): Promise<void> {
+	return oneChangeAtATime(async () => {
+		const changed = change(await readStored());
+		await writeTextFile(await storeFilePath(), JSON.stringify(changed, null, 2));
+	});
 }
 
 export async function listAgentAccounts(): Promise<{ accounts: AgentAccount[]; activeId: string }> {
@@ -58,27 +71,22 @@ export async function listAgentAccounts(): Promise<{ accounts: AgentAccount[]; a
 }
 
 export async function setActiveAgentAccount(accountId: string): Promise<void> {
-	const file = await read();
-	await write({
+	await update((file) => ({
 		...file,
 		activeId: file.accounts.some((account) => account.id === accountId) ? accountId : DEFAULT_ACCOUNT_ID,
-	});
+	}));
 }
 
 export async function addAgentAccount(label: string): Promise<AgentAccount> {
-	const file = await read();
-	const taken = new Set([DEFAULT_ACCOUNT_ID, ...file.accounts.map((account) => account.id)]);
 	const base = slug(label) || "account";
+	const account = { id: base, label: label.trim() };
 
-	let id = base;
-	let suffix = 2;
-	while (taken.has(id)) {
-		id = `${base}-${String(suffix)}`;
-		suffix += 1;
-	}
+	await update((file) => {
+		const taken = new Set([DEFAULT_ACCOUNT_ID, ...file.accounts.map(({ id }) => id)]);
+		for (let suffix = 2; taken.has(account.id); suffix += 1) account.id = `${base}-${String(suffix)}`;
 
-	const account = { id, label: label.trim() };
-	await write({ accounts: [...file.accounts, account], activeId: id });
+		return { accounts: [...file.accounts, account], activeId: account.id };
+	});
 
 	return account;
 }
@@ -87,19 +95,17 @@ export async function renameAgentAccount(accountId: string, label: string): Prom
 	const name = label.trim();
 	if (!name) return;
 
-	const file = await read();
-	await write({
+	await update((file) => ({
 		...file,
 		accounts: file.accounts.map((account) => (account.id === accountId ? { ...account, label: name } : account)),
-	});
+	}));
 }
 
 export async function removeAgentAccount(accountId: string): Promise<void> {
-	const file = await read();
-	await write({
+	await update((file) => ({
 		accounts: file.accounts.filter((account) => account.id !== accountId),
 		activeId: file.activeId === accountId ? DEFAULT_ACCOUNT_ID : file.activeId,
-	});
+	}));
 }
 
 const accountFolder = async (agentId: string, accountId: string) =>

@@ -278,3 +278,18 @@ it("keeps nothing when the install is refused", async () => {
 	await expect(importTrainedVoice({ name: "Ultron", language: "en-US" }, trained, "g9")).rejects.toBeTruthy();
 	expect(listVoices().map((voice) => voice.name)).toEqual(["George"]);
 });
+
+it("skips damaged saved voices instead of losing every voice", () => {
+	store.set(
+		"lazify.imported-voices",
+		JSON.stringify([
+			null,
+			"x",
+			{ name: "No id" },
+			{ id: "ok-1", name: "ដារា", language: "km", reference: "files/a.wav" },
+		]),
+	);
+
+	expect(listVoices().map(({ id }) => id)).toEqual([DEFAULT_VOICE_ID, "ok-1"]);
+	expect(isKnownVoice(DEFAULT_VOICE_ID)).toBe(true);
+});

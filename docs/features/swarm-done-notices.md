@@ -27,10 +27,21 @@ Settles open decision 1 of `swarm-completion-signals.md`.
    not known to the app (assumption). Everyone else uses `swarm_list`.
 6. **`swarm_list`.** Swarms the caller started (`swarm.leader === caller`):
    `workspaceId`, `operation`, workers' names, runIds and states.
+7. **Never into a draft.** While the user has unsent text in the lead's terminal,
+   notices (these, the assistant's agent notices and late approvals) wait in
+   order. They are typed 0.4 s after the text is submitted or cleared; there is
+   no timeout, because pausing to think is not finishing. The draft is inferred
+   from what is typed into the terminal (`src/platform/unsent-text.ts`, masked),
+   so text recalled with the up arrow isn't seen, and an edit it can't follow
+   (moving the cursor, double Escape) may hold a notice until the next Return.
+   A lone key or digits alone stop counting after 3 s, since they answer menus.
+   Return right after an `@file` word may only accept the suggestion, so it takes
+   a second Return to count as submitted.
+   `swarm_message` to workers is not held: its caller is waiting for a reply.
 
 ## Source locations
 
-`lib/swarm/swarm-runs.ts`, `swarm-tools.ts`, `swarm-server.ts`, `swarm-guide.ts`;
+`lib/swarm/lead-notices.ts` (the hold), `lib/swarm/swarm-runs.ts`, `swarm-tools.ts`, `swarm-server.ts`, `swarm-guide.ts`;
 tests `tests/features/agents/swarm-notices.test.ts`.
 Not covered by a test: a notice to a revoked leader is dropped (`tellLeader` checks `isCurrentLeader`).
 

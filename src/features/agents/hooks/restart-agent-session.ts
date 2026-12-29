@@ -1,5 +1,5 @@
 import { leaderFor } from "@/features/agents/lib/swarm/swarm-leaders";
-import { announceReplacement, beginRestart, disposeRun, endRestart, rebindRun } from "@/shared/terminal";
+import { announceReplacement, beginRestart, disposeRun, endRestart, isRestarting, rebindRun } from "@/shared/terminal";
 
 import { loadWallLayout } from "./monitor-session-registry";
 
@@ -12,10 +12,9 @@ import { loadWallLayout } from "./monitor-session-registry";
  * kill is announced first, so everything that reacts to a session ending knows
  * to sit still.
  *
- * The conversation comes with it. Both CLIs write a transcript as they go, and
- * the newest one for this agent in this project is the session being restarted,
- * so it is resumed rather than replaced. A session nobody has spoken to yet has
- * written no transcript, and has nothing in it to carry over.
+ * The conversation comes with it, when this run's own transcript is known. A
+ * session nobody has spoken to yet has written none and starts empty, and one
+ * that can't be told apart starts empty rather than in another conversation.
  *
  * Answers with the run that took over, or null when none did — the caller owns
  * whatever it is showing and has to know which happened.
@@ -29,7 +28,7 @@ export interface RestartableSession {
 }
 
 export async function restartAgentSession(session: RestartableSession): Promise<string | null> {
-	if (session.kind !== "agent" || !session.runId) return null;
+	if (session.kind !== "agent" || !session.runId || isRestarting(session.runId)) return null;
 
 	// The generic newest-conversation heuristic cannot identify a swarm member.
 	const ref = loadWallLayout().refs[session.runId];
@@ -41,19 +40,29 @@ export async function restartAgentSession(session: RestartableSession): Promise<
 
 	const accountId = (await globalThis.lazify.agentRunAccount(session.runId).catch(() => null)) ?? undefined;
 
-	const transcripts =
+	const ownSessionId =
 		ref?.swarmRole === "worker" || ref?.workspaceId
-			? []
-			: await globalThis.lazify.listAgentSessions(session.projectPath, undefined, accountId).catch(() => []);
-
-	const resumable = transcripts
-		.filter((transcript) => transcript.agentId === session.sourceId)
-		.sort((left, right) => right.updatedAt - left.updatedAt)
-		.at(0);
+			? undefined
+			: (await globalThis.lazify.listSessions().catch(() => [])).find((open) => open.runId === session.runId)
+					?.sessionId;
+	const transcripts = ownSessionId
+		? await globalThis.lazify.listAgentSessions(session.projectPath, 100, accountId).catch(() => [])
+		: [];
+	const resumable = transcripts.find(
+		(transcript) => transcript.agentId === session.sourceId && transcript.sessionId === ownSessionId,
+	);
 
 	try {
 		await globalThis.lazify.stopScript(session.runId);
+	} catch {
+		const open = await globalThis.lazify.listSessions().catch(() => null);
+		if (!open || open.some(({ runId }) => runId === session.runId)) {
+			endRestart(session.runId);
+			return null;
+		}
+	}
 
+	try {
 		const { runId } = await globalThis.lazify.openAgentTerminal(
 			session.sourceId,
 			session.projectPath,

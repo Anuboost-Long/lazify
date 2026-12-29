@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useState, type ReactNode } from "react";
 
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
-import { OverlineText, SectionTitle } from "@/shared/typography";
+import { SectionTitle } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { SegmentedTabs } from "@/shared/ui/SegmentedTabs";
 
@@ -45,24 +45,23 @@ export function SwarmAccessModal({
 		<div
 			className={clsx(
 				"flex max-h-[min(46rem,90vh)] w-[600px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden",
-				"rounded-2xl border border-border bg-soft shadow-panel",
+				"rounded-xl border border-border bg-soft shadow-panel",
 				"motion-safe:transition-[height] motion-safe:duration-240 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)]",
 				"motion-reduce:transition-none",
 			)}
 			style={height === null ? undefined : { height }}
 		>
 			<header ref={headerRef} className="flex shrink-0 flex-col gap-4 border-b border-border px-6 pb-4 pt-5">
-				<div className="flex items-start justify-between gap-4">
+				<div className="flex items-center justify-between gap-4">
 					<div className="min-w-0">
-						<OverlineText className="text-muted">Live Monitor</OverlineText>
-						<SectionTitle className="mt-1 text-2xl">Swarm access</SectionTitle>
+						<SectionTitle className="text-xl">Swarm access</SectionTitle>
 					</div>
 					<button
 						type="button"
 						onClick={onClose}
 						aria-label="Close"
 						className={clsx(
-							"shrink-0 rounded-lg border border-border bg-bg p-2 text-muted transition-colors",
+							"shrink-0 rounded-lg p-2 pointer-coarse:p-3.5 hover:bg-text/5 text-muted transition-colors",
 							"hover:border-accent/30 hover:text-text focus-visible:outline-2 focus-visible:outline-accent",
 						)}
 					>
@@ -70,7 +69,7 @@ export function SwarmAccessModal({
 					</button>
 				</div>
 
-				<div className="flex items-center gap-4">
+				<div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
 					<p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
 						Lets a coding agent start a swarm here, follow its workers and read what they wrote. You approve every start
 						and every message.
@@ -87,9 +86,7 @@ export function SwarmAccessModal({
 							className={clsx(
 								"min-h-9 rounded-lg px-3.5 text-xs font-semibold transition-colors disabled:opacity-50",
 								"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-								running
-									? "border border-border text-text hover:bg-text/5"
-									: "bg-accent text-white hover:bg-accentHover",
+								running ? "border border-border text-text hover:bg-text/5" : "bg-accent text-bg hover:bg-accentHover",
 							)}
 						>
 							{running ? "Stop" : "Start"}
@@ -97,7 +94,7 @@ export function SwarmAccessModal({
 					</div>
 				</div>
 				{server.error !== null && !running ? (
-					<p className="text-xs text-error">Swarm access didn't start. {server.error}</p>
+					<p className="wrap-anywhere text-xs text-error">Swarm access didn't start. {server.error}</p>
 				) : null}
 
 				<SegmentedTabs

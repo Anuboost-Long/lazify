@@ -48,11 +48,9 @@ import { useNoticeText } from "./VoiceNotice";
 const INFO_CAPTION_MS = 12_000;
 const SHOWN_KEY = "lazify.assistant-shown";
 const SURFACE = "shrink-0 border border-border bg-soft px-3 text-text shadow-panel";
-const CHIP = clsx(SURFACE, "rounded-full py-1 text-xs whitespace-nowrap");
-// Text that can wrap: rounded-full always wins over another radius class, so these never use CHIP.
-const BUBBLE = clsx(SURFACE, "max-w-full rounded-2xl py-2 text-left text-sm leading-5");
-const ACTION = "size-8 shrink-0 rounded-full! bg-text! text-bg! hover:bg-text/85!";
-const MUTED_ACTION = "size-8 shrink-0 rounded-full! border border-border";
+const BUBBLE = clsx(SURFACE, "max-w-full rounded-2xl py-2 text-left text-sm leading-khmer");
+const ACTION = "size-8 shrink-0 rounded-full! pointer-coarse:size-11 bg-text! text-bg! hover:bg-text/85!";
+const MUTED_ACTION = "size-8 shrink-0 rounded-full! pointer-coarse:size-11 border border-border";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 export async function sendToAssistant(leader: Leader, text: string) {
@@ -123,10 +121,15 @@ function PillFrame({
 			>
 				<div className="pointer-events-none flex w-full flex-col items-center gap-1.5 overflow-y-auto [&>*]:pointer-events-auto [overflow-wrap:anywhere]">
 					{activity === "working" && (
-						<span role="status" className={clsx(CHIP, "max-w-full truncate")}>
-							{currentAction
-								? t(translation.Agents.AssistantWorkingOn, { action: currentAction })
-								: t(translation.Agents.AssistantWorking)}
+						<span
+							role="status"
+							className={clsx(SURFACE, "max-w-full truncate rounded-full py-1 text-xs whitespace-nowrap")}
+						>
+							{currentAction ? (
+								<span title={currentAction}>{t(translation.Agents.AssistantWorkingOn, { action: currentAction })}</span>
+							) : (
+								t(translation.Agents.AssistantWorking)
+							)}
 						</span>
 					)}
 					{caption ? (
@@ -137,7 +140,10 @@ function PillFrame({
 							<span className="min-w-0 flex-1">{caption.text}</span>
 							<IconButton
 								icon="xmark"
-								className={clsx("size-5 shrink-0 rounded-md! hover:bg-text/10! hover:text-text!", FOCUS)}
+								className={clsx(
+									"size-7 shrink-0 rounded-md! pointer-coarse:size-11 hover:bg-text/10! hover:text-text!",
+									FOCUS,
+								)}
 								aria-label={t(translation.Agents.AssistantCaptionDismiss)}
 								onClick={() => {
 									stopSpeaking();
@@ -153,7 +159,10 @@ function PillFrame({
 							</span>
 							<IconButton
 								icon="xmark"
-								className={clsx("size-5 shrink-0 rounded-md! hover:bg-text/10! hover:text-text!", FOCUS)}
+								className={clsx(
+									"size-7 shrink-0 rounded-md! pointer-coarse:size-11 hover:bg-text/10! hover:text-text!",
+									FOCUS,
+								)}
 								aria-label={t(translation.Agents.AssistantQueuedCancel)}
 								onClick={() => onCancelQueued?.(request.id)}
 							/>
@@ -174,20 +183,22 @@ function PillFrame({
 					onFocus={() => setOpen(true)}
 					className={clsx(
 						"w-full overflow-hidden motion-safe:transition-[max-height,opacity]",
-						open ? "pointer-events-auto max-h-14 opacity-100" : "pointer-events-none max-h-0 opacity-0",
+						open
+							? "pointer-events-auto max-h-14 opacity-100 pointer-coarse:max-h-20"
+							: "pointer-events-none max-h-0 opacity-0",
 						above ? "pt-1.5" : "pb-1.5",
 					)}
 				>
 					<div
 						className={clsx(
-							"flex h-10 items-center gap-1 rounded-full border border-border bg-soft p-1 pl-3 shadow-panel",
+							"flex h-10 items-center gap-1 rounded-full pointer-coarse:h-13 border border-border bg-soft p-1 pl-3 shadow-panel",
 							above ? "mb-2" : "mt-2",
 						)}
 					>
 						{children}
 						<IconButton
 							icon="more"
-							className="size-7 shrink-0 rounded-full!"
+							className="size-8 shrink-0 rounded-full! pointer-coarse:size-11"
 							aria-haspopup="menu"
 							aria-label={t(translation.Agents.AssistantMore)}
 							onClick={(event) => {
@@ -250,6 +261,7 @@ function LivePill({
 	const [logOpen, setLogOpen] = useState(false);
 	const [listening, setListening] = useState(startsListening);
 	const [draft, setDraft] = useState("");
+	const sendingDraft = useRef<string | null>(null);
 	const [typedFailed, setTypedFailed] = useState(false);
 	const [micSilent, setMicSilent] = useState(false);
 	const meter = useRef<HTMLSpanElement>(null);
@@ -266,7 +278,11 @@ function LivePill({
 		if (result !== "sent") setWorking(false);
 		return result;
 	};
-	const requests = useRequestQueue(working, send);
+	const addToDraft = (words: string) => setDraft((typed) => (typed.trim() ? `${typed.trimEnd()} ${words}` : words));
+	const requests = useRequestQueue(working, send, (undelivered) => {
+		setTypedFailed(true);
+		addToDraft(undelivered);
+	});
 	const voiceRef = useRef<ReturnType<typeof useVoiceInput> | null>(null);
 	const voice = useVoiceInput({
 		recorder: () =>
@@ -305,7 +321,7 @@ function LivePill({
 
 	useEffect(() => {
 		if (listening || state.phase !== "review") return;
-		setDraft(state.text);
+		addToDraft(state.text);
 		discard();
 	}, [listening, state, discard]);
 
@@ -320,10 +336,12 @@ function LivePill({
 
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
-		if (!draft.trim()) return;
+		if (!draft.trim() || sendingDraft.current === draft) return;
+		sendingDraft.current = draft;
 		const result = await requests.submit(draft);
+		if (sendingDraft.current === draft) sendingDraft.current = null;
 		setTypedFailed(result !== "sent");
-		if (result === "sent") setDraft("");
+		if (result === "sent") setDraft((typed) => (typed === draft ? "" : typed));
 	};
 
 	const failure = state.phase === "failed" && state.failure.kind !== "nothing-heard";
@@ -509,7 +527,9 @@ function StartPill({
 		>
 			<span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
 				{sourceId ? <AgentGlyph agentId={sourceId} className="size-4 shrink-0" /> : null}
-				<span className="min-w-0 flex-1 truncate">{label}</span>
+				<span title={label} className="min-w-0 flex-1 truncate">
+					{label}
+				</span>
 			</span>
 		</PillFrame>
 	);
@@ -536,8 +556,13 @@ export function AssistantPill() {
 		setShown(next);
 		localStorage.setItem(SHOWN_KEY, String(next));
 		if (next) setFocusSignal((signal) => signal + 1);
-		else if (leader?.assistant) void monitor.clear(leader.runId).catch(() => undefined);
 	};
+	// Also when it only finishes starting after the bar was hidden, or it would run unseen.
+	const unseenRunId = !shown && leader?.assistant ? leader.runId : null;
+	const { clear } = monitor;
+	useEffect(() => {
+		if (unseenRunId) void clear(unseenRunId).catch(() => undefined);
+	}, [unseenRunId, clear]);
 	useEffect(() => setCursorAway(!shown), [shown]);
 	useShortcut("toggle-assistant", () => show(!shown));
 	const liveRunId = leader?.runId;

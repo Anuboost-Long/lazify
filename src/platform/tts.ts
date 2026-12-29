@@ -63,10 +63,13 @@ interface ImportedVoice {
 	effect?: VoiceEffect;
 }
 
+const isImportedVoice = (saved: unknown): saved is ImportedVoice =>
+	typeof (saved as Partial<ImportedVoice> | null)?.id === "string";
+
 function readImported(): ImportedVoice[] {
 	try {
 		const saved: unknown = JSON.parse(localStorage.getItem(IMPORTED_KEY) ?? "[]");
-		return Array.isArray(saved) ? (saved as ImportedVoice[]) : [];
+		return Array.isArray(saved) ? saved.filter(isImportedVoice) : [];
 	} catch {
 		return [];
 	}

@@ -59,7 +59,10 @@ export function OpenSessionPicker({
 							) : (
 								<UiIcon name="plus" className="h-5 w-5 shrink-0 text-muted" />
 							)}
-							<span className="min-w-0 flex-1">
+							<span
+								title={session ? `${session.displayName} — ${session.projectPath}` : undefined}
+								className="min-w-0 flex-1"
+							>
 								<span className="block truncate">{session ? session.displayName : "New session"}</span>
 								{session ? (
 									<span className="block truncate text-[11px] text-muted">

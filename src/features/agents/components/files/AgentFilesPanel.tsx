@@ -122,7 +122,7 @@ export function AgentFilesPanel({
 			}
 
 			return (
-				<div className="h-full overflow-y-auto">
+				<div className="h-full divide-y divide-border overflow-y-auto">
 					{matches.map((match) => (
 						<MatchRow key={match.node.id} match={match} onOpen={openFile} onOpenMenu={openMenu} />
 					))}
@@ -156,9 +156,8 @@ export function AgentFilesPanel({
 	return (
 		<aside className={railPanelShell(variant)}>
 			<header className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-				<UiIcon name="folder" className="ml-1 h-3.5 w-3.5 text-muted" />
 				{variant === "modal" ? (
-					<SectionTitle as="span" className="text-sm! leading-none truncate">
+					<SectionTitle as="span" className="text-sm! leading-khmer truncate">
 						{t(translation.Agents.Files)}
 					</SectionTitle>
 				) : (
@@ -167,6 +166,10 @@ export function AgentFilesPanel({
 					</SmallText>
 				)}
 
+				<span title={projectPath} className="min-w-0 truncate text-xs text-muted">
+					{projectPath.split(/[\\/]/).filter(Boolean).at(-1)}
+				</span>
+				{searching && <span className="text-xs tabular-nums text-muted">{matches.length}</span>}
 				<div className="ml-auto flex items-center">
 					<IconButton
 						icon="collapse"
@@ -193,14 +196,14 @@ export function AgentFilesPanel({
 			</header>
 
 			<div className="border-b border-border p-1.5">
-				<div className="flex items-center gap-1.5 rounded-lg border border-border px-2 py-1">
+				<div className="flex items-center gap-1.5 min-h-8 rounded-md border border-border bg-bg px-2 py-1 focus-within:border-accent">
 					<UiIcon name="search" className="h-3 w-3 shrink-0 text-muted" />
 					<input
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
 						placeholder={t(translation.Agents.FindFile)}
 						className={clsx(
-							"min-w-0 flex-1 bg-transparent text-[11px] text-text outline-hidden",
+							"min-w-0 flex-1 bg-transparent text-xs leading-khmer text-text outline-hidden",
 							"placeholder:text-muted",
 						)}
 					/>

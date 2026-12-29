@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SwarmAccess } from "@/features/agents/components/swarm/SwarmAccess";
-import { useMonitorPanels } from "@/features/agents/hooks/use-monitor-panels";
+import { useMonitorPanels, type MonitorPanel } from "@/features/agents/hooks/use-monitor-panels";
 import { clearLeaders, reserveLeader } from "@/features/agents/lib/swarm/swarm-leaders";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 const grant = vi.hoisted(() =>
@@ -170,4 +170,36 @@ it("launches the agent chosen as lead, not a fixed one", async () => {
 			swarmLead: expect.objectContaining({ agentId: "claude" }),
 		}),
 	);
+});
+
+it.each([
+	["an empty task box", "", /swarm_start/],
+	[
+		"a typed task",
+		"  Review both scopes  ",
+		/^Lead this task using Lazify swarm tools in \/demo\..*swarm_summary.*\n\nReview both scopes$/s,
+	],
+])("promotes an open session with %s and still tells it what to do", async (_label, task, instruction) => {
+	stubAgents();
+	const promote = vi.fn(async () => "new-run");
+	const panel = {
+		runId: "live-run",
+		kind: "agent",
+		sourceId: "codex",
+		projectPath: "/demo",
+		projectName: "Demo",
+		displayName: "Open chat",
+		sessionId: "s-1",
+		exited: false,
+	} as MonitorPanel;
+	const view = render(
+		<SwarmAccess projects={demoProjects} panels={[panel]} start={vi.fn()} promote={promote} refresh={vi.fn()} />,
+	);
+	fireEvent.click(view.getByText("Swarm access"));
+	fireEvent.click(await view.findByRole("button", { name: /Open chat/ }));
+	fireEvent.change(view.getByLabelText(/Task/), { target: { value: task } });
+	fireEvent.click(view.getByRole("button", { name: "Make this session the lead" }));
+
+	await waitFor(() => expect(promote).toHaveBeenCalledTimes(1));
+	expect(promote).toHaveBeenCalledWith("live-run", grant, expect.stringMatching(instruction), expect.any(Function));
 });
