@@ -10,41 +10,53 @@ import type { UpdateState } from "@/shared/types/lazify";
  * state on mount, so arriving mid-download shows the progress already running.
  */
 export function useAppUpdate() {
-  const [state, setState] = useState<UpdateState>({ status: "idle" });
+	const [state, setState] = useState<UpdateState>({ status: "idle" });
+	const [installing, setInstalling] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+	useEffect(() => {
+		let cancelled = false;
 
-    void globalThis.lazify
-      .getUpdateState()
-      .then((current) => {
-        // A change that landed while this was in flight is the newer truth.
-        if (!cancelled) setState((live) => (live.status === "idle" ? current : live));
-      })
-      .catch(() => undefined);
+		void globalThis.lazify
+			.getUpdateState()
+			.then((current) => {
+				// A change that landed while this was in flight is the newer truth.
+				if (!cancelled) setState((live) => (live.status === "idle" ? current : live));
+			})
+			.catch(() => undefined);
 
-    const unsubscribe = globalThis.lazify.onUpdateStateChanged(setState);
+		const unsubscribe = globalThis.lazify.onUpdateStateChanged(setState);
 
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
+		return () => {
+			cancelled = true;
+			unsubscribe();
+		};
+	}, []);
 
-  // Both of these resolve with the state they ended on, which the events have
-  // usually already delivered. Setting it again costs nothing and covers the
-  // case where the call failed before any event fired.
-  const check = useCallback(() => {
-    void globalThis.lazify.checkForUpdates().then(setState).catch(() => undefined);
-  }, []);
+	// Both of these resolve with the state they ended on, which the events have
+	// usually already delivered. Setting it again costs nothing and covers the
+	// case where the call failed before any event fired.
+	const check = useCallback(() => {
+		void globalThis.lazify
+			.checkForUpdates()
+			.then(setState)
+			.catch(() => undefined);
+	}, []);
 
-  const download = useCallback(() => {
-    void globalThis.lazify.downloadUpdate().then(setState).catch(() => undefined);
-  }, []);
+	const download = useCallback(() => {
+		void globalThis.lazify
+			.downloadUpdate()
+			.then(setState)
+			.catch(() => undefined);
+	}, []);
 
-  const install = useCallback(() => {
-    void globalThis.lazify.quitAndInstallUpdate().catch(() => undefined);
-  }, []);
+	const install = useCallback(() => {
+		if (installing) return;
+		setInstalling(true);
+		void globalThis.lazify
+			.quitAndInstallUpdate()
+			.catch(() => undefined)
+			.finally(() => setInstalling(false));
+	}, [installing]);
 
-  return { state, check, download, install };
+	return { state, installing, check, download, install };
 }

@@ -8,7 +8,7 @@ export interface GitSummary {
 
 /** The active project's branch and changed-file count, asked again whenever the app regains focus. */
 export function useGitSummary(projectPath: string | null, enabled: boolean) {
-	const [summary, setSummary] = useState<GitSummary | null>(null);
+	const [summary, setSummary] = useState<GitSummary | null>();
 
 	useEffect(() => {
 		if (!projectPath || !enabled) {
@@ -16,12 +16,17 @@ export function useGitSummary(projectPath: string | null, enabled: boolean) {
 			return;
 		}
 
+		setSummary(undefined);
 		let current = true;
+		let latest = 0;
 
 		const refresh = async () => {
+			latest += 1;
+			const asked = latest;
+
 			try {
 				const status = await globalThis.lazify.getProjectGitStatus(projectPath);
-				if (!current) return;
+				if (!current || asked !== latest) return;
 
 				setSummary({
 					isGitRepo: status.isGitRepo,
@@ -29,7 +34,7 @@ export function useGitSummary(projectPath: string | null, enabled: boolean) {
 					changedFiles: status.entries.length,
 				});
 			} catch {
-				if (current) setSummary(null);
+				if (current && asked === latest) setSummary(null);
 			}
 		};
 

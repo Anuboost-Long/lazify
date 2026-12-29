@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,5 +85,88 @@ describe("focus length picker", () => {
 
 		fireEvent.keyDown(document, { key: "Escape" });
 		expect(onClose).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps a typed length when the next press is outside", async () => {
+		const { onChange, onClose, minutesField } = renderPicker(25);
+		await userEvent.clear(minutesField);
+		await userEvent.type(minutesField, "45");
+
+		fireEvent.pointerDown(document.body);
+
+		expect(onChange).toHaveBeenLastCalledWith(45);
+		expect(onClose).toHaveBeenCalled();
+	});
+
+	it("shows the length it settled on, not the one refused", async () => {
+		const { minutesField } = renderPicker(59);
+		await retype(minutesField, "99");
+		expect(minutesField.value).toBe("59");
+
+		cleanup();
+		const { minutesField: shortest } = renderPicker(1);
+		await retype(shortest, "0");
+		expect(shortest.value).toBe("1");
+	});
+
+	it("opens above its button when there is no room beneath", () => {
+		anchor.getBoundingClientRect = () => ({ top: 700, bottom: 724, right: 600 }) as DOMRect;
+		vi.stubGlobal("innerHeight", 768);
+		const { hours } = renderPicker();
+		const popover = hours.closest<HTMLElement>(".fixed");
+		vi.unstubAllGlobals();
+
+		expect(Number.parseInt(popover?.style.top ?? "", 10)).toBeLessThan(700 - 200);
+	});
+
+	describe("on the wheels", () => {
+		const wheels = () => [...document.querySelectorAll<HTMLElement>(".snap-y")];
+		const turn = (wheel: HTMLElement, value: number) => {
+			wheel.scrollTop = value * 32;
+			fireEvent.scroll(wheel);
+		};
+
+		beforeEach(() => vi.useFakeTimers());
+		afterEach(() => vi.useRealTimers());
+
+		it("keeps both when the hours and minutes turn together", () => {
+			const { onChange } = renderPicker(25);
+			const [hours, minutes] = wheels();
+
+			turn(hours, 2);
+			act(() => vi.advanceTimersByTime(20));
+			turn(minutes, 40);
+			act(() => vi.advanceTimersByTime(110));
+			act(() => vi.advanceTimersByTime(200));
+
+			expect(onChange).toHaveBeenLastCalledWith(160);
+		});
+
+		it("keeps a typed length when it closes while the wheel is still turning to it", () => {
+			const { onChange, minutesField } = renderPicker(25);
+			fireEvent.change(minutesField, { target: { value: "45" } });
+			fireEvent.keyDown(minutesField, { key: "Enter" });
+			turn(wheels()[1], 31);
+			cleanup();
+
+			expect(onChange).toHaveBeenLastCalledWith(45);
+		});
+
+		it("keeps both choices when it closes before either wheel settles", () => {
+			const { onChange } = renderPicker(25);
+			turn(wheels()[0], 2);
+			turn(wheels()[1], 40);
+			cleanup();
+
+			expect(onChange).toHaveBeenLastCalledWith(160);
+		});
+
+		it("keeps a wheel's choice when it closes before the wheel settles", () => {
+			const { onChange } = renderPicker(25);
+			turn(wheels()[1], 40);
+			cleanup();
+
+			expect(onChange).toHaveBeenLastCalledWith(40);
+		});
 	});
 });

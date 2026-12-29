@@ -1,9 +1,10 @@
-import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import type { SupportedLanguage } from "@/i18n/i18n";
 import { BodyText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+
+import { SETTINGS_CHOICE } from "./settings-layout";
 
 interface LanguageOptionButtonProps {
 	code: SupportedLanguage;
@@ -25,24 +26,14 @@ export function LanguageOptionButton({
 	const { t } = useTranslation();
 
 	return (
-		<button
-			type="button"
-			onClick={() => onSelect(code)}
-			className={clsx(
-				"flex items-center justify-between rounded-2xl border px-4 py-3.5",
-				"text-left transition-all duration-150",
-				selected ? "border-accent bg-accentSoft" : "border-border bg-soft hover:border-accent/40",
-			)}
-		>
+		<button type="button" aria-pressed={selected} onClick={() => onSelect(code)} className={SETTINGS_CHOICE}>
 			<div>
-				<BodyText className={clsx("font-semibold", selected ? "text-accent" : "text-text")}>
-					{native}
-				</BodyText>
-				<SmallText className="mt-0.5">
+				<BodyText className="font-semibold">{native}</BodyText>
+				<SmallText className="mt-0.5 leading-5">
 					{t(label)} · {t(region)}
 				</SmallText>
 			</div>
-			{selected && <UiIcon name="check-circle" className="h-4 w-4 text-accent" />}
+			{selected && <UiIcon name="check-circle" className="ml-auto size-4 shrink-0 text-accent" />}
 		</button>
 	);
 }

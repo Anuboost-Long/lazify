@@ -4,6 +4,7 @@ import { useMemo, useState, type Dispatch } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { SegmentedTabs } from "@/shared/ui/SegmentedTabs";
 
@@ -129,18 +130,17 @@ function FileList({ index, scope, selectedId, onOpen }: Readonly<FileListProps>)
 					aria-label={t(T.SearchFiles, { name: scope.title })}
 					className={clsx(controlClass, "min-w-0 flex-1")}
 				/>
-				<select
+				<SelectInput
 					value={sort}
-					onChange={(event) => setSort(event.target.value as FileSort)}
+					onChange={(next) => setSort(next as FileSort)}
 					aria-label={t(T.SortBy)}
-					className={controlClass}
-				>
-					{(Object.keys(SORT_LABELS) as FileSort[]).map((option) => (
-						<option key={option} value={option}>
-							{t(SORT_LABELS[option])}
-						</option>
-					))}
-				</select>
+					size="sm"
+					className="w-fit! shrink-0 text-xs!"
+					options={(Object.keys(SORT_LABELS) as FileSort[]).map((option) => ({
+						value: option,
+						label: t(SORT_LABELS[option]),
+					}))}
+				/>
 				<div className="flex gap-0.5 rounded-lg border border-border p-0.5">
 					{(["cards", "rows"] as const).map((option) => (
 						<button

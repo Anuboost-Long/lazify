@@ -1,17 +1,20 @@
-import clsx from "clsx";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { SmallText } from "@/shared/typography";
 import { CodeSurface } from "@/shared/ui/code/CodeSurface";
 import { getAssetDirectory, reloadHighlighter } from "@/shared/ui/code/highlighter/registry";
-import { useCodeTheme } from "@/shared/ui/code/highlighter/use-highlighter";
 import type { ThemeOption } from "@/shared/ui/code/highlighter/types";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { useCodeTheme } from "@/shared/ui/code/highlighter/use-highlighter";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
+import { settingsLabels } from "./labels";
 import { SectionLabel } from "./SectionLabel";
-import { SettingRow } from "./SettingRow";
+import { SettingLabelId, SettingRow } from "./SettingRow";
+import { SETTINGS_ACTION, SETTINGS_PANEL } from "./settings-layout";
 
 /** Short enough to fit the preview box, wide enough to exercise a theme. */
 const PREVIEW = `import { readFile } from "node:fs/promises";
@@ -27,55 +30,45 @@ export async function loadManifest(path: string): Promise<Manifest> {
   }
 }`;
 
-const SELECT_CLASS =
-  "w-56 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-semibold text-text outline-hidden focus:border-accent";
-
 function ThemeSelect({
-  value,
-  options,
-  onChange
+	value,
+	options,
+	onChange,
 }: Readonly<{ value: string; options: ThemeOption[]; onChange: (id: string) => void }>) {
-  // Grouped so a user's own drop-ins are never buried under 60 bundled themes.
-  const groups = useMemo(
-    () => ({
-      user: options.filter((option) => option.source === "user"),
-      dark: options.filter((option) => option.source === "bundled" && option.type === "dark"),
-      light: options.filter((option) => option.source === "bundled" && option.type === "light")
-    }),
-    [options]
-  );
+	const labelId = useContext(SettingLabelId);
+	// Grouped so a user's own drop-ins are never buried under 60 bundled themes.
+	const choices = useMemo(() => {
+		const inGroup = (group: string, themes: ThemeOption[]) =>
+			themes.map(({ id, label }) => ({ value: id, label, group }));
+		const bundled = options.filter((option) => option.source === "bundled");
 
-  return (
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className={SELECT_CLASS}
-    >
-      {groups.user.length > 0 && (
-        <optgroup label="Yours">
-          {groups.user.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      <optgroup label="Dark">
-        {groups.dark.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-      </optgroup>
-      <optgroup label="Light">
-        {groups.light.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-      </optgroup>
-    </select>
-  );
+		return [
+			...(options.some((option) => option.id === value) ? [] : [{ value, label: value }]),
+			...inGroup(
+				"Yours",
+				options.filter((option) => option.source === "user"),
+			),
+			...inGroup(
+				"Dark",
+				bundled.filter((option) => option.type === "dark"),
+			),
+			...inGroup(
+				"Light",
+				bundled.filter((option) => option.type === "light"),
+			),
+		];
+	}, [options, value]);
+
+	return (
+		<SelectInput
+			aria-labelledby={labelId}
+			size="sm"
+			className="w-56! max-w-full"
+			value={value}
+			options={choices}
+			onChange={onChange}
+		/>
+	);
 }
 
 /**
@@ -83,82 +76,82 @@ function ThemeSelect({
  * and points at the folder where extra themes and grammars can be dropped.
  */
 export function CodeThemeSection() {
-  const { t } = useTranslation();
-  const { choice, options, setCodeTheme } = useCodeTheme();
-  const [reloading, setReloading] = useState(false);
+	const { t, i18n } = useTranslation();
+	const { choice, options, setCodeTheme } = useCodeTheme();
+	const [reloading, setReloading] = useState(false);
+	const [problem, setProblem] = useState<string | null>(null);
 
-  const directory = getAssetDirectory();
-  const userCount = options.filter((option) => option.source === "user").length;
+	const directory = getAssetDirectory();
+	const userCount = options.filter((option) => option.source === "user").length;
 
-  async function handleReload() {
-    setReloading(true);
-    try {
-      await reloadHighlighter();
-    } finally {
-      setReloading(false);
-    }
-  }
+	function openFolder() {
+		setProblem(null);
+		void globalThis.lazify.openHighlightingFolder().catch((error: unknown) => setProblem(errorMessage(error)));
+	}
 
-  return (
-    <div className="border-t border-border pt-6">
-      <SectionLabel>{t(translation.Settings.CodeTheme)}</SectionLabel>
+	async function handleReload() {
+		setReloading(true);
+		try {
+			await reloadHighlighter();
+		} finally {
+			setReloading(false);
+		}
+	}
 
-      <div className={clsx("rounded-2xl border border-border bg-soft p-5", "divide-y divide-border")}>
-        <SettingRow
-          label={t(translation.Settings.CodeThemeDark)}
-          description={t(translation.Settings.CodeThemeDesc)}
-        >
-          <ThemeSelect
-            value={choice.dark}
-            options={options}
-            onChange={(id) => setCodeTheme("dark", id)}
-          />
-        </SettingRow>
+	return (
+		<div>
+			<SectionLabel description={t(translation.Settings.CodeThemeDesc)}>
+				{t(translation.Settings.CodeTheme)}
+			</SectionLabel>
 
-        <SettingRow label={t(translation.Settings.CodeThemeLight)}>
-          <ThemeSelect
-            value={choice.light}
-            options={options}
-            onChange={(id) => setCodeTheme("light", id)}
-          />
-        </SettingRow>
+			<div className={SETTINGS_PANEL}>
+				<SettingRow label={t(translation.Settings.CodeThemeDark)}>
+					<ThemeSelect value={choice.dark} options={options} onChange={(id) => setCodeTheme("dark", id)} />
+				</SettingRow>
 
-        <SettingRow
-          label={t(translation.Settings.CodeThemeFolder)}
-          description={t(translation.Settings.CodeThemeFolderDesc)}
-        >
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void globalThis.lazify.openHighlightingFolder()}
-              className="flex items-center gap-1.5 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-semibold text-text transition-colors hover:border-accent hover:text-accent"
-            >
-              <UiIcon name="folder" className="h-3.5 w-3.5" />
-              {t(translation.GlobalTerm.Open)}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleReload()}
-              disabled={reloading}
-              className="flex items-center gap-1.5 rounded-xl border border-border bg-bg px-3 py-1.5 text-xs font-semibold text-text transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
-            >
-              <UiIcon name="refresh-circle" className="h-3.5 w-3.5" />
-              {t(translation.GlobalTerm.Refresh)}
-            </button>
-          </div>
-        </SettingRow>
+				<SettingRow label={t(translation.Settings.CodeThemeLight)}>
+					<ThemeSelect value={choice.light} options={options} onChange={(id) => setCodeTheme("light", id)} />
+				</SettingRow>
 
-        <div className="pt-4">
-          <SmallText className="mb-2 block truncate" title={directory}>
-            {directory || t(translation.Settings.CodeThemeFolderDesc)}
-            {userCount > 0 ? ` — ${userCount}` : ""}
-          </SmallText>
+				<SettingRow
+					label={t(translation.Settings.CodeThemeFolder)}
+					description={t(translation.Settings.CodeThemeFolderDesc)}
+				>
+					<div className="flex flex-wrap items-center gap-2">
+						<LabelButton
+							className={SETTINGS_ACTION}
+							onClick={openFolder}
+							label={translation.GlobalTerm.Open}
+							icon="folder"
+						/>
+						<LabelButton
+							className={SETTINGS_ACTION}
+							onClick={() => void handleReload()}
+							label={translation.GlobalTerm.Refresh}
+							disabled={reloading}
+							icon="refresh-circle"
+						/>
+					</div>
+				</SettingRow>
+				{problem ? (
+					<SmallText role="alert" tone="error" className="py-3">
+						{settingsLabels(i18n.language).openFailed} — {problem}
+					</SmallText>
+				) : null}
+			</div>
 
-          <div className="h-56 overflow-hidden rounded-xl border border-border">
-            <CodeSurface variant="flush" content={PREVIEW} fileName="preview.ts" />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+			<div className="pt-3">
+				{directory && (
+					<SmallText className="mb-2 block truncate" title={directory}>
+						{directory}
+						{userCount > 0 ? ` — ${userCount}` : ""}
+					</SmallText>
+				)}
+
+				<div className="h-56 overflow-hidden rounded-xl border border-border">
+					<CodeSurface variant="flush" content={PREVIEW} fileName="preview.ts" />
+				</div>
+			</div>
+		</div>
+	);
 }

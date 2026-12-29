@@ -16,7 +16,7 @@ interface SettingsSectionContentProps {
 
 export function SettingsSectionContent({ activeSection }: Readonly<SettingsSectionContentProps>) {
 	return (
-		<div className="min-w-0 flex-1">
+		<div className="@container min-w-0 flex-1 pb-6 wrap-anywhere pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11 pointer-coarse:[&_select]:min-h-11 pointer-coarse:[&_summary]:min-h-11 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-accent [&_button]:motion-reduce:transition-none motion-reduce:[&_svg]:animate-none">
 			{activeSection === "appearance" && <AppearanceSection />}
 			{activeSection === "behavior" && <BehaviorSection />}
 			{activeSection === "accounts" && <AgentAccountsSection />}

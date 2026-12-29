@@ -1,139 +1,118 @@
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
-import type { Task } from "@/shared/lib/tasks/types";
+import { homeLabels } from "@/features/home/labels";
+import { priorityRule, StatusToggle } from "@/features/tasks/components/task-visuals";
 import { translation } from "@/i18n/translation";
-import {
-  StatusToggle,
-  TaskChip,
-  priorityRule
-} from "@/features/tasks/components/task-visuals";
+import type { Task } from "@/shared/lib/tasks/types";
 import { BodyText } from "@/shared/typography";
-import { Tooltip } from "@/shared/ui/Tooltip";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { IconButton } from "@/shared/ui/IconButton";
+import { LabelButton } from "@/shared/ui/LabelButton";
+
+import { isOverdue } from "./TaskStatTiles";
+
+const actionClass =
+	"min-h-8 whitespace-nowrap border-0! bg-transparent! text-xs! normal-case! tracking-normal! hover:text-accent focus-visible:ring-2 focus-visible:ring-accent";
 
 interface HomeTaskRowProps {
-  task: Task;
-  projectName: string;
-  onOpen: () => void;
-  onCycleStatus: () => void;
-  onSendPrompt: () => void;
-  onOpenAgents: () => void;
-  onDelete: () => void;
+	task: Task;
+	projectName: string;
+	onOpen: () => void;
+	onCycleStatus: () => void;
+	onSendPrompt: () => void;
+	onOpenAgents: () => void;
+	onDelete: () => void;
 }
 
-/**
- * One task, as a thing rather than a line.
- *
- * The card carries its own edge, and the rule down it is the priority — so a
- * list is scanned by colour and shape before a word of it is read. What used to
- * be muted text after the title is now chips: the project it belongs to, where
- * it has got to, and when it is due.
- */
 export function HomeTaskRow({
-  task,
-  projectName,
-  onOpen,
-  onCycleStatus,
-  onSendPrompt,
-  onOpenAgents,
-  onDelete
+	task,
+	projectName,
+	onOpen,
+	onCycleStatus,
+	onSendPrompt,
+	onOpenAgents,
+	onDelete,
 }: Readonly<HomeTaskRowProps>) {
-  const { t } = useTranslation();
-  const done = task.status === "done";
-  const overdue =
-    task.deadline && !done && new Date(task.deadline) < new Date(new Date().toDateString());
+	const { t, i18n } = useTranslation();
+	const done = task.status === "done";
+	const overdue = isOverdue(task);
 
-  return (
-    <div
-      className={clsx(
-        "group relative flex items-center gap-3 overflow-hidden border-b border-border",
-        "py-3.5 pl-5 pr-3 transition-colors last:border-b-0 hover:bg-text/2.5",
-        done ? "text-muted" : "text-text"
-      )}
-    >
-      <span
-        aria-hidden
-        className={clsx("absolute inset-y-0 left-0 w-1", priorityRule[task.priority])}
-      />
+	return (
+		<div
+			className={clsx(
+				"relative flex flex-wrap items-start gap-2 border-b border-border",
+				"py-3.5 pl-4 pr-3 transition-colors last:border-b-0 hover:bg-text/2.5",
+				done ? "text-muted" : "text-text",
+			)}
+		>
+			<span aria-hidden className={clsx("absolute inset-y-0 left-0 w-1", priorityRule[task.priority])} />
+			<StatusToggle status={task.status} onCycle={onCycleStatus} />
 
-      <StatusToggle status={task.status} onCycle={onCycleStatus} />
+			<button
+				type="button"
+				onClick={onOpen}
+				title={task.name}
+				aria-label={[
+					task.name,
+					projectName,
+					task.status === "doing" && t(translation.Tasks.StatusDoing),
+					task.deadline,
+					task.requirements.length > 0 && t(translation.Tasks.RequirementCount, { count: task.requirements.length }),
+				]
+					.filter(Boolean)
+					.join(" ")}
+				className="min-w-0 grow basis-52 rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/50"
+			>
+				<BodyText className={clsx("text-text! block truncate font-semibold", done && "line-through")}>
+					{task.name}
+				</BodyText>
 
-      <button
-        type="button"
-        onClick={onOpen}
-        className="min-w-0 flex-1 rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/50"
-      >
-        <BodyText
-          className={clsx("text-text! block truncate font-semibold", done && "line-through")}
-        >
-          {task.name}
-        </BodyText>
+				<span className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs leading-5 text-muted">
+					<span className="max-w-full truncate" title={[projectName, task.projectPath].join("\n")}>
+						{projectName}
+					</span>
+					{task.status === "doing" && (
+						<span className="font-semibold text-accent">{t(translation.Tasks.StatusDoing)}</span>
+					)}
+					{task.priority !== "normal" && (
+						<span>
+							{t(translation.Tasks.Priority)}{" "}
+							{t(task.priority === "high" ? translation.Tasks.PriorityHigh : translation.Tasks.PriorityLow)}
+						</span>
+					)}
+					{task.deadline && (
+						<span className={clsx(overdue && "font-semibold text-error")}>
+							{t(overdue ? translation.Home.Overdue : translation.Tasks.Deadline)} {task.deadline}
+						</span>
+					)}
+					{task.requirements.length > 0 && (
+						<span>{t(translation.Tasks.RequirementCount, { count: task.requirements.length })}</span>
+					)}
+				</span>
+			</button>
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <TaskChip icon="folder">{projectName}</TaskChip>
-
-          {task.status === "doing" ? (
-            <TaskChip icon="play" tone="accent">
-              {t(translation.Tasks.StatusDoing)}
-            </TaskChip>
-          ) : null}
-
-          {task.deadline ? (
-            <TaskChip tone={overdue ? "error" : "muted"}>{task.deadline}</TaskChip>
-          ) : null}
-
-          {task.requirements.length > 0 ? (
-            <TaskChip icon="check-circle">
-              {t(translation.Tasks.RequirementCount, { count: task.requirements.length })}
-            </TaskChip>
-          ) : null}
-        </div>
-      </button>
-
-      <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-        <Tooltip content={t(translation.Tasks.SendPrompt)} side="left">
-          <button
-            type="button"
-            onClick={onSendPrompt}
-            aria-label={t(translation.Tasks.SendPrompt)}
-            className={clsx(
-              "flex h-8 w-8 items-center justify-center rounded-lg",
-              "text-muted transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/50"
-            )}
-          >
-            <UiIcon name="sparks" className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content={t(translation.Home.OpenInAgents)} side="left">
-          <button
-            type="button"
-            onClick={onOpenAgents}
-            aria-label={t(translation.Home.OpenInAgents)}
-            className={clsx(
-              "flex h-8 w-8 items-center justify-center rounded-lg",
-              "text-muted transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/50"
-            )}
-          >
-            <UiIcon name="code" className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-
-        <Tooltip content={t(translation.Tasks.DeleteTask)} side="left">
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label={t(translation.Tasks.DeleteTask)}
-            className={clsx(
-              "flex h-8 w-8 items-center justify-center rounded-lg",
-              "text-muted transition-colors hover:bg-error/10 hover:text-error focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-error/50"
-            )}
-          >
-            <UiIcon name="trash" className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-      </div>
-    </div>
-  );
+			<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+				<LabelButton
+					variant="accent"
+					label={homeLabels(i18n.resolvedLanguage).send}
+					accessibleName={t(translation.Tasks.SendPrompt)}
+					onClick={onSendPrompt}
+					className="min-h-8 whitespace-nowrap text-xs! focus-visible:ring-2 focus-visible:ring-accent"
+				/>
+				<LabelButton
+					label={translation.Navigation.Agents}
+					accessibleName={t(translation.Home.OpenInAgents)}
+					onClick={onOpenAgents}
+					className={actionClass}
+				/>
+				<IconButton
+					icon="trash"
+					title={t(translation.Tasks.DeleteTask)}
+					tooltipSide="left"
+					onClick={onDelete}
+					className="size-8 hover:text-error! focus-visible:ring-2 focus-visible:ring-error"
+				/>
+			</div>
+		</div>
+	);
 }

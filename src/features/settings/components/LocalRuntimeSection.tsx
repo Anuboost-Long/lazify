@@ -5,6 +5,7 @@ import type { EnvironmentSummary } from "@/shared/types/lazify";
 
 import { RuntimeCard } from "./RuntimeCard";
 import { SectionLabel } from "./SectionLabel";
+import { SETTINGS_PANEL } from "./settings-layout";
 
 interface LocalRuntimeSectionProps {
 	environment: EnvironmentSummary | null;
@@ -17,26 +18,23 @@ export function LocalRuntimeSection({ environment }: Readonly<LocalRuntimeSectio
 		{
 			label: translation.Settings.NodeRuntime,
 			value: environment?.nodeVersion ?? unavailable,
-			icon: "activity" as const,
 		},
 		{
 			label: "npm",
 			value: environment?.npmVersion ?? unavailable,
-			icon: "package" as const,
 		},
 		{
 			label: "yarn",
 			value: environment?.yarnVersion ?? unavailable,
-			icon: "refresh-circle" as const,
 		},
 	];
 
 	return (
-		<div className="border-t border-border pt-6">
+		<div>
 			<SectionLabel>{t(translation.Settings.LocalRuntime)}</SectionLabel>
-			<div className="grid gap-3 sm:grid-cols-3">
+			<div className={SETTINGS_PANEL}>
 				{runtimeItems.map((item) => (
-					<RuntimeCard key={item.label} label={item.label} value={item.value} icon={item.icon} />
+					<RuntimeCard key={item.label} label={item.label} value={item.value} />
 				))}
 			</div>
 		</div>

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import { CaptionText } from "@/shared/typography";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
 
 import { MAX_FOCUS_MINUTES, MIN_FOCUS_MINUTES } from "./use-focus-timer";
 
@@ -13,6 +14,7 @@ const VISIBLE_ROWS = 5;
 const PAD = ROW * Math.floor(VISIBLE_ROWS / 2);
 const SETTLE_MS = 120;
 const WIDTH = 224;
+const HEIGHT = 230;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTES = Array.from({ length: 60 }, (_, minute) => minute);
 
@@ -29,10 +31,18 @@ interface WheelProps {
 function Wheel({ values, value, unit, onSettle }: Readonly<WheelProps>) {
 	const wheel = useRef<HTMLDivElement>(null);
 	const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+	/** The row a smooth scroll is on its way to; the rows it passes were never chosen. */
+	const heading = useRef<number | null>(null);
+	const unsettled = useRef<number | null>(null);
+	// The other wheel may have settled since this one last moved.
+	const latest = useRef({ value, onSettle });
+	latest.current = { value, onSettle };
 	const [centred, setCentred] = useState(value);
 
-	const scrollTo = (target: number, smooth: boolean) =>
+	const scrollTo = (target: number, smooth: boolean) => {
+		if (smooth && target !== centred) heading.current = target;
 		wheel.current?.scrollTo({ top: values.indexOf(target) * ROW, behavior: smooth ? "smooth" : "auto" });
+	};
 
 	useLayoutEffect(() => {
 		scrollTo(value, false);
@@ -46,9 +56,12 @@ function Wheel({ values, value, unit, onSettle }: Readonly<WheelProps>) {
 		scrollTo(value, true);
 	}, [value]);
 
+	// Closing mid-turn keeps the row it was turned to.
 	useEffect(
 		() => () => {
 			if (settle.current) clearTimeout(settle.current);
+			const chosen = heading.current ?? unsettled.current;
+			if (chosen !== null && chosen !== latest.current.value) latest.current.onSettle(chosen);
 		},
 		[],
 	);
@@ -58,7 +71,12 @@ function Wheel({ values, value, unit, onSettle }: Readonly<WheelProps>) {
 		const next = values[Math.min(values.length - 1, Math.max(0, index))];
 		setCentred(next);
 		if (settle.current) clearTimeout(settle.current);
-		settle.current = setTimeout(() => onSettle(next), SETTLE_MS);
+		unsettled.current = next;
+		settle.current = setTimeout(() => {
+			heading.current = null;
+			unsettled.current = null;
+			latest.current.onSettle(next);
+		}, SETTLE_MS);
 	}
 
 	return (
@@ -117,11 +135,9 @@ function Field({ label, value, max, onCommit }: Readonly<FieldProps>) {
 
 	function commit() {
 		const typed = Number.parseInt(draft, 10);
-		if (Number.isNaN(typed)) {
-			setDraft(String(value));
-			return;
-		}
-		onCommit(Math.min(max, Math.max(0, typed)));
+		// Back to the length in use; one that changes arrives through `value`.
+		setDraft(String(value));
+		if (!Number.isNaN(typed)) onCommit(Math.min(max, Math.max(0, typed)));
 	}
 
 	return (
@@ -141,7 +157,7 @@ function Field({ label, value, max, onCommit }: Readonly<FieldProps>) {
 				className={clsx(
 					"h-8 w-full min-w-0 rounded-lg border border-border bg-bg px-2",
 					"text-right text-sm tabular-nums text-text",
-					"focus-visible:border-accent focus-visible:outline-hidden",
+					"focus-visible:border-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 				)}
 			/>
 			<CaptionText as="span" tone="muted">
@@ -164,44 +180,57 @@ export function FocusLengthPicker({ minutes, anchor, onChange, onClose }: Readon
 	const { t } = useTranslation();
 	const popover = useRef<HTMLDivElement>(null);
 	const [total, setTotal] = useState(minutes);
+	// Both wheels can report at once, before either is drawn.
+	const chosen = useRef(minutes);
 	const hours = Math.floor(total / 60);
 	const rest = total % 60;
 
+	useEscapeLayer(true, onClose);
+
 	useEffect(() => {
-		function closeOnEscape(event: KeyboardEvent) {
-			if (event.key === "Escape") onClose();
-		}
 		function closeOutside(event: PointerEvent) {
 			const target = event.target as Node;
-			if (!popover.current?.contains(target) && !anchor.contains(target)) onClose();
+			if (popover.current?.contains(target) || anchor.contains(target)) return;
+			// A typed length is kept on blur, which never comes once the field is gone.
+			if (popover.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+			onClose();
 		}
-		document.addEventListener("keydown", closeOnEscape);
 		document.addEventListener("pointerdown", closeOutside);
-		return () => {
-			document.removeEventListener("keydown", closeOnEscape);
-			document.removeEventListener("pointerdown", closeOutside);
-		};
+		return () => document.removeEventListener("pointerdown", closeOutside);
 	}, [anchor, onClose]);
 
 	// 0 h 0 m is not a length, so it becomes the shortest one.
 	function apply(nextHours: number, nextMinutes: number) {
 		const next = clampTotal(nextHours * 60 + nextMinutes);
+		chosen.current = next;
 		setTotal(next);
 		onChange(next);
 	}
 
 	const rect = anchor.getBoundingClientRect();
 	const left = Math.min(Math.max(rect.right - WIDTH, 12), globalThis.innerWidth - WIDTH - 12);
+	const beneath = rect.bottom + 8;
+	const top = beneath + HEIGHT <= globalThis.innerHeight ? beneath : Math.max(12, rect.top - 8 - HEIGHT);
 
 	return createPortal(
 		<div
 			ref={popover}
-			style={{ top: rect.bottom + 8, left, width: WIDTH }}
-			className={clsx("fixed z-60 p-3", "rounded-2xl border border-border bg-soft shadow-panel")}
+			style={{ top, left, width: WIDTH }}
+			className={clsx("fixed z-60 p-3", "rounded-xl border border-border bg-soft shadow-panel")}
 		>
 			<div className="flex items-center gap-3">
-				<Field label={t(translation.Home.TimerHours)} value={hours} max={23} onCommit={(h) => apply(h, rest)} />
-				<Field label={t(translation.Home.TimerMinutes)} value={rest} max={59} onCommit={(m) => apply(hours, m)} />
+				<Field
+					label={t(translation.Home.TimerHours)}
+					value={hours}
+					max={23}
+					onCommit={(h) => apply(h, chosen.current % 60)}
+				/>
+				<Field
+					label={t(translation.Home.TimerMinutes)}
+					value={rest}
+					max={59}
+					onCommit={(m) => apply(Math.floor(chosen.current / 60), m)}
+				/>
 			</div>
 
 			<div className="relative mt-3 flex" aria-hidden="true">
@@ -209,8 +238,18 @@ export function FocusLengthPicker({ minutes, anchor, onChange, onClose }: Readon
 					className="pointer-events-none absolute inset-x-0 rounded-lg bg-accent/10"
 					style={{ top: PAD, height: ROW }}
 				/>
-				<Wheel values={HOURS} value={hours} unit={t(translation.Home.TimerHoursUnit)} onSettle={(h) => apply(h, rest)} />
-				<Wheel values={MINUTES} value={rest} unit={t(translation.Home.TimerMinutesUnit)} onSettle={(m) => apply(hours, m)} />
+				<Wheel
+					values={HOURS}
+					value={hours}
+					unit={t(translation.Home.TimerHoursUnit)}
+					onSettle={(h) => apply(h, chosen.current % 60)}
+				/>
+				<Wheel
+					values={MINUTES}
+					value={rest}
+					unit={t(translation.Home.TimerMinutesUnit)}
+					onSettle={(m) => apply(Math.floor(chosen.current / 60), m)}
+				/>
 			</div>
 		</div>,
 		document.body,

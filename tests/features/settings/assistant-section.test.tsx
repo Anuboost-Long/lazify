@@ -54,7 +54,7 @@ import {
 	turnOffSpokenReplies,
 } from "@/features/agents/lib/assistant/say/spoken-replies";
 import { AssistantSection } from "@/features/settings/components/AssistantSection";
-import i18n from "@/i18n/i18n";
+import i18n, { changeLanguage } from "@/i18n/i18n";
 import { translation } from "@/i18n/translation";
 
 const text = (key: string, values?: Record<string, unknown>) => i18n.t(key, values);
@@ -329,4 +329,53 @@ it("lists the models and the signed-in accounts of the agent that was chosen", a
 	fireEvent.click(screen.getByText("Claude"));
 	expect(assistantSettings()).toMatchObject({ agent: "claude", model: "", accountId: "" });
 	updateAssistantSettings({ agent: "" });
+});
+
+it("keeps the assistant's account when the agent is switched before the sign-ins were read", async () => {
+	updateAssistantSettings({ agent: "claude", accountId: "work" });
+	render(<AssistantSection />);
+	fireEvent.click(screen.getByText("Codex"));
+	expect(assistantSettings()).toMatchObject({ agent: "codex", accountId: "work" });
+	await screen.findByText("Work");
+	updateAssistantSettings({ agent: "", accountId: "" });
+});
+
+it("shows the account the assistant will start under, even when it is signed out", async () => {
+	updateAssistantSettings({ agent: "claude", accountId: "codex-only" });
+	render(<AssistantSection />);
+	expect((await screen.findByText("Codex only")).getAttribute("aria-pressed")).toBe("true");
+	updateAssistantSettings({ agent: "", accountId: "" });
+});
+
+it("still opens when a saved voice has no usable language", () => {
+	tts.listVoices.mockReturnValue([{ id: "old", name: "Old", language: "en_GB!", sizeBytes: 1 }]);
+	render(<AssistantSection />);
+	expect(row("Old").getByText(/en_GB!/)).toBeTruthy();
+});
+
+it("names a voice's language in the language Lazify is shown in", async () => {
+	await changeLanguage("cn");
+	try {
+		render(<AssistantSection />);
+		expect(row("Alba").getByText(/英国英语|英式英语/)).toBeTruthy();
+	} finally {
+		cleanup();
+		await changeLanguage("en");
+	}
+});
+
+it("doesn't start a second import while one is running", async () => {
+	let finish = () => {};
+	tts.pickVoiceFiles.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve([]))));
+	render(<AssistantSection />);
+	fireEvent.click(screen.getAllByText(text(translation.Settings.VoiceImport))[0]);
+	fireEvent.click(screen.getByText(text(translation.Settings.VoiceChooseFiles)));
+	fireEvent.click(screen.getByText(text(translation.Settings.VoiceChooseFiles)));
+	fireEvent.click(screen.getByText(text(translation.Settings.VoiceChooseFolder)));
+	expect(tts.pickVoiceFiles).toHaveBeenCalledTimes(1);
+	expect(tts.pickVoiceFolder).not.toHaveBeenCalled();
+
+	await act(async () => finish());
+	fireEvent.click(screen.getByText(text(translation.Settings.VoiceChooseFiles)));
+	await waitFor(() => expect(tts.pickVoiceFiles).toHaveBeenCalledTimes(2));
 });

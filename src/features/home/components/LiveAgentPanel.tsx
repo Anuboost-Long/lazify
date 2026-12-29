@@ -17,11 +17,9 @@ export function LiveAgentPanel({ session, onOpenAgents }: Readonly<LiveAgentPane
 
 	if (!session) {
 		return (
-			<div className="px-5 py-10 text-center">
-				<UiIcon name="radar" className="mx-auto h-6 w-6 text-muted" />
-				<CaptionText tone="muted" className="mt-3">
-					{t(translation.Home.AgentSessionEnded)}
-				</CaptionText>
+			<div className="flex items-center gap-3 px-4 py-4">
+				<UiIcon name="radar" className="size-5 shrink-0 text-muted" />
+				<CaptionText tone="muted">{t(translation.Home.AgentSessionEnded)}</CaptionText>
 			</div>
 		);
 	}
@@ -29,13 +27,13 @@ export function LiveAgentPanel({ session, onOpenAgents }: Readonly<LiveAgentPane
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
-				<CaptionText tone="muted" className="min-w-0 flex-1 truncate">
+				<CaptionText tone="muted" title={session.projectName} className="min-w-0 flex-1 truncate">
 					{session.projectName}
 				</CaptionText>
 
 				{session.waiting ? (
 					<span className="flex shrink-0 items-center gap-1.5">
-						<span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+						<span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent motion-safe:animate-pulse" />
 						<CaptionText className="text-accent!">{t(translation.Agents.NeedsAttention)}</CaptionText>
 					</span>
 				) : null}

@@ -30,7 +30,13 @@ const STORAGE_KEY = "lazify-script-tabs";
 
 function loadPersisted(): Record<string, ProjectScriptsState> {
 	try {
-		return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<string, ProjectScriptsState>;
+		const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<string, ProjectScriptsState> | null;
+
+		return Object.fromEntries(
+			Object.entries(stored ?? {}).filter(
+				([, state]) => Array.isArray(state?.tabs) && state.tabs.some((tab) => tab?.tabId === state.activeTabId),
+			),
+		);
 	} catch {
 		return {};
 	}

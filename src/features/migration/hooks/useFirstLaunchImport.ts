@@ -17,7 +17,7 @@ export function useFirstLaunchImport() {
 		void (async () => {
 			if (await hasImportedBefore()) return;
 			if (!(await offerElectronImport())) return;
-			if (!cancelled) navigate(appRoute.electronImport);
+			if (!cancelled && !localStorage.getItem(IMPORT_DISMISSED_KEY)) navigate(appRoute.electronImport);
 		})().catch(() => undefined);
 
 		return () => {

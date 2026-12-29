@@ -17,14 +17,19 @@ interface FocusTimer {
 
 const fresh = (durationMs: number): FocusTimer => ({ endsAt: null, remainingMs: durationMs, durationMs });
 
+const isLength = (ms: unknown): ms is number =>
+	typeof ms === "number" && ms >= MIN_FOCUS_MINUTES * MINUTE_MS && ms <= MAX_FOCUS_MINUTES * MINUTE_MS;
+
 /** Kept by end time rather than by ticking, so it keeps counting while home is closed. */
 function readStored(): FocusTimer {
 	try {
 		const parsed = JSON.parse(globalThis.localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<FocusTimer> | null;
-		if (typeof parsed?.remainingMs !== "number") return fresh(DEFAULT_MS);
-		// Saved before the length could be chosen.
-		const durationMs = typeof parsed.durationMs === "number" ? parsed.durationMs : DEFAULT_MS;
-		return { endsAt: parsed.endsAt ?? null, remainingMs: parsed.remainingMs, durationMs };
+		// Missing when saved before the length could be chosen.
+		const durationMs = parsed?.durationMs ?? DEFAULT_MS;
+		if (!isLength(durationMs)) return fresh(DEFAULT_MS);
+		const remainingMs = parsed?.remainingMs;
+		if (typeof remainingMs !== "number" || remainingMs < 0 || remainingMs > durationMs) return fresh(durationMs);
+		return { endsAt: Number.isFinite(parsed?.endsAt) ? (parsed?.endsAt as number) : null, remainingMs, durationMs };
 	} catch {
 		return fresh(DEFAULT_MS);
 	}
@@ -45,7 +50,10 @@ export function useFocusTimer(now: Date) {
 	};
 
 	const running = timer.endsAt !== null;
-	const remainingMs = running ? Math.max(0, (timer.endsAt ?? 0) - now.getTime()) : timer.remainingMs;
+	// Never more than it started with: `now` is up to a second old, and the computer's clock can be set back.
+	const remainingAt = (time: number) =>
+		timer.endsAt === null ? timer.remainingMs : Math.min(timer.remainingMs, Math.max(0, timer.endsAt - time));
+	const remainingMs = remainingAt(now.getTime());
 
 	const { durationMs } = timer;
 
@@ -57,12 +65,10 @@ export function useFocusTimer(now: Date) {
 		idle: !running && remainingMs === durationMs,
 		minutes: Math.round(durationMs / MINUTE_MS),
 		start: () => setTimer({ ...timer, endsAt: Date.now() + timer.remainingMs }),
-		pause: () => setTimer({ ...timer, endsAt: null, remainingMs }),
+		pause: () => setTimer({ ...timer, endsAt: null, remainingMs: remainingAt(Date.now()) }),
 		reset: () => setTimer(fresh(durationMs)),
 		setMinutes: (minutes: number) =>
-			setTimer(
-				fresh(Math.min(MAX_FOCUS_MINUTES, Math.max(MIN_FOCUS_MINUTES, Math.round(minutes))) * MINUTE_MS),
-			),
+			setTimer(fresh(Math.min(MAX_FOCUS_MINUTES, Math.max(MIN_FOCUS_MINUTES, Math.round(minutes))) * MINUTE_MS)),
 	};
 }
 

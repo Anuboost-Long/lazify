@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next";
 
+import { workspaceLabels } from "@/features/workspace/components/labels";
 import { XTermPanel } from "@/features/workspace/components/XTermPanel";
 import type { ScriptTab as Tab } from "@/features/workspace/hooks/use-project-scripts";
 import { translation } from "@/i18n/translation";
-import { MonoText } from "@/shared/typography";
+import { BodyText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 interface ScriptTerminalBodiesProps {
@@ -18,7 +19,8 @@ interface ScriptTerminalBodiesProps {
  * and the PTY behind it has no way to send that output twice.
  */
 export function ScriptTerminalBodies({ tabs, activeTabId, height }: Readonly<ScriptTerminalBodiesProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const labels = workspaceLabels(i18n.language);
 
 	return (
 		<div data-pty-container className="bg-soft" style={{ height }}>
@@ -28,42 +30,40 @@ export function ScriptTerminalBodies({ tabs, activeTabId, height }: Readonly<Scr
 					<div key={tab.tabId} className="h-full w-full" style={{ display: isVisible ? "block" : "none" }}>
 						{/* Idle placeholder */}
 						{tab.status === "idle" && (
-							<div className="flex h-full flex-col items-center justify-center gap-2">
-								<UiIcon name="terminal" className="h-5 w-5 text-muted/40" />
-								<MonoText as="p" className="text-[11px] text-muted">
-									Select a script above to run it here
-								</MonoText>
+							<div className="h-full overflow-auto p-3">
+								<BodyText as="p" className="text-xs text-muted">
+									{labels.idle}
+								</BodyText>
 							</div>
 						)}
 
 						{/* Pending — PTY is starting */}
 						{tab.status === "pending" && (
-							<div className="flex h-full items-center justify-center gap-2">
-								<UiIcon name="refresh-circle" className="h-3.5 w-3.5 animate-spin text-accent/60" />
-								<MonoText as="span" className="text-[12px] text-muted">
-									Starting…
-								</MonoText>
+							<div className="flex h-full items-start gap-2 p-3">
+								<UiIcon name="refresh-circle" className="mt-0.5 size-4 shrink-0 motion-safe:animate-spin text-accent" />
+								<BodyText as="span" className="text-xs text-muted">
+									{labels.starting}
+								</BodyText>
 							</div>
 						)}
 
 						{/* Never reached a PTY — the launch itself failed. */}
 						{!tab.runId && tab.status === "error" && (
-							<div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-								<UiIcon name="warning-triangle" className="h-5 w-5 text-error/60" />
-								<MonoText as="p" className="text-[11px] text-error">
+							<div className="flex h-full items-start gap-2 overflow-auto p-3 wrap-anywhere">
+								<UiIcon name="warning-triangle" className="mt-0.5 size-4 shrink-0 text-error" />
+								<BodyText as="p" className="text-xs text-error">
 									{tab.errorMessage ?? t(translation.ScriptsPane.LaunchFailed)}
-								</MonoText>
+								</BodyText>
 							</div>
 						)}
 
 						{/* Finished, and its transcript went with the session — the run
                 ended while the pane was away from the screen. */}
 						{!tab.runId && tab.status === "done" && (
-							<div className="flex h-full flex-col items-center justify-center gap-2">
-								<UiIcon name="check-circle" className="h-5 w-5 text-muted/40" />
-								<MonoText as="p" className="text-[11px] text-muted">
+							<div className="h-full overflow-auto p-3">
+								<BodyText as="p" className="text-xs text-muted">
 									{t(translation.ScriptsPane.SessionEnded)}
-								</MonoText>
+								</BodyText>
 							</div>
 						)}
 

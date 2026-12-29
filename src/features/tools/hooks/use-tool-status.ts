@@ -32,6 +32,8 @@ export function useToolStatus(project: StatusProject | null): Partial<Record<str
 			if (!cancelled && line) setStatus((current) => ({ ...current, [toolId]: line }));
 		};
 
+		setStatus((current) => ({ ...current, [apiStudioTool.id]: undefined }));
+
 		globalThis.lazify.listPromptPresets().then(
 			(presets) => show(promptBuilderTool.id, t(translation.Tools.StatusPresets, { count: presets.length })),
 			() => undefined,
@@ -62,7 +64,7 @@ export function useToolStatus(project: StatusProject | null): Partial<Record<str
 		);
 
 		const lastBuild = readLastDmgBuild();
-		if (lastBuild) {
+		if (lastBuild && !Number.isNaN(Date.parse(lastBuild.builtAt))) {
 			show(
 				dmgCompilerTool.id,
 				t(translation.Tools.StatusLastDmg, {

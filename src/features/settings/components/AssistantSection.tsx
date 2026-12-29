@@ -17,6 +17,7 @@ import {
 	type VoiceStatus,
 } from "@/features/agents/lib/assistant/say/spoken-replies";
 import type { PackProblem } from "@/features/agents/lib/assistant/say/voice-pack";
+import { normalizeLanguage } from "@/i18n/i18n";
 import { translation } from "@/i18n/translation";
 import { listVoices, onVoiceFilesDragging, onVoiceFilesDropped } from "@/platform/tts";
 import { SmallText } from "@/shared/typography";
@@ -25,8 +26,10 @@ import { LabelButton } from "@/shared/ui/LabelButton";
 import { AssistantPersonalitySettings } from "./AssistantPersonalitySettings";
 import { AssistantAgentSettings, AssistantReplySettings } from "./AssistantReplySettings";
 import { ImportVoiceModal } from "./ImportVoiceModal";
+import { settingsLabels } from "./labels";
 import { SectionLabel } from "./SectionLabel";
 import { SettingRow } from "./SettingRow";
+import { SETTINGS_ACTION, SETTINGS_PANEL } from "./settings-layout";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 const FAILURE_TEXT = {
@@ -50,15 +53,21 @@ function VoiceActions({ voiceId, status, inUse }: Readonly<{ voiceId: string; st
 	const { t } = useTranslation();
 	if (status === "installed")
 		return (
-			<div className="flex items-center gap-2">
+			<div className="flex flex-wrap items-center gap-2">
 				{inUse ? (
 					<SmallText tone="accent" className="font-semibold">
 						{t(translation.Settings.VoiceInUse)}
 					</SmallText>
 				) : (
-					<LabelButton variant="accent" label={translation.Settings.VoiceUse} onClick={() => chooseVoice(voiceId)} />
+					<LabelButton
+						className={SETTINGS_ACTION}
+						variant="accent"
+						label={translation.Settings.VoiceUse}
+						onClick={() => chooseVoice(voiceId)}
+					/>
 				)}
 				<LabelButton
+					className={SETTINGS_ACTION}
 					label={translation.Settings.VoiceRemove}
 					onClick={() => void deleteVoice(voiceId).catch(() => undefined)}
 				/>
@@ -66,28 +75,50 @@ function VoiceActions({ voiceId, status, inUse }: Readonly<{ voiceId: string; st
 		);
 	if (status && "percent" in status)
 		return (
-			<div className="flex items-center gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				<SmallText role="status" className="tabular-nums">
 					{t(translation.Settings.VoiceDownloading, { percent: status.percent })}
 				</SmallText>
 				<LabelButton
+					className={SETTINGS_ACTION}
 					label={translation.GlobalTerm.Cancel}
 					onClick={() => void cancelVoiceDownload(voiceId).catch(() => undefined)}
 				/>
 			</div>
 		);
-	return <LabelButton label={translation.Settings.VoiceDownload} onClick={() => void addVoice(voiceId)} />;
+	return (
+		<LabelButton
+			className={SETTINGS_ACTION}
+			label={translation.Settings.VoiceDownload}
+			onClick={() => void addVoice(voiceId)}
+		/>
+	);
+}
+
+const DISPLAY_LOCALES = { en: "en", cn: "zh", kh: "km" };
+
+/** An imported voice's saved language can be anything, and `of` throws on a tag it can't read. */
+function languageName(names: Intl.DisplayNames, tag: string) {
+	try {
+		return names.of(tag) ?? tag;
+	} catch {
+		return tag;
+	}
 }
 
 export function AssistantSection() {
 	const { t, i18n } = useTranslation();
 	const { enabled, setup, voiceId, voices } = useSyncExternalStore(subscribeSpokenReplies, spokenReplies);
-	const languageNames = new Intl.DisplayNames(i18n.language, { type: "language" });
+	const languageNames = new Intl.DisplayNames(DISPLAY_LOCALES[normalizeLanguage(i18n.language)], { type: "language" });
+	const catalog = listVoices();
+	const installed = catalog.filter((voice) => voices[voice.id] === "installed");
+	const selected = installed.find((voice) => voice.id === voiceId);
 	const hasVoice = voices[voiceId] === "installed";
 	const [importProblem, setImportProblem] = useState<PackProblem | "failed" | null>(null);
 
 	const [importOpen, setImportOpen] = useState(false);
 	const [dragging, setDragging] = useState(false);
+	const [importing, setImporting] = useState(false);
 
 	const finishImport = (outcome: PackProblem | "failed" | "cancelled" | null) => {
 		if (outcome === "cancelled") return;
@@ -95,14 +126,11 @@ export function AssistantSection() {
 		setImportOpen(outcome !== null);
 	};
 
-	const chooseFiles = async () => {
+	const choose = async (importPicked: typeof importVoicePack) => {
 		setImportProblem(null);
-		finishImport(await importVoicePack().catch(() => "failed" as const));
-	};
-
-	const chooseFolder = async () => {
-		setImportProblem(null);
-		finishImport(await importVoiceFolder().catch(() => "failed" as const));
+		setImporting(true);
+		finishImport(await importPicked().catch(() => "failed" as const));
+		setImporting(false);
 	};
 
 	useEffect(() => {
@@ -122,14 +150,17 @@ export function AssistantSection() {
 	}, []);
 
 	return (
-		<div className="flex flex-col gap-8">
-			<div>
-				<div className="rounded-2xl border border-border bg-soft px-5">
+		<div className="flex flex-col gap-6">
+			<div className={SETTINGS_PANEL}>
+				<div>
 					<SettingRow
 						label={t(translation.Settings.SpokenReplies)}
-						description={t(
-							hasVoice ? translation.Settings.SpokenRepliesDesc : translation.Settings.SpokenRepliesNeedVoice,
-						)}
+						description={[
+							selected?.name,
+							t(hasVoice ? translation.Settings.SpokenRepliesDesc : translation.Settings.SpokenRepliesNeedVoice),
+						]
+							.filter(Boolean)
+							.join(" · ")}
 					>
 						<ToggleSwitch
 							enabled={enabled}
@@ -149,10 +180,11 @@ export function AssistantSection() {
 			<AssistantAgentSettings />
 			<AssistantPersonalitySettings />
 
-			<div className="border-t border-border pt-6">
+			<div>
 				<SectionLabel
 					action={
 						<LabelButton
+							className={SETTINGS_ACTION}
 							label={translation.Settings.VoiceImport}
 							onClick={() => {
 								setImportProblem(null);
@@ -162,21 +194,32 @@ export function AssistantSection() {
 					}
 				>
 					{t(translation.Settings.Voices)}
+					<span className="ml-3 text-xs font-normal tabular-nums text-muted">
+						{settingsLabels(i18n.language).installed} {installed.length} / {catalog.length}
+					</span>
 				</SectionLabel>
-				<ul className="divide-y divide-border rounded-2xl border border-border bg-soft">
-					{listVoices().map((voice) => {
+				<ul className={SETTINGS_PANEL}>
+					{catalog.map((voice) => {
 						const status = voices[voice.id];
 						return (
-							<li key={voice.id} className="px-5">
+							<li key={voice.id}>
 								<SettingRow
 									label={voice.name}
 									description={t(translation.Settings.VoiceMeta, {
-										language: languageNames.of(voice.language),
+										language: languageName(languageNames, voice.language),
 										size: Math.round(voice.sizeBytes / 1_000_000),
 									})}
 								>
 									<VoiceActions voiceId={voice.id} status={status} inUse={voice.id === voiceId} />
 								</SettingRow>
+								{status && typeof status === "object" && "percent" in status && (
+									<progress
+										aria-hidden="true"
+										className="mb-2 block h-1 w-full accent-accent"
+										max={100}
+										value={status.percent}
+									/>
+								)}
 								{voice.credit ? <SmallText className="pb-4">{voice.credit}</SmallText> : null}
 								{typeof status === "object" && "failed" in status ? (
 									<SmallText role="alert" tone="error" className="pb-4">
@@ -191,9 +234,10 @@ export function AssistantSection() {
 			<ImportVoiceModal
 				open={importOpen}
 				dragging={dragging}
+				importing={importing}
 				problem={importProblem ? t(PACK_PROBLEM_TEXT[importProblem]) : null}
-				onChoose={() => void chooseFiles()}
-				onChooseFolder={() => void chooseFolder()}
+				onChoose={() => void choose(importVoicePack)}
+				onChooseFolder={() => void choose(importVoiceFolder)}
 				onClose={() => setImportOpen(false)}
 			/>
 		</div>

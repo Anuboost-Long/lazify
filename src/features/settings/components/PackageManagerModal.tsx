@@ -1,13 +1,16 @@
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { PreferredPackageManager } from "@/shared/hooks/use-preferred-package-manager";
 import type { DetectedTool } from "@/shared/types/lazify";
-import { BodyText, OverlineText, PillText, SectionTitle } from "@/shared/typography";
+import { BodyText, SmallText, SectionTitle } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
+
+import { SETTINGS_ACTION } from "./settings-layout";
 
 interface PackageManagerModalProps {
 	open: boolean;
@@ -19,34 +22,13 @@ interface PackageManagerModalProps {
 
 const PM_NAMES: PreferredPackageManager[] = ["npm", "yarn", "pnpm", "bun"];
 
-const PM_COLORS: Record<PreferredPackageManager, string> = {
-	npm: "bg-rose-500/15 border-rose-500/30 text-rose-400",
-	yarn: "bg-sky-500/15 border-sky-500/30 text-sky-400",
-	pnpm: "bg-amber-500/15 border-amber-500/30 text-amber-400",
-	bun: "bg-yellow-500/15 border-yellow-500/30 text-yellow-400",
-};
-
-const PM_SELECTED_COLORS: Record<PreferredPackageManager, string> = {
-	npm: "border-rose-400/60 bg-rose-500/8",
-	yarn: "border-sky-400/60 bg-sky-500/8",
-	pnpm: "border-amber-400/60 bg-amber-500/8",
-	bun: "border-yellow-400/60 bg-yellow-500/8",
-};
-
-const ACCENT_LINE = {
-	background: "linear-gradient(to right, transparent, var(--lz-accent), transparent)",
-	opacity: 0.55,
-} as const;
-
-export function PackageManagerModal({
-	open,
-	tools,
-	current,
-	onSelect,
-	onClose,
-}: Readonly<PackageManagerModalProps>) {
+export function PackageManagerModal({ open, tools, current, onSelect, onClose }: Readonly<PackageManagerModalProps>) {
 	const { t } = useTranslation();
 	const [selected, setSelected] = useState<PreferredPackageManager>(current);
+
+	useEffect(() => {
+		if (open) setSelected(current);
+	}, [open, current]);
 
 	function getToolByName(name: string) {
 		return tools.find((t) => t.name === name);
@@ -59,33 +41,28 @@ export function PackageManagerModal({
 
 	return (
 		<BaseModal open={open} onClose={onClose}>
-			<div className="w-[480px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-shell border border-border bg-soft shadow-panel">
+			<div className="w-[480px] max-w-[calc(100vw-2rem)] max-h-[90vh] overflow-auto rounded-xl border border-border bg-soft shadow-panel">
 				{/* Header */}
 				<div className="relative overflow-hidden border-b border-border px-6 py-5">
-					<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
 					<div className="flex items-center justify-between gap-4">
 						<div>
-							<OverlineText className="text-muted">{t(translation.Settings.JsTools)}</OverlineText>
-							<SectionTitle className="mt-1 text-2xl">
-								{t(translation.Settings.PackageManagerModalTitle)}
-							</SectionTitle>
+							<SmallText className="text-muted">{t(translation.Settings.JsTools)}</SmallText>
+							<SectionTitle className="mt-1 text-2xl">{t(translation.Settings.PackageManagerModalTitle)}</SectionTitle>
 						</div>
 						<button
 							type="button"
 							onClick={onClose}
-							className="rounded-xl border border-border bg-bg p-2 text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
+							className="rounded-lg border border-border bg-bg p-2 text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
 						>
 							<UiIcon name="xmark" className="h-4 w-4" />
 						</button>
 					</div>
-					<BodyText className="mt-2 text-xs text-muted">
-						{t(translation.Settings.PackageManagerModalDesc)}
-					</BodyText>
+					<BodyText className="mt-2 text-xs text-muted">{t(translation.Settings.PackageManagerModalDesc)}</BodyText>
 				</div>
 
 				{/* Body */}
 				<div className="p-6">
-					<div className="grid grid-cols-2 gap-3">
+					<div className="grid divide-y divide-border">
 						{PM_NAMES.map((pmName) => {
 							const tool = getToolByName(pmName);
 							const isAvailable = tool?.available ?? false;
@@ -96,48 +73,39 @@ export function PackageManagerModal({
 								<button
 									key={pmName}
 									type="button"
+									aria-pressed={isSelected}
 									disabled={!isSelectable}
 									onClick={() => isSelectable && setSelected(pmName)}
 									className={clsx(
-										"relative flex flex-col gap-3 rounded-2xl border p-4 text-left transition-all duration-150",
+										"relative flex items-center gap-3 py-3 pr-10 text-left",
 										isSelectable ? "cursor-pointer" : "cursor-not-allowed opacity-45",
-										isSelected && isSelectable
-											? PM_SELECTED_COLORS[pmName]
-											: "border-border bg-bg hover:border-accent/30",
+										"text-text enabled:hover:bg-bg",
 									)}
 								>
 									{/* Selected checkmark */}
 									{isSelected && isSelectable && (
-										<div className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-accent">
-											<UiIcon name="check-circle" className="h-3.5 w-3.5 text-white" />
+										<div className="absolute right-3 top-1/2 -translate-y-1/2">
+											<UiIcon name="check-circle" className="size-4 text-accent" />
 										</div>
 									)}
 
-									{/* PM name badge */}
-									<span
-										className={clsx(
-											"inline-flex w-fit items-center rounded-lg border px-2.5 py-1 text-xs font-bold uppercase tracking-wider",
-											PM_COLORS[pmName],
-										)}
-									>
-										{pmName}
-									</span>
+									<span className="w-16 shrink-0 font-mono text-sm font-semibold">{pmName}</span>
 
 									{/* Version / status */}
 									<div>
 										{isAvailable && tool ? (
 											<>
-												<PillText as="p" className="block truncate font-mono text-[10px] text-accent">
+												<SmallText as="p" className="block truncate font-mono text-xs text-text">
 													{tool.version ?? "—"}
-												</PillText>
-												<PillText as="p" className="mt-0.5 text-[10px] text-muted">
+												</SmallText>
+												<SmallText as="p" className="mt-0.5 text-xs text-muted">
 													Installed
-												</PillText>
+												</SmallText>
 											</>
 										) : (
-											<PillText as="p" className="text-[10px] text-muted/50">
+											<SmallText as="p" className="text-xs text-muted">
 												Not found
-											</PillText>
+											</SmallText>
 										)}
 									</div>
 								</button>
@@ -146,7 +114,7 @@ export function PackageManagerModal({
 					</div>
 
 					{tools.length === 0 && (
-						<div className="flex items-center gap-2 rounded-xl border border-border bg-bg px-4 py-3">
+						<div className="flex items-center gap-2 border-t border-border py-3">
 							<UiIcon name="warning-triangle" className="h-4 w-4 shrink-0 text-warning" />
 							<BodyText className="text-xs text-muted">
 								No scan data available. Run a scan from the Environment page first.
@@ -156,21 +124,14 @@ export function PackageManagerModal({
 				</div>
 
 				{/* Footer */}
-				<div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
-					<button
-						type="button"
-						onClick={onClose}
-						className="rounded-2xl border border-border bg-bg px-4 py-2.5 text-sm font-semibold text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
-					>
-						{t(translation.GlobalTerm.Cancel)}
-					</button>
-					<button
-						type="button"
+				<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-6 py-4">
+					<LabelButton className={SETTINGS_ACTION} onClick={onClose} label={translation.GlobalTerm.Cancel} />
+					<LabelButton
+						className={SETTINGS_ACTION}
 						onClick={handleConfirm}
-						className="rounded-2xl border border-transparent bg-accent px-5 py-2.5 text-sm font-semibold text-bg transition-colors duration-150 hover:bg-accentHover"
-					>
-						{t(translation.Settings.SelectPackageManager)}
-					</button>
+						label={translation.Settings.SelectPackageManager}
+						variant="accent"
+					/>
 				</div>
 			</div>
 		</BaseModal>

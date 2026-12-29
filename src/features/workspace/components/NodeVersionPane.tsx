@@ -3,30 +3,18 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { NvmNodeVersion, NvmVersionList } from "@/shared/types/lazify";
-import { BodyText, CardTitle, MonoText, OverlineText, PillText } from "@/shared/typography";
+import { BodyText, CardTitle, MonoText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
+
+import { PaneHeader } from "./PaneHeader";
 
 interface NodeVersionPaneProps {
 	projectPath: string;
 	pinnedVersion: string | null | undefined;
 	onVersionChange: (version: string | null) => void;
-}
-
-/** The rail down the left of a row: running, pinned, or neither. */
-function railTone(current: boolean, pinned: boolean): string {
-	if (current) return "bg-success/70";
-	if (pinned) return "bg-accent";
-
-	return "bg-border/30 group-hover:bg-border/60";
-}
-
-function chipTone(current: boolean, pinned: boolean): string {
-	if (current) return "bg-success/10 text-success";
-	if (pinned) return "bg-accent/10 text-accent";
-
-	return "bg-bg text-muted";
 }
 
 export function NodeVersionPane({
@@ -46,6 +34,8 @@ export function NodeVersionPane({
 		try {
 			const result = await globalThis.lazify.nvmListVersions();
 			setVersionList(result);
+		} catch (error) {
+			setFeedback({ ok: false, message: errorMessage(error) });
 		} finally {
 			setLoading(false);
 		}
@@ -72,7 +62,7 @@ export function NodeVersionPane({
 		} catch (err) {
 			setFeedback({
 				ok: false,
-				message: err instanceof Error ? err.message : t(translation.NodeVersionPane.SwitchError),
+				message: errorMessage(err, t(translation.NodeVersionPane.SwitchError)),
 			});
 		} finally {
 			setSwitching(false);
@@ -88,48 +78,46 @@ export function NodeVersionPane({
 	const versions: NvmNodeVersion[] = versionList?.versions ?? [];
 
 	return (
-		<div>
+		<div className="m-2 overflow-hidden rounded-xl border border-border bg-soft/50">
 			{/* ── Header ── */}
-			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-2 py-1.5">
+			<PaneHeader
+				summary={
+					<>
+						{pinnedVersion && <UiIcon name="pin" className="size-4 shrink-0 text-accent" />}
+						<div className="min-w-0">
+							<SmallText className="font-semibold text-muted">{t(translation.NodeVersionPane.Pinned)}</SmallText>
+							<MonoText
+								as="span"
+								title={pinnedVersion ?? t(translation.NodeVersionPane.NonePinned)}
+								className={clsx(
+									"mt-0.5 block truncate text-[13px] font-semibold",
+									pinnedVersion ? "text-text" : "text-muted",
+								)}
+							>
+								{pinnedVersion ?? t(translation.NodeVersionPane.NonePinned)}
+							</MonoText>
+						</div>
+					</>
+				}
+			>
+				{pinnedVersion && (
+					<LabelButton
+						label={translation.NodeVersionPane.Clear}
+						icon="xmark"
+						disabled={switching}
+						onClick={handleClear}
+						className="hover:border-error/30 hover:text-error"
+					/>
+				)}
 				<LabelButton
 					label={loading ? translation.GlobalTerm.Scanning : translation.GlobalTerm.Refresh}
 					loading={loading}
 					disabled={loading || switching}
 					onClick={() => void loadVersions()}
 				/>
-			</div>
+			</PaneHeader>
 
-			<div className="space-y-3 p-2">
-				{/* ── Pinned version strip ── */}
-				<div className="flex items-center gap-2 border-b border-border px-1 py-2">
-					<div
-						className={clsx(
-							"flex h-6 w-6 shrink-0 items-center justify-center",
-							pinnedVersion ? "text-accent" : "text-muted",
-						)}
-					>
-						<UiIcon name="activity" className="h-3.5 w-3.5" />
-					</div>
-					<div className="min-w-0 flex-1">
-						<OverlineText className="text-muted">{t(translation.NodeVersionPane.Pinned)}</OverlineText>
-						<MonoText
-							as="span"
-							className={clsx("mt-0.5 block text-[13px] font-semibold", pinnedVersion ? "text-text" : "text-muted")}
-						>
-							{pinnedVersion ?? t(translation.NodeVersionPane.NonePinned)}
-						</MonoText>
-					</div>
-					{pinnedVersion && (
-						<LabelButton
-							label={translation.NodeVersionPane.Clear}
-							icon="xmark"
-							disabled={switching}
-							onClick={handleClear}
-							className="hover:border-error/30 hover:text-error"
-						/>
-					)}
-				</div>
-
+			<div className="space-y-2 pt-2">
 				{/* ── Feedback banner ── */}
 				{feedback && (
 					<div
@@ -144,12 +132,9 @@ export function NodeVersionPane({
 
 				{/* ── nvm unavailable ── */}
 				{!loading && versionList && !nvmAvailable && (
-					<div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-soft/30 py-10 text-center">
-						<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-soft text-muted">
-							<UiIcon name="activity" className="h-6 w-6" />
-						</div>
-						<CardTitle className="mt-4 text-base">{t(translation.NodeVersionPane.NvmUnavailable)}</CardTitle>
-						<BodyText tone="muted" className="mt-2 max-w-xs text-sm">
+					<div className="px-3 py-3">
+						<CardTitle className="text-sm">{t(translation.NodeVersionPane.NvmUnavailable)}</CardTitle>
+						<BodyText tone="muted" className="mt-1 text-xs">
 							{t(translation.NodeVersionPane.NvmUnavailableDesc)}
 						</BodyText>
 					</div>
@@ -157,8 +142,8 @@ export function NodeVersionPane({
 
 				{/* ── Loading ── */}
 				{loading && (
-					<div className="flex items-center justify-center gap-2 py-8 text-sm text-muted">
-						<UiIcon name="refresh-circle" className="h-4 w-4 animate-spin text-accent" />
+					<div className="flex items-center gap-2 px-3 py-3 text-sm text-muted">
+						<UiIcon name="refresh-circle" className="h-4 w-4 motion-safe:animate-spin text-accent" />
 						{t(translation.NodeVersionPane.Loading)}
 					</div>
 				)}
@@ -166,10 +151,10 @@ export function NodeVersionPane({
 				{/* ── Version list ── */}
 				{!loading && nvmAvailable && versions.length > 0 && (
 					<div>
-						<OverlineText className="mb-2 px-1 text-muted">
-							{t(translation.NodeVersionPane.AvailableVersions)}
-						</OverlineText>
-						<div className="border-y border-border">
+						<SmallText className="font-semibold mb-2 px-3 text-muted">
+							{t(translation.NodeVersionPane.AvailableVersions)} · {versions.length}
+						</SmallText>
+						<div className="border-t border-border">
 							{versions.map((v) => {
 								const isPinned = pinnedVersion === v.version;
 								return (
@@ -180,44 +165,33 @@ export function NodeVersionPane({
 											isPinned ? "bg-accent/5" : "hover:bg-text/3",
 										)}
 									>
-										{/* Left accent rail */}
-										<div
-											className={clsx(
-												"pointer-events-none absolute inset-y-1.5 left-0 w-0.5 rounded-r-full transition-colors duration-300",
-												railTone(v.current, isPinned),
-											)}
-										/>
-
-										<div className="flex items-center gap-2 py-2 pl-3 pr-2">
-											<div
-												className={clsx(
-													"flex h-6 w-6 shrink-0 items-center justify-center text-[10px] font-bold",
-													chipTone(v.current, isPinned),
-												)}
-											>
-												<UiIcon name="activity" className="h-3.5 w-3.5" />
-											</div>
-
-											<div className="min-w-0 flex-1">
-												<MonoText as="span" className="block text-[13px] font-semibold leading-tight text-text">
+										<div className="flex flex-wrap items-center gap-2 min-h-12 px-3 py-2.5">
+											<div className="min-w-0 flex-[1_1_8rem]">
+												<MonoText
+													as="span"
+													title={v.version}
+													className="block truncate text-[13px] font-semibold leading-5 text-text"
+												>
 													{v.version}
 												</MonoText>
-												<div className="mt-0.5 flex items-center gap-1.5">
+												<div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+													{isPinned && (
+														<span className="text-xs font-semibold text-accent">
+															{t(translation.NodeVersionPane.Pinned)}
+														</span>
+													)}
 													{v.current && (
-														<PillText
+														<SmallText
 															as="span"
-															className="rounded-full border border-success/25 bg-success/8 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.15em] text-success"
+															className="rounded-md px-1.5 py-0.5 text-xs font-medium bg-accent/10 text-accent"
 														>
 															{t(translation.NodeVersionPane.Current)}
-														</PillText>
+														</SmallText>
 													)}
 													{v.lts && (
-														<PillText
-															as="span"
-															className="rounded-full border border-border bg-bg px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.15em] text-muted"
-														>
+														<SmallText as="span" className="text-xs font-bold text-muted">
 															{t(translation.NodeVersionPane.Lts)} · {v.lts}
-														</PillText>
+														</SmallText>
 													)}
 												</div>
 											</div>

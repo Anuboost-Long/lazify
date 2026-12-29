@@ -6,6 +6,11 @@ export function agentWindowId(runId: string): DesktopWindowId {
 	return `agent:${runId}`;
 }
 
+/** Whether a saved id is still a window this desktop can open. */
+export function isDesktopWindowId(id: unknown): id is DesktopWindowId {
+	return typeof id === "string" && (Object.hasOwn(DEFAULTS, id) || Boolean(agentRunId(id as DesktopWindowId)));
+}
+
 export function agentRunId(id: DesktopWindowId): string | null {
 	return id.startsWith("agent:") ? id.slice("agent:".length) : null;
 }
@@ -15,6 +20,11 @@ export interface WindowFrame {
 	y: number;
 	width: number;
 	height: number;
+}
+
+export function isWindowFrame(value: unknown): value is WindowFrame {
+	const frame = value as Partial<WindowFrame> | null | undefined;
+	return [frame?.x, frame?.y, frame?.width, frame?.height].every(Number.isFinite);
 }
 
 export interface DesktopBounds {
@@ -40,14 +50,8 @@ const DEFAULTS: Record<FixedWindowId, { width: number; height: number; offset: n
 
 const AGENT_WINDOW = { width: 620, height: 460 };
 
-export function defaultFrame(
-	id: DesktopWindowId,
-	bounds: DesktopBounds,
-	alreadyOpen = 0,
-): WindowFrame {
-	const preset = agentRunId(id)
-		? { ...AGENT_WINDOW, offset: alreadyOpen }
-		: DEFAULTS[id as FixedWindowId];
+export function defaultFrame(id: DesktopWindowId, bounds: DesktopBounds, alreadyOpen = 0): WindowFrame {
+	const preset = agentRunId(id) ? { ...AGENT_WINDOW, offset: alreadyOpen } : DEFAULTS[id as FixedWindowId];
 
 	const width = Math.min(preset.width, Math.max(MIN_WIDTH, bounds.width - 48));
 	const height = Math.min(preset.height, Math.max(MIN_HEIGHT, bounds.height - 48));

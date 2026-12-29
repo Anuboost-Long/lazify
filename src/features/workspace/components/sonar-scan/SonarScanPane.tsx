@@ -120,7 +120,7 @@ export function SonarScanPane({ projectPath }: Readonly<SonarScanPaneProps>) {
 
 			{state?.status === "failed" ? <ScanFailure failure={state.failure} /> : null}
 
-			{!report && state?.status !== "failed" ? (
+			{!report && state?.status !== "failed" && state?.status !== "running" ? (
 				<ScanNotice
 					icon="radar"
 					title={t(translation.SonarScan.NeverScanned)}

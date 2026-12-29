@@ -17,6 +17,7 @@ import { RangeControl } from "./RangeControl";
 import { SectionLabel } from "./SectionLabel";
 import { SelectChip } from "./SelectChip";
 import { SettingRow } from "./SettingRow";
+import { SETTINGS_PANEL } from "./settings-layout";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 const DEFAULT_CHOICE = "";
@@ -26,10 +27,10 @@ export function AssistantReplySettings() {
 	const { speed, volume, textReplies } = useSyncExternalStore(subscribeAssistantSettings, assistantSettings);
 
 	return (
-		<div className="border-t border-border pt-6">
+		<div>
 			<SectionLabel>{t(translation.Settings.AssistantReplies)}</SectionLabel>
-			<div className="divide-y divide-border rounded-2xl border border-border bg-soft">
-				<div className="px-5">
+			<div className={SETTINGS_PANEL}>
+				<div>
 					<SettingRow label={t(translation.Settings.SpeechSpeed)} description={t(translation.Settings.SpeechSpeedDesc)}>
 						<RangeControl
 							label={t(translation.Settings.SpeechSpeed)}
@@ -40,7 +41,7 @@ export function AssistantReplySettings() {
 						/>
 					</SettingRow>
 				</div>
-				<div className="px-5">
+				<div>
 					<SettingRow
 						label={t(translation.Settings.SpeechVolume)}
 						description={t(translation.Settings.SpeechVolumeDesc)}
@@ -54,7 +55,7 @@ export function AssistantReplySettings() {
 						/>
 					</SettingRow>
 				</div>
-				<div className="px-5">
+				<div>
 					<SettingRow label={t(translation.Settings.TextReplies)} description={t(translation.Settings.TextRepliesDesc)}>
 						<ToggleSwitch enabled={textReplies} onChange={(on) => updateAssistantSettings({ textReplies: on })} />
 					</SettingRow>
@@ -72,7 +73,7 @@ export function AssistantAgentSettings() {
 	const { agent: chosenAgent, model, accountId } = useSyncExternalStore(subscribeAssistantSettings, assistantSettings);
 	const agent = chosenAgent || ASSISTANT_AGENTS[0];
 	const [accounts, setAccounts] = useState<AgentAccount[]>([]);
-	const [signedIn, setSignedIn] = useState<ReadonlySet<string>>(new Set());
+	const [signedIn, setSignedIn] = useState<ReadonlySet<string> | null>(null);
 
 	useEffect(() => {
 		let current = true;
@@ -94,13 +95,13 @@ export function AssistantAgentSettings() {
 		};
 	}, []);
 
-	const usable = accounts.filter((account) => signedIn.has(`${agent}:${account.id}`));
+	const usable = accounts.filter((account) => account.id === accountId || signedIn?.has(`${agent}:${account.id}`));
 
 	return (
-		<div className="border-t border-border pt-6">
+		<div>
 			<SectionLabel>{t(translation.Settings.AssistantAgent)}</SectionLabel>
-			<div className="divide-y divide-border rounded-2xl border border-border bg-soft">
-				<div className="px-5">
+			<div className={SETTINGS_PANEL}>
+				<div>
 					<SettingRow
 						label={t(translation.Settings.AssistantAgentChoice)}
 						description={t(translation.Settings.AssistantAgentChoiceDesc)}
@@ -111,14 +112,14 @@ export function AssistantAgentSettings() {
 								updateAssistantSettings({
 									agent: next,
 									model: DEFAULT_CHOICE,
-									accountId: signedIn.has(`${next}:${accountId}`) ? accountId : DEFAULT_CHOICE,
+									accountId: !signedIn || signedIn.has(`${next}:${accountId}`) ? accountId : DEFAULT_CHOICE,
 								})
 							}
 							options={ASSISTANT_AGENTS.map((id) => ({ id, label: AGENT_NAMES[id] }))}
 						/>
 					</SettingRow>
 				</div>
-				<div className="px-5">
+				<div>
 					<SettingRow
 						label={t(translation.Settings.AssistantModel)}
 						description={t(translation.Settings.AssistantModelDesc)}
@@ -133,7 +134,7 @@ export function AssistantAgentSettings() {
 						/>
 					</SettingRow>
 				</div>
-				<div className="px-5">
+				<div>
 					<SettingRow
 						label={t(translation.Settings.AssistantAccount)}
 						description={t(translation.Settings.AssistantAccountDesc)}

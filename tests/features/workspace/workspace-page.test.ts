@@ -259,4 +259,43 @@ describe("WorkspacePage synced project controls", () => {
 		finish?.(null);
 		await waitFor(() => expect(resync.disabled).toBe(false));
 	});
+
+	it("keeps each project's sync state when two sync at once", async () => {
+		const finish: Record<string, () => void> = {};
+		const onSyncProject = vi.fn(
+			(path?: string | null) => new Promise<null>((resolve) => (finish[path ?? ""] = () => resolve(null))),
+		);
+		const user = userEvent.setup();
+		renderPage({
+			projects: [project({ id: "a", projectPath: "/a" }), project({ id: "b", projectPath: "/b" })],
+			onSyncProject,
+		});
+		const [first, second] = screen.getAllByRole("button", { name: "workspace.resync" }) as HTMLButtonElement[];
+		await user.click(first);
+		await user.click(second);
+		expect([first.disabled, second.disabled]).toEqual([true, true]);
+
+		finish[onSyncProject.mock.calls[0][0] ?? ""]();
+
+		await waitFor(() => expect(first.disabled).toBe(false));
+		expect(second.disabled).toBe(true);
+	});
+
+	it("does not remove a project while its sync would put it back", async () => {
+		const user = userEvent.setup();
+		const { onRemoveProject } = renderPage({
+			projects: [project()],
+			onSyncProject: vi.fn(() => new Promise<null>(() => {})),
+		});
+		await user.click(screen.getByRole("button", { name: "workspace.resync" }));
+		await user.click(screen.getByRole("button", { name: "Remove Demo Project" }));
+
+		expect(onRemoveProject).not.toHaveBeenCalled();
+	});
+});
+
+it("shows a dash for a sync date it can't read", () => {
+	renderPage({ projects: [project({ lastSyncedAt: "" })] });
+
+	expect(screen.getByText(/last_synced —/)).toBeTruthy();
 });

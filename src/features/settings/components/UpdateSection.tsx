@@ -4,18 +4,12 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import { BodyText, SmallText } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { ConfirmModal } from "@/shared/ui/modal/ConfirmModal";
 
 import { useAppUpdate } from "../hooks/use-app-update";
 import { SectionLabel } from "./SectionLabel";
-
-const ACTION_BUTTON = clsx(
-	"flex items-center gap-1.5 rounded-xl border border-border bg-bg px-3 py-1.5",
-	"text-xs font-semibold text-muted transition-colors duration-150",
-	"hover:border-accent/30 hover:text-text",
-	"disabled:cursor-not-allowed disabled:opacity-50",
-);
+import { SETTINGS_ACTION, SETTINGS_PANEL, SETTINGS_ROW } from "./settings-layout";
 
 const UNSUPPORTED_MESSAGES = {
 	development: translation.Settings.UpdateUnsupported,
@@ -27,10 +21,11 @@ const UNSUPPORTED_MESSAGES = {
 
 export function UpdateSection() {
 	const { t } = useTranslation();
-	const { state, check, download, install } = useAppUpdate();
+	const { state, installing, check, download, install } = useAppUpdate();
 	const [confirmInstall, setConfirmInstall] = useState(false);
 
 	const busy = state.status === "checking" || state.status === "downloading";
+	const sizeUnknown = state.status === "downloading" && state.total <= 0 && state.transferred > 0;
 	const percent = state.status === "downloading" ? Math.round(state.percent) : 0;
 
 	const message = () => {
@@ -42,7 +37,7 @@ export function UpdateSection() {
 			case "available":
 				return t(translation.Settings.UpdateAvailable, { version: state.version });
 			case "downloading":
-				return `${t(translation.Settings.UpdateDownloading)} ${percent}%`;
+				return [t(translation.Settings.UpdateDownloading), sizeUnknown ? "" : `${percent}%`].join(" ").trim();
 			case "downloaded":
 				return t(translation.Settings.UpdateDownloaded, { version: state.version });
 			case "error":
@@ -57,58 +52,60 @@ export function UpdateSection() {
 	const action = () => {
 		if (state.status === "downloaded") {
 			return (
-				<button
-					type="button"
+				<LabelButton
+					className={SETTINGS_ACTION}
 					onClick={() => setConfirmInstall(true)}
-					className={clsx(ACTION_BUTTON, "border-accent/40! text-accent!")}
-				>
-					<UiIcon name="refresh-circle" className="h-3.5 w-3.5" />
-					{t(translation.Settings.UpdateRestart)}
-				</button>
+					label={translation.Settings.UpdateRestart}
+					icon="refresh-circle"
+					loading={installing}
+					variant="accent"
+				/>
 			);
 		}
 
 		if (state.status === "available") {
 			return (
-				<button type="button" onClick={download} className={ACTION_BUTTON}>
-					<UiIcon name="download" className="h-3.5 w-3.5" />
-					{t(translation.Settings.UpdateDownload)}
-				</button>
+				<LabelButton
+					className={SETTINGS_ACTION}
+					onClick={download}
+					label={translation.Settings.UpdateDownload}
+					icon="download"
+				/>
 			);
 		}
 
 		return (
-			<button
-				type="button"
+			<LabelButton
+				className={SETTINGS_ACTION}
 				onClick={check}
+				label={translation.Settings.UpdateCheck}
 				disabled={busy || state.status === "unsupported"}
-				className={ACTION_BUTTON}
-			>
-				<UiIcon name="refresh-circle" className={clsx("h-3.5 w-3.5", busy && "animate-spin")} />
-				{t(translation.Settings.UpdateCheck)}
-			</button>
+				icon="refresh-circle"
+				loading={busy}
+			/>
 		);
 	};
 
 	return (
 		<>
-			<div className="border-t border-border pt-6">
+			<div>
 				<SectionLabel>{t(translation.Settings.Updates)}</SectionLabel>
 
-				<div className="rounded-2xl border border-border bg-soft px-5 py-4">
-					<div className="flex items-center justify-between gap-6">
-						<div className="min-w-0 flex-1">
+				<div className={SETTINGS_PANEL}>
+					<div className={SETTINGS_ROW}>
+						<div className="min-w-0 flex-[1_1_12rem]">
 							<BodyText className={clsx("font-semibold", state.status === "error" && "text-error!")}>
 								{message()}
 							</BodyText>
 							{state.status === "downloading" ? (
 								<SmallText className="mt-0.5 leading-5">
-									{formatBytes(state.transferred)} / {formatBytes(state.total)}
+									{formatBytes(state.transferred)}
+									{sizeUnknown ? "" : ` / ${formatBytes(state.total)}`}
 								</SmallText>
 							) : null}
 						</div>
 
-						<div className="flex shrink-0 items-center gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							{/* Installing restarts the app, so it never shares a click with
                   downloading — the user opts into each step separately. */}
 							{action()}
@@ -116,9 +113,9 @@ export function UpdateSection() {
 					</div>
 
 					{state.status === "downloading" ? (
-						<div className="mt-3 h-1.5 overflow-hidden rounded-full bg-bg">
+						<div className="mb-3 h-1.5 overflow-hidden bg-border">
 							<div
-								className="h-full rounded-full bg-accent transition-[width] duration-200"
+								className="h-full bg-accent motion-safe:transition-[width] duration-200"
 								style={{ width: `${percent}%` }}
 							/>
 						</div>
@@ -132,7 +129,10 @@ export function UpdateSection() {
 				description={t(translation.Settings.UpdateInstallDesc)}
 				confirmLabel={t(translation.Settings.UpdateRestart)}
 				destructive
-				onConfirm={install}
+				onConfirm={() => {
+					setConfirmInstall(false);
+					install();
+				}}
 				onCancel={() => setConfirmInstall(false)}
 			/>
 		</>

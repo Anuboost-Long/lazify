@@ -1,4 +1,3 @@
-import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
@@ -10,6 +9,7 @@ import { SelectChip } from "./SelectChip";
 import { SettingRow } from "./SettingRow";
 import type { ClockStyleId, DateFormatId, TimeFormatId } from "./settings-config";
 import { CLOCK_STYLE_OPTIONS, DATE_FORMAT_OPTIONS, TIME_FORMAT_OPTIONS } from "./settings-config";
+import { SETTINGS_PANEL } from "./settings-layout";
 
 export function DateTimeSection() {
 	const { t } = useTranslation();
@@ -17,14 +17,11 @@ export function DateTimeSection() {
 	const { clockStyle, setClockStyle } = useClockStyle();
 
 	return (
-		<div className="border-t border-border pt-6">
+		<div>
 			<SectionLabel>{t(translation.Settings.DateTime)}</SectionLabel>
-			<div className={clsx("rounded-2xl border border-border bg-soft", "divide-y divide-border")}>
-				<div className="px-5">
-					<SettingRow
-						label={t(translation.Settings.DateFormat)}
-						description={t(translation.Settings.DateFormatDesc)}
-					>
+			<div className={SETTINGS_PANEL}>
+				<div>
+					<SettingRow label={t(translation.Settings.DateFormat)} description={t(translation.Settings.DateFormatDesc)}>
 						<SelectChip
 							options={DATE_FORMAT_OPTIONS}
 							value={dateFormat}
@@ -32,11 +29,8 @@ export function DateTimeSection() {
 						/>
 					</SettingRow>
 				</div>
-				<div className="px-5">
-					<SettingRow
-						label={t(translation.Settings.TimeFormat)}
-						description={t(translation.Settings.TimeFormatDesc)}
-					>
+				<div>
+					<SettingRow label={t(translation.Settings.TimeFormat)} description={t(translation.Settings.TimeFormatDesc)}>
 						<SelectChip
 							options={TIME_FORMAT_OPTIONS}
 							value={timeFormat}
@@ -44,11 +38,8 @@ export function DateTimeSection() {
 						/>
 					</SettingRow>
 				</div>
-				<div className="px-5">
-					<SettingRow
-						label={t(translation.Settings.ClockStyle)}
-						description={t(translation.Settings.ClockStyleDesc)}
-					>
+				<div>
+					<SettingRow label={t(translation.Settings.ClockStyle)} description={t(translation.Settings.ClockStyleDesc)}>
 						<SelectChip
 							options={CLOCK_STYLE_OPTIONS}
 							value={clockStyle}

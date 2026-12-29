@@ -16,23 +16,19 @@ export function DesktopIcon({ label, icon, active, onOpen }: Readonly<DesktopIco
 			type="button"
 			onClick={onOpen}
 			aria-pressed={active}
+			title={label}
 			className={clsx(
 				"group flex w-24 flex-col items-center gap-2 rounded-xl px-2 py-3",
 				"transition-colors hover:bg-text/5",
-				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 			)}
 		>
-			<span
-				className={clsx(
-					"flex h-12 w-12 items-center justify-center rounded-xl border transition-colors",
-					active
-						? "border-accent/40 bg-accent/10 text-accent"
-						: "border-border bg-soft text-muted group-hover:border-accent/30 group-hover:text-text",
-				)}
-			>
-				<UiIcon name={icon} filled={active} className="h-5 w-5" />
-			</span>
-			<CaptionText as="span" className="w-full truncate text-center text-text!">
+			<UiIcon
+				name={icon}
+				filled={active}
+				className={clsx("h-5 w-5 transition-colors", active ? "text-accent" : "text-muted group-hover:text-text")}
+			/>
+			<CaptionText as="span" tone="muted" className="w-full truncate text-center">
 				{label}
 			</CaptionText>
 		</button>

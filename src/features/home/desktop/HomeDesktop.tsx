@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { UiIconName } from "@/shared/ui/icons/UiIcon";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
 
 import { DesktopClock } from "./clock/DesktopClock";
 import { DesktopIcon } from "./DesktopIcon";
@@ -17,12 +18,7 @@ import { DesktopWidgets, type DesktopWidgetData } from "./widgets/DesktopWidgets
 import { DesktopDock } from "./windows/DesktopDock";
 import { DesktopWindow } from "./windows/DesktopWindow";
 import { useDesktopWindows } from "./windows/use-desktop-windows";
-import {
-	clampFrame,
-	DOCK_HEIGHT,
-	type DesktopBounds,
-	type DesktopWindowId,
-} from "./windows/window-frame";
+import { clampFrame, DOCK_HEIGHT, type DesktopBounds, type DesktopWindowId } from "./windows/window-frame";
 
 export interface DesktopShortcut {
 	id: string;
@@ -50,7 +46,6 @@ interface HomeDesktopProps {
 	widgetData: DesktopWidgetData;
 	/** Said under the clock: what is waiting on the user. */
 	notice?: ReactNode;
-	recentProjects?: ReactNode;
 	onOpenAgents: () => void;
 	onOpenProject: (projectPath: string) => void;
 	requestedWindow?: DesktopWindowId | null;
@@ -63,7 +58,6 @@ export function HomeDesktop({
 	windowTitle,
 	widgetData,
 	notice,
-	recentProjects,
 	onOpenAgents,
 	onOpenProject,
 	requestedWindow,
@@ -102,16 +96,7 @@ export function HomeDesktop({
 
 	const { focus } = personalization;
 
-	useEffect(() => {
-		if (!focus) return;
-
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") update({ focus: false });
-		};
-
-		globalThis.addEventListener("keydown", onKeyDown);
-		return () => globalThis.removeEventListener("keydown", onKeyDown);
-	}, [focus, update]);
+	useEscapeLayer(focus, () => update({ focus: false }));
 
 	const { frontmost } = desktop;
 	const placement = personalization.icons;
@@ -121,12 +106,7 @@ export function HomeDesktop({
 	);
 
 	const shortcutIcons = (stacked: boolean) => (
-		<div
-			className={clsx(
-				"flex gap-2",
-				stacked ? "flex-col items-center" : "flex-wrap items-start justify-center",
-			)}
-		>
+		<div className={clsx("flex gap-2", stacked ? "flex-col items-center" : "flex-wrap items-start justify-center")}>
 			{visibleShortcuts.map((shortcut) => (
 				<DesktopIcon
 					key={shortcut.id}
@@ -155,7 +135,7 @@ export function HomeDesktop({
 				style={dockVisible ? { paddingBottom: DOCK_HEIGHT } : undefined}
 				className="absolute inset-0 flex overflow-y-auto px-6 py-8"
 			>
-				<div className="m-auto flex w-full flex-col items-center gap-8">
+				<div className="m-auto flex min-w-0 w-full flex-col items-center gap-8">
 					<DesktopClock
 						size={personalization.clockSize}
 						greeting={personalization.greeting}
@@ -174,8 +154,6 @@ export function HomeDesktop({
 								onOpenProject={onOpenProject}
 							/>
 
-							{recentProjects}
-
 							{placement === "center" ? shortcutIcons(false) : null}
 						</>
 					)}
@@ -190,7 +168,7 @@ export function HomeDesktop({
 						"absolute bottom-6 left-1/2 -translate-x-1/2 rounded-lg px-3 py-1.5",
 						"text-xs font-semibold text-muted opacity-40",
 						"transition-opacity hover:opacity-100",
-						"focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+						"focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 					)}
 				>
 					{t(translation.Home.FocusLeave)}
@@ -198,9 +176,7 @@ export function HomeDesktop({
 			) : null}
 
 			{focus || placement === "center" ? null : (
-				<div className={clsx("absolute", PLACEMENT_CLASS[placement])}>
-					{shortcutIcons(placement !== "top")}
-				</div>
+				<div className={clsx("absolute", PLACEMENT_CLASS[placement])}>{shortcutIcons(placement !== "top")}</div>
 			)}
 
 			{(focus ? [] : desktop.windows).map((window) => (

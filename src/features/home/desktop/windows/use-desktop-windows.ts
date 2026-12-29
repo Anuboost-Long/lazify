@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	clampFrame,
 	defaultFrame,
+	isDesktopWindowId,
+	isWindowFrame,
 	type DesktopBounds,
 	type DesktopWindowId,
 	type WindowFrame,
@@ -24,7 +26,7 @@ function readStoredFrames(): Partial<Record<DesktopWindowId, WindowFrame>> {
 	try {
 		const stored = globalThis.localStorage.getItem(FRAMES_STORAGE_KEY);
 
-		return stored ? (JSON.parse(stored) as Partial<Record<DesktopWindowId, WindowFrame>>) : {};
+		return stored ? ((JSON.parse(stored) as Partial<Record<DesktopWindowId, WindowFrame>> | null) ?? {}) : {};
 	} catch {
 		// A remembered position is a convenience, never a reason to fail.
 		return {};
@@ -43,7 +45,24 @@ function readOpenWindows(): DesktopWindowState[] {
 	try {
 		const stored = globalThis.localStorage.getItem(OPEN_STORAGE_KEY);
 
-		return stored ? (JSON.parse(stored) as DesktopWindowState[]) : [];
+		const parsed: unknown = stored ? JSON.parse(stored) : [];
+		if (!Array.isArray(parsed)) return [];
+
+		const windows = new Map<DesktopWindowId, DesktopWindowState>();
+
+		for (const saved of parsed as (Partial<DesktopWindowState> | null)[]) {
+			if (!isDesktopWindowId(saved?.id) || !isWindowFrame(saved.frame)) continue;
+
+			windows.set(saved.id, {
+				id: saved.id,
+				frame: saved.frame,
+				z: Number.isFinite(saved.z) ? (saved.z as number) : 0,
+				minimized: saved.minimized === true,
+				maximized: saved.maximized === true,
+			});
+		}
+
+		return [...windows.values()];
 	} catch {
 		// A desktop that comes back empty is a smaller loss than one that throws.
 		return [];
@@ -64,10 +83,7 @@ export function useDesktopWindows(bounds: DesktopBounds) {
 
 	useEffect(() => persistOpenWindows(windows), [windows]);
 
-	const isOpen = useCallback(
-		(id: DesktopWindowId) => windows.some((window) => window.id === id),
-		[windows],
-	);
+	const isOpen = useCallback((id: DesktopWindowId) => windows.some((window) => window.id === id), [windows]);
 
 	const focusWindow = useCallback((id: DesktopWindowId) => {
 		nextZ.current += 1;
@@ -79,21 +95,16 @@ export function useDesktopWindows(bounds: DesktopBounds) {
 	const openWindow = useCallback(
 		(id: DesktopWindowId) => {
 			if (isOpen(id)) {
-				setWindows((current) =>
-					current.map((window) => (window.id === id ? { ...window, minimized: false } : window)),
-				);
+				setWindows((current) => current.map((window) => (window.id === id ? { ...window, minimized: false } : window)));
 				focusWindow(id);
 				return;
 			}
 
 			const stored = readStoredFrames()[id];
-			const frame = clampFrame(stored ?? defaultFrame(id, bounds, windows.length), bounds);
+			const frame = clampFrame(isWindowFrame(stored) ? stored : defaultFrame(id, bounds, windows.length), bounds);
 
 			nextZ.current += 1;
-			setWindows((current) => [
-				...current,
-				{ id, frame, z: nextZ.current, minimized: false, maximized: false },
-			]);
+			setWindows((current) => [...current, { id, frame, z: nextZ.current, minimized: false, maximized: false }]);
 		},
 		[bounds, focusWindow, isOpen, windows.length],
 	);
@@ -108,9 +119,7 @@ export function useDesktopWindows(bounds: DesktopBounds) {
 	const toggleMinimized = useCallback(
 		(id: DesktopWindowId) =>
 			setWindows((current) =>
-				current.map((window) =>
-					window.id === id ? { ...window, minimized: !window.minimized } : window,
-				),
+				current.map((window) => (window.id === id ? { ...window, minimized: !window.minimized } : window)),
 			),
 		[],
 	);
@@ -130,6 +139,7 @@ export function useDesktopWindows(bounds: DesktopBounds) {
 	);
 
 	const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const unsavedFrames = useRef<Partial<Record<DesktopWindowId, WindowFrame>>>({});
 
 	const toggleMaximized = useCallback(
 		(id: DesktopWindowId) =>
@@ -142,15 +152,14 @@ export function useDesktopWindows(bounds: DesktopBounds) {
 	);
 
 	const setFrame = useCallback((id: DesktopWindowId, frame: WindowFrame) => {
-		setWindows((current) =>
-			current.map((window) => (window.id === id ? { ...window, frame } : window)),
-		);
+		setWindows((current) => current.map((window) => (window.id === id ? { ...window, frame } : window)));
 
 		if (persistTimer.current) clearTimeout(persistTimer.current);
-		persistTimer.current = setTimeout(
-			() => persistFrames({ ...readStoredFrames(), [id]: frame }),
-			250,
-		);
+		unsavedFrames.current[id] = frame;
+		persistTimer.current = setTimeout(() => {
+			persistFrames({ ...readStoredFrames(), ...unsavedFrames.current });
+			unsavedFrames.current = {};
+		}, 250);
 	}, []);
 
 	return {

@@ -12,19 +12,20 @@ import { translation } from "@/i18n/translation";
 import { BodyText, SmallText } from "@/shared/typography";
 
 import { SectionLabel } from "./SectionLabel";
+import { SETTINGS_PANEL } from "./settings-layout";
 
 const FIELD_CLASS =
-	"mt-2 w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent";
+	"mt-2 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent";
 
 export function AssistantPersonalitySettings() {
 	const { t } = useTranslation();
 	const { personality, callMe } = useSyncExternalStore(subscribeAssistantSettings, assistantSettings);
 
 	return (
-		<div className="border-t border-border pt-6">
+		<div>
 			<SectionLabel>{t(translation.Settings.AssistantPersonality)}</SectionLabel>
-			<div className="divide-y divide-border rounded-2xl border border-border bg-soft">
-				<label className="block px-5 py-4">
+			<div className={SETTINGS_PANEL}>
+				<label className="block py-3">
 					<BodyText className="font-semibold">{t(translation.Settings.CallMe)}</BodyText>
 					<SmallText className="mt-0.5 leading-5">{t(translation.Settings.CallMeDesc)}</SmallText>
 					<input
@@ -35,7 +36,7 @@ export function AssistantPersonalitySettings() {
 						onChange={(event) => updateAssistantSettings({ callMe: event.target.value })}
 					/>
 				</label>
-				<label className="block px-5 py-4">
+				<label className="block py-3">
 					<BodyText className="font-semibold">{t(translation.Settings.Tone)}</BodyText>
 					<SmallText className="mt-0.5 leading-5">{t(translation.Settings.ToneDesc)}</SmallText>
 					<textarea

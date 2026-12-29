@@ -4,6 +4,7 @@ import { useBrowserSettings } from "@/shared/hooks/use-browser-settings";
 import { uniqueId } from "@/shared/lib/unique-id";
 
 import { resolveBrowserInput } from "../lib/browser-url";
+import { saveLocally } from "../lib/save-locally";
 
 /**
  * Tab state for the browser page.
@@ -66,13 +67,21 @@ function readStoredTabs(): BrowserTab[] {
 		if (!raw) return [];
 		const parsed = JSON.parse(raw) as StoredTab[];
 		if (!Array.isArray(parsed)) return [];
+
+		const usedIds = new Set<string>();
+		const ownId = (id: unknown) => {
+			const own = typeof id === "string" && id && !usedIds.has(id) ? id : newTabId();
+			usedIds.add(own);
+			return own;
+		};
+
 		return parsed
 			.filter((entry) => typeof entry?.url === "string" && entry.url !== "about:blank")
 			.map((entry) => ({
-				id: entry.id || newTabId(),
+				id: ownId(entry.id),
 				url: entry.url,
 				currentUrl: entry.url,
-				title: entry.title ?? "",
+				title: typeof entry.title === "string" ? entry.title : "",
 				navSeq: 0,
 			}));
 	} catch {
@@ -93,6 +102,12 @@ export function useBrowserTabs() {
 
 	// Falls back to the first tab whenever the active one is gone.
 	const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0] ?? null;
+	const shownId = activeTab?.id ?? "";
+
+	// Held on to, or dragging another tab to the front would switch to it.
+	useEffect(() => {
+		setActiveId(shownId);
+	}, [shownId]);
 
 	// Persist the addresses, not the live guest state — a restored tab reloads
 	// from its URL rather than pretending it kept a session.
@@ -116,7 +131,7 @@ export function useBrowserTabs() {
 				url: tab.currentUrl || tab.url,
 				title: tab.title,
 			}));
-		globalThis.localStorage.setItem(TABS_KEY, JSON.stringify(stored));
+		saveLocally(TABS_KEY, stored);
 	}, [restoreTabs, tabs]);
 
 	const patchTab = useCallback((id: string, patch: Partial<BrowserTab>) => {
@@ -195,9 +210,12 @@ export function useBrowserTabs() {
 	const navigateActive = useCallback(
 		(rawInput: string) => {
 			if (!activeTab) return;
+			const url = resolveBrowserInput(rawInput, searchEngine);
 			patchTab(activeTab.id, {
-				url: resolveBrowserInput(rawInput, searchEngine),
+				url,
+				currentUrl: url,
 				navSeq: activeTab.navSeq + 1,
+				...(activeTab.page ? { page: undefined, title: "" } : {}),
 			});
 		},
 		[activeTab, patchTab, searchEngine],
@@ -218,7 +236,7 @@ export function useBrowserTabs() {
 	return {
 		tabs,
 		activeTab,
-		activeId: activeTab?.id ?? "",
+		activeId: shownId,
 		setActiveId,
 		openTab,
 		openHistoryTab,

@@ -26,7 +26,7 @@ const TILE = clsx(
 	"flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border",
 	"transition-[transform,background-color,border-color,color] duration-150",
 	"motion-safe:hover:-translate-y-0.5",
-	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 );
 
 export function DesktopDock({ items, z, onSelect, onCloseAll }: Readonly<DesktopDockProps>) {
@@ -62,10 +62,7 @@ export function DesktopDock({ items, z, onSelect, onCloseAll }: Readonly<Desktop
 						{item.minimized ? null : (
 							<span
 								aria-hidden
-								className={clsx(
-									"absolute bottom-1 h-1 w-1 rounded-full",
-									item.focused ? "bg-accent" : "bg-muted",
-								)}
+								className={clsx("absolute bottom-1 h-1 w-1 rounded-full", item.focused ? "bg-accent" : "bg-muted")}
 							/>
 						)}
 					</button>

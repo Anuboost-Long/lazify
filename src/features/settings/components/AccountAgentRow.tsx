@@ -15,7 +15,8 @@ export interface AccountAgent {
 	usage: AgentUsageSummary | null;
 }
 
-const lastActive = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : null);
+const lastActive = (iso: string | null) =>
+	iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : null;
 
 export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: AccountAgent; usageReady: boolean }>) {
 	const { t } = useTranslation();
@@ -35,19 +36,35 @@ export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: Account
 	return (
 		<div className="flex flex-col gap-2 py-3">
 			<p className="flex min-w-0 items-baseline gap-3 text-sm">
-				<span className="w-14 shrink-0 text-muted">{agent.label}</span>
-				<span className={clsx("min-w-0 truncate", agent.email ? "text-text" : "text-muted")}>
+				<span className="w-16 shrink-0 font-semibold text-text">{agent.label}</span>
+				<span
+					title={agent.email ?? undefined}
+					className={clsx("min-w-0 truncate", agent.email ? "text-text" : "text-muted")}
+				>
 					{agent.email ?? t(translation.Agents.AccountNotSignedIn)}
 				</span>
-				{agent.plan ? <span className="shrink-0 text-xs capitalize text-muted">{agent.plan}</span> : null}
+				{agent.plan ? (
+					<span title={agent.plan} className="ml-auto max-w-1/3 truncate text-xs capitalize text-muted">
+						{agent.plan}
+					</span>
+				) : null}
 			</p>
 
 			{usageReady ? (
-				<dl className="grid grid-cols-2 gap-x-6 gap-y-1 pl-17 text-xs sm:grid-cols-4">
+				<dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs @lg:grid-cols-[1fr_1fr_1fr_1.6fr]">
 					{stats.map((stat) => (
-						<div key={stat.label} className="flex items-baseline gap-2">
+						<div key={stat.label} className="flex min-w-0 flex-col gap-0.5">
 							<dt className="text-muted">{t(stat.label)}</dt>
-							<dd className="tabular-nums text-text">{stat.value}</dd>
+							<dd
+								className={clsx(
+									"tabular-nums",
+									stat.value === "0" || stat.value === t(translation.Agents.AccountNoActivity)
+										? "text-muted"
+										: "text-text",
+								)}
+							>
+								{stat.value}
+							</dd>
 						</div>
 					))}
 				</dl>
@@ -58,7 +75,7 @@ export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: Account
 				return (
 					<div
 						key={`${window.kind}-${window.windowMinutes}`}
-						className="flex items-center gap-3 pl-17 text-xs text-muted"
+						className="flex flex-wrap items-center gap-3 text-xs text-muted"
 					>
 						<span className="w-8 shrink-0 tabular-nums">{windowLabel(window)}</span>
 						<div
@@ -67,7 +84,7 @@ export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: Account
 							aria-valuemin={0}
 							aria-valuemax={100}
 							aria-valuenow={used}
-							className="h-px flex-1 bg-border"
+							className="h-px min-w-12 flex-1 bg-border"
 						>
 							<div className={clsx("h-px", used >= 90 ? "bg-error" : "bg-accent")} style={{ width: `${used}%` }} />
 						</div>
@@ -75,7 +92,7 @@ export function AccountAgentRow({ agent, usageReady }: Readonly<{ agent: Account
 							{100 - used}% {t(translation.Agents.Left)}
 						</span>
 						{window.resetsAt ? (
-							<span className="w-40 shrink-0 truncate text-right">
+							<span className="ml-auto text-right">
 								{t(translation.Agents.ResetsAt)} {formatResetMoment(window.resetsAt)}
 							</span>
 						) : null}

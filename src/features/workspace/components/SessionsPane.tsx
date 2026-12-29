@@ -3,10 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { PtySession } from "@/shared/types/lazify";
-import { BodyText, CardTitle, MonoText, OverlineText, PillText } from "@/shared/typography";
+import { BodyText, MonoText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
+
+import { workspaceLabels } from "./labels";
+import { PaneHeader } from "./PaneHeader";
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -17,7 +21,8 @@ interface SessionRowProps {
 }
 
 function SessionRow({ session, killing, onKill }: Readonly<SessionRowProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const labels = workspaceLabels(i18n.language);
 
 	const startedLabel = new Date(session.startedAt).toLocaleTimeString(undefined, {
 		hour: "2-digit",
@@ -27,59 +32,65 @@ function SessionRow({ session, killing, onKill }: Readonly<SessionRowProps>) {
 	return (
 		<div
 			className={clsx(
-				"animate-fadeIn group relative border-b border-border transition-opacity duration-200",
+				"motion-safe:animate-fadeIn border-b border-border last:border-b-0 transition-opacity duration-200",
 				killing && "opacity-50",
 			)}
 		>
-			<div className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-accent/70" />
-
-			<div className="flex flex-wrap items-center gap-3 py-3 pl-4 pr-2">
-				<div className="flex h-7 w-7 shrink-0 items-center justify-center text-accent">
-					<UiIcon name="activity" className="h-3.5 w-3.5" />
-				</div>
-
+			<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 min-h-12 px-3 py-2.5 @lg:grid-cols-[minmax(0,1fr)_9rem_5rem_auto] @2xl:grid-cols-[minmax(0,1fr)_11rem_9rem_auto]">
 				{/* Project / script */}
 				<div className="min-w-0 flex-1">
-					<div className="flex flex-wrap items-center gap-1.5">
-						<MonoText as="span" className="text-[13px] font-semibold leading-tight text-text">
+					<div className="flex min-w-0 items-center gap-1.5">
+						<MonoText as="span" title={session.projectName} className="truncate text-[13px] font-semibold text-text">
 							{session.projectName}
 						</MonoText>
 						<span className="text-[12px] text-muted">/</span>
-						<MonoText as="span" className="text-[12px] leading-tight text-muted">
+						<MonoText as="span" title={session.scriptName} className="truncate text-xs text-muted">
 							{session.scriptName}
 						</MonoText>
 					</div>
-					<div className="mt-1 flex flex-wrap items-center gap-2">
-						<PillText as="span" className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
-							PID {session.pid}
-						</PillText>
-						<PillText as="span" className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
-							{startedLabel}
-						</PillText>
-					</div>
+					<MonoText title={session.projectPath} className="mt-1 truncate text-xs text-muted">
+						{session.projectPath}
+					</MonoText>
+				</div>
+				<div className="col-start-1 flex flex-wrap items-center gap-x-3 gap-y-1 @lg:col-auto @lg:flex-col @lg:items-start">
+					{session.waiting ? (
+						<span className="rounded-md px-1.5 py-0.5 text-xs font-medium bg-warning/10 text-warning">
+							{labels.waiting}
+						</span>
+					) : (
+						<span className="rounded-md px-1.5 py-0.5 text-xs font-medium bg-accent/10 text-accent">
+							{t(translation.ScriptsPane.Running)}
+						</span>
+					)}
+					<SmallText as="span" className="tabular-nums text-xs text-muted">
+						PID {session.pid}
+					</SmallText>
+					<SmallText as="span" className="tabular-nums text-xs text-muted">
+						{labels.started} {startedLabel}
+					</SmallText>
 				</div>
 
-				{/* Port pills */}
 				{session.ports.length > 0 ? (
-					<div className="flex flex-wrap gap-1.5">
+					<div className="col-start-1 flex flex-wrap gap-x-3 @lg:col-auto">
 						{session.ports.map(({ port, command }) => (
 							<span
 								key={port}
 								title={command}
-								className="inline-flex items-center gap-1 border-l border-accent/30 pl-2 text-[10px] font-semibold text-accent"
+								className="inline-flex items-center tabular-nums text-xs font-medium text-text"
 							>
-								<span className="h-1.5 w-1.5 rounded-full bg-accent" />:{port}
+								:{port}
 							</span>
 						))}
 					</div>
 				) : (
-					<PillText as="span" className="text-[10px] text-muted/60">
+					<SmallText as="span" className="col-start-1 text-xs text-muted @lg:col-auto">
 						{t(translation.SessionsPane.NoPorts)}
-					</PillText>
+					</SmallText>
 				)}
 
 				{/* Kill button */}
 				<LabelButton
+					className="col-start-2 row-start-1 @lg:col-auto @lg:row-auto"
 					label={translation.SessionsPane.Kill}
 					icon="stop-circle"
 					variant="error"
@@ -102,11 +113,19 @@ export function SessionsPane() {
 	const [firstLoad, setFirstLoad] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
 	const [killing, setKilling] = useState<Set<string>>(new Set());
+	const [killError, setKillError] = useState<string | null>(null);
+	const lastRequestRef = useRef(0);
+	/** Answers to requests up to this one are out of date. */
+	const settledRequestRef = useRef(0);
 	const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
 	const load = useCallback(async () => {
+		const request = ++lastRequestRef.current;
 		try {
 			const result = await globalThis.lazify.listSessions();
+			if (request <= settledRequestRef.current) return;
+
+			settledRequestRef.current = request;
 			setSessions(result);
 		} catch {
 			// Non-critical — silently ignore
@@ -128,10 +147,14 @@ export function SessionsPane() {
 	};
 
 	const handleKill = async (runId: string) => {
+		setKillError(null);
 		setKilling((prev) => new Set(prev).add(runId));
 		try {
 			await globalThis.lazify.stopScript(runId);
+			settledRequestRef.current = lastRequestRef.current;
 			setSessions((prev) => prev.filter((s) => s.runId !== runId));
+		} catch (error) {
+			setKillError(errorMessage(error));
 		} finally {
 			setKilling((prev) => {
 				const next = new Set(prev);
@@ -144,17 +167,14 @@ export function SessionsPane() {
 	const hasActiveSessions = sessions.length > 0;
 
 	return (
-		<section className="border-y border-border">
+		<section className="@container overflow-hidden rounded-xl border border-border bg-soft/50">
 			{/* ── Header ── */}
-			<div className="flex items-center gap-2 border-b border-border bg-soft/50 px-5 py-3">
-				<UiIcon name="activity" className="h-4 w-4 text-muted" />
-				<OverlineText className="min-w-0 flex-1 text-muted">{t(translation.SessionsPane.Title)}</OverlineText>
-				<div className="flex items-center gap-2">
+			<PaneHeader icon="terminal" title={t(translation.SessionsPane.Title)}>
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					{hasActiveSessions && (
-						<PillText as="span" className="inline-flex items-center gap-1.5 text-[10px] text-accent">
-							<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+						<SmallText as="span" className="inline-flex items-center gap-1.5 text-xs text-accent">
 							{t(translation.SessionsPane.RunningCount, { count: sessions.length })}
-						</PillText>
+						</SmallText>
 					)}
 					<LabelButton
 						label={refreshing ? translation.GlobalTerm.Scanning : translation.GlobalTerm.Refresh}
@@ -163,13 +183,19 @@ export function SessionsPane() {
 						onClick={() => void handleRefresh()}
 					/>
 				</div>
-			</div>
+			</PaneHeader>
 
 			<div>
+				{killError && (
+					<BodyText role="alert" className="wrap-anywhere px-3 py-3 text-sm text-error">
+						{killError}
+					</BodyText>
+				)}
+
 				{/* ── Spinner — only shown before the first response ever arrives ── */}
 				{firstLoad && (
-					<div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
-						<UiIcon name="refresh-circle" className="h-4 w-4 animate-spin text-accent" />
+					<div className="flex items-center gap-2 px-3 py-3 text-sm text-muted">
+						<UiIcon name="refresh-circle" className="h-4 w-4 motion-safe:animate-spin text-accent" />
 						{t(translation.SessionsPane.Loading)}
 					</div>
 				)}
@@ -180,14 +206,9 @@ export function SessionsPane() {
 				{!firstLoad && (
 					<div className={clsx("transition-opacity duration-200", refreshing && "opacity-50")}>
 						{!hasActiveSessions && (
-							<div className="flex flex-col items-center justify-center py-12 text-center">
-								<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-soft text-muted">
-									<UiIcon name="terminal" className="h-6 w-6" />
-								</div>
-								<CardTitle className="mt-4 text-base">{t(translation.SessionsPane.EmptyTitle)}</CardTitle>
-								<BodyText tone="muted" className="mt-2 max-w-xs text-sm">
-									{t(translation.SessionsPane.EmptyDesc)}
-								</BodyText>
+							<div className="px-3 py-4">
+								<BodyText className="text-sm font-medium">{t(translation.SessionsPane.EmptyTitle)}</BodyText>
+								<SmallText className="mt-1 block text-xs text-muted">{t(translation.SessionsPane.EmptyDesc)}</SmallText>
 							</div>
 						)}
 

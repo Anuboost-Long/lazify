@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { PageActions } from "@/app/components/PageChrome";
 import { translation } from "@/i18n/translation";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
 
 import { useLensView } from "../../hooks/use-lens-view";
 import type { AtlasGraph } from "../../lib/atlas-graph";
@@ -123,21 +124,14 @@ export function LensWorkspace(props: Readonly<LensWorkspaceProps>) {
 		<>
 			<div className="flex flex-col gap-2 border-b border-border p-3">
 				{apps.length > 1 ? (
-					<label className="flex flex-col gap-1 text-[11px] text-muted">
-						<span className="sr-only">{t(T.ScopeLabel)}</span>
-						<select
-							value={scope ?? ""}
-							onChange={(event) => onScope(event.target.value || null)}
-							className="h-8 rounded-md border border-border bg-soft px-2 text-xs text-text focus-visible:outline-2 focus-visible:outline-accent"
-						>
-							<option value="">{t(T.ScopeAll)}</option>
-							{apps.map((app) => (
-								<option key={app.id} value={app.id}>
-									{app.name}
-								</option>
-							))}
-						</select>
-					</label>
+					<SelectInput
+						value={scope ?? ""}
+						onChange={(app) => onScope(app || null)}
+						aria-label={t(T.ScopeLabel)}
+						size="sm"
+						className="text-xs!"
+						options={[{ value: "", label: t(T.ScopeAll) }, ...apps.map((app) => ({ value: app.id, label: app.name }))]}
+					/>
 				) : null}
 				<input
 					type="search"

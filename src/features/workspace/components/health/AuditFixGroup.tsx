@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { AuditSeverity, AuditVulnerability } from "@/shared/types/lazify";
-import { MonoText, PillText } from "@/shared/typography";
+import { MonoText, SmallText } from "@/shared/typography";
 
 import { AuditSeverityPill } from "./audit-severity";
 import { AuditVulnRow } from "./AuditVulnRow";
@@ -15,16 +15,18 @@ export function AuditFixGroup({ target, vulns }: Readonly<{ target: string; vuln
 	);
 
 	return (
-		<section className="border-y border-border py-2">
+		<section className="px-3 py-3">
 			<div className="flex flex-wrap items-center gap-2">
-				<MonoText className="min-w-0 flex-1 truncate text-[12px] font-semibold text-text">{target}</MonoText>
-				{worst && <AuditSeverityPill severity={worst} />}
-				<PillText as="span" className="shrink-0 text-[10px] text-muted">
+				<MonoText title={target} className="min-w-0 flex-1 truncate text-[12px] font-semibold text-text">
+					{target}
+				</MonoText>
+				{vulns.length > 1 && worst && <AuditSeverityPill severity={worst} />}
+				<SmallText as="span" className="shrink-0 text-xs text-muted">
 					{t(translation.HealthPane.ClearsCount, { count: vulns.length })}
-				</PillText>
+				</SmallText>
 			</div>
 
-			<div className="mt-2 border-y border-border">
+			<div className="mt-1">
 				{vulns.map((vuln) => (
 					<AuditVulnRow key={vuln.name} vuln={vuln} />
 				))}

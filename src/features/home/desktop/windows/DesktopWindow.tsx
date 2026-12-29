@@ -49,11 +49,14 @@ export function DesktopWindow({
 		<button
 			type="button"
 			onClick={onClick}
+			// The title bar behind it drags on a press and maximizes on a double click.
+			onPointerDown={(event) => event.stopPropagation()}
+			onDoubleClick={(event) => event.stopPropagation()}
 			aria-label={label}
 			className={clsx(
 				"flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
 				"text-muted transition-colors hover:bg-text/10 hover:text-text",
-				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 			)}
 		>
 			<UiIcon name={name} className="h-3.5 w-3.5" />
@@ -92,7 +95,7 @@ export function DesktopWindow({
 				)}
 			>
 				<UiIcon name={icon} className="h-3.5 w-3.5 shrink-0 text-muted" />
-				<CaptionText as="span" className="min-w-0 flex-1 truncate text-text!">
+				<CaptionText as="span" title={title} className="min-w-0 flex-1 truncate text-text!">
 					{title}
 				</CaptionText>
 				{control(t(translation.Home.MinimizeWindow), "minus", onToggleMinimized)}

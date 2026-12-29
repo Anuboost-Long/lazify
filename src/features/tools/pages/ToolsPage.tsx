@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 
 import { translation } from "@/i18n/translation";
 import { activeProjectPathAtom, syncedWorkspaceProjectsAtom } from "@/shared/hooks/lazify-store/atoms";
-import { CaptionText, CardTitle } from "@/shared/typography";
+import { CardTitle, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { Tooltip } from "@/shared/ui/Tooltip";
 
@@ -38,7 +38,7 @@ export function ToolsPage() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+			<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-4">
 				{tools.map((tool) => {
 					const pinned = pinnedToolIds.includes(tool.id);
 
@@ -47,48 +47,51 @@ export function ToolsPage() {
 							key={tool.id}
 							style={toolColorVars(tool)}
 							className={clsx(
-								"group relative overflow-hidden rounded-2xl",
+								"relative overflow-hidden rounded-2xl",
 								"bg-soft",
 								"border border-border",
-								"transition-colors duration-150 hover:border-(--tool-border)",
+								"motion-safe:transition-colors motion-safe:duration-150 hover:border-(--tool-border)",
 							)}
 						>
 							<button
 								type="button"
 								onClick={() => navigate(tool.path)}
 								className={clsx(
-									"flex h-full w-full flex-col items-start gap-3 rounded-2xl",
+									"flex h-full w-full flex-col items-start gap-4 rounded-2xl",
 									"text-left",
-									"p-4",
+									"p-5",
 									"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 								)}
 							>
 								<span
 									className={clsx(
-										"flex h-10 w-10 items-center justify-center rounded-xl",
+										"flex h-12 w-12 items-center justify-center rounded-xl",
 										"bg-(--tool-icon) text-(--tool)",
 									)}
 								>
-									<UiIcon name={tool.icon} className="h-5 w-5" />
+									<UiIcon name={tool.icon} className="h-6 w-6" />
 								</span>
 
-								<div className="min-w-0 pr-7">
-									<CardTitle className="text-text! block truncate">{t(tool.label)}</CardTitle>
-									<CaptionText tone="muted" className="mt-1 block leading-5">
-										{t(tool.description)}
-									</CaptionText>
+								<div className="min-w-0 max-w-full">
+									<CardTitle title={t(tool.label)} className="truncate">
+										{t(tool.label)}
+									</CardTitle>
+									<SmallText className="mt-1 leading-5">{t(tool.description)}</SmallText>
 								</div>
 
-								<p
-									className={clsx(
-										"mt-auto w-full truncate",
-										"border-t border-border",
-										"text-xs font-medium text-text",
-										"pt-3",
-									)}
-								>
-									{status[tool.id] ?? "\u00a0"}
-								</p>
+								{status[tool.id] ? (
+									<p
+										title={status[tool.id]}
+										className={clsx(
+											"mt-auto w-full truncate",
+											"border-t border-border",
+											"text-xs font-medium text-text",
+											"pt-3",
+										)}
+									>
+										{status[tool.id]}
+									</p>
+								) : null}
 							</button>
 
 							<Tooltip
@@ -105,12 +108,10 @@ export function ToolsPage() {
 									})}
 									onClick={() => togglePinnedTool(tool.id)}
 									className={clsx(
-										"absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg",
-										"transition-[opacity,color]",
+										"absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-lg pointer-coarse:h-11 pointer-coarse:w-11",
+										"motion-safe:transition-colors hover:bg-text/5",
 										"focus-visible:outline-2 focus-visible:outline-accent",
-										pinned
-											? "text-(--tool)"
-											: "text-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-(--tool)",
+										pinned ? "text-(--tool)" : "text-muted hover:text-(--tool)",
 									)}
 								>
 									<UiIcon name="pin" filled={pinned} className="h-4 w-4" />

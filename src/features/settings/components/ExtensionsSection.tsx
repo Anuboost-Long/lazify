@@ -3,36 +3,43 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 import { useExtensions } from "@/shared/hooks/use-extensions";
 import { CaptionText, SmallText } from "@/shared/typography";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { ExtensionCard } from "./ExtensionCard";
+import { settingsLabels } from "./labels";
 import { SectionLabel } from "./SectionLabel";
+import { SETTINGS_ACTION, SETTINGS_PANEL } from "./settings-layout";
 
 export function ExtensionsSection() {
-	const { t } = useTranslation();
-	const { extensions, loading, busyId, jobs, error, refresh, install, remove, setEnabled } =
-		useExtensions(true);
+	const { t, i18n } = useTranslation();
+	const { extensions, loading, busyId, jobs, error, refresh, install, remove, setEnabled } = useExtensions(true);
 
 	return (
 		<div>
-			<div className="mb-4 flex items-end justify-between gap-4">
-				<div className="min-w-0">
-					<SectionLabel>{t(translation.Extensions.Title)}</SectionLabel>
-					<SmallText className="leading-5">{t(translation.Extensions.Description)}</SmallText>
-				</div>
-
-				<button
-					type="button"
-					disabled={loading}
-					onClick={refresh}
-					className="h-9 shrink-0 rounded-lg border border-border px-3 text-xs text-muted transition-colors hover:border-accent/30 hover:text-text disabled:opacity-40"
-				>
-					{t(loading ? translation.Extensions.Checking : translation.Extensions.CheckForUpdates)}
-				</button>
-			</div>
-
-			{error ? <CaptionText className="mb-2 block !text-danger">{error}</CaptionText> : null}
-
-			<div className="divide-y divide-border rounded-2xl border border-border px-4">
+			<SectionLabel
+				description={t(translation.Extensions.Description)}
+				action={
+					<LabelButton
+						className={SETTINGS_ACTION}
+						disabled={loading}
+						onClick={refresh}
+						label={loading ? translation.Extensions.Checking : translation.Extensions.CheckForUpdates}
+					/>
+				}
+			>
+				{t(translation.Extensions.Title)}
+			</SectionLabel>
+			<div className={SETTINGS_PANEL}>
+				{error ? (
+					<SmallText role="alert" tone="error" className="py-3">
+						{error}
+					</SmallText>
+				) : null}
+				{!extensions.length && !error ? (
+					<SmallText role="status" className="py-3">
+						{loading ? t(translation.Extensions.Checking) : settingsLabels(i18n.language).extensionsEmpty}
+					</SmallText>
+				) : null}
 				{extensions.map((extension) => (
 					<ExtensionCard
 						key={extension.entry.id}

@@ -2,33 +2,35 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import { SmallText } from "@/shared/typography";
+import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 /** Mirrors BlockedPopup in main; kept here so the renderer owns its own shape. */
 export interface BlockedPopup {
-  url: string;
-  sourceUrl: string;
-  kind: "popup" | "redirect";
+	url: string;
+	sourceUrl: string;
+	kind: "popup" | "redirect";
 }
 
 interface BlockedPopupNoticeProps {
-  blocked: BlockedPopup;
-  /** Opens it after all, in a tab, because the user says they meant it. */
-  onOpen: (url: string) => void;
-  /** Trusts the page that asked, so it need not ask again. */
-  onAllowSite: (sourceUrl: string) => void;
-  onDismiss: () => void;
+	blocked: BlockedPopup;
+	/** Opens it after all, in a tab, because the user says they meant it. */
+	onOpen: (url: string) => void;
+	/** Trusts the page that asked, so it need not ask again. */
+	onAllowSite: (sourceUrl: string) => void;
+	onDismiss: () => void;
 }
 
 /** Host and path, enough to tell an ad network from a sign-in page. */
 function shortAddress(raw: string): string {
-  try {
-    const url = new URL(raw);
-    const path = url.pathname === "/" ? "" : url.pathname;
-    return `${url.hostname}${path}`;
-  } catch {
-    return raw;
-  }
+	try {
+		const url = new URL(raw);
+		const path = url.pathname === "/" ? "" : url.pathname;
+		return `${url.hostname}${path}`;
+	} catch {
+		return raw;
+	}
 }
 
 /**
@@ -38,52 +40,38 @@ function shortAddress(raw: string): string {
  * stopped and the user reads one line they can ignore, while the sign-in window
  * a site legitimately needed is a click from opening.
  */
-export function BlockedPopupNotice({
-  blocked,
-  onOpen,
-  onAllowSite,
-  onDismiss
-}: Readonly<BlockedPopupNoticeProps>) {
-  const { t } = useTranslation();
+export function BlockedPopupNotice({ blocked, onOpen, onAllowSite, onDismiss }: Readonly<BlockedPopupNoticeProps>) {
+	const { t } = useTranslation();
 
-  return (
-    <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-      <UiIcon name="shield" className="h-3.5 w-3.5 shrink-0 text-accent" />
+	return (
+		<div className="flex items-center gap-2 border-b border-border bg-soft/50 px-3 py-1.5">
+			<UiIcon name="shield" className="h-3.5 w-3.5 shrink-0 text-muted" />
 
-      <SmallText className="text-text! shrink-0">
-        {t(
-          blocked.kind === "redirect"
-            ? translation.Browser.RedirectBlocked
-            : translation.Browser.PopupBlocked
-        )}
-      </SmallText>
+			<SmallText className="text-text! shrink-0 font-semibold">
+				{t(blocked.kind === "redirect" ? translation.Browser.RedirectBlocked : translation.Browser.PopupBlocked)}
+			</SmallText>
 
-      <SmallText className="text-muted! min-w-0 flex-1 truncate font-mono">
-        {shortAddress(blocked.url)}
-      </SmallText>
+			<SmallText title={blocked.url} className="text-muted! min-w-0 flex-1 truncate font-mono">
+				{shortAddress(blocked.url)}
+			</SmallText>
 
-      <button
-        type="button"
-        onClick={() => onOpen(blocked.url)}
-        className="shrink-0 rounded-lg px-2 py-1 text-[11px] text-accent hover:bg-accent/10"
-      >
-        {t(translation.Browser.PopupBlockedOpen)}
-      </button>
-      <button
-        type="button"
-        onClick={() => onAllowSite(blocked.sourceUrl)}
-        className="shrink-0 rounded-lg px-2 py-1 text-[11px] text-text hover:bg-text/6"
-      >
-        {t(translation.Browser.PopupBlockedAllowSite)}
-      </button>
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label={t(translation.GlobalTerm.Close)}
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-text/6"
-      >
-        <UiIcon name="xmark" className="h-3 w-3" />
-      </button>
-    </div>
-  );
+			<LabelButton
+				label={translation.Browser.PopupBlockedOpen}
+				variant="accent"
+				onClick={() => onOpen(blocked.url)}
+				className="h-auto! border-0! px-2! py-1! text-[11px]! leading-normal!"
+			/>
+			<LabelButton
+				label={translation.Browser.PopupBlockedAllowSite}
+				onClick={() => onAllowSite(blocked.sourceUrl)}
+				className="h-auto! border-0! px-2! py-1! text-[11px]! leading-normal!"
+			/>
+			<IconButton
+				icon="xmark"
+				onClick={onDismiss}
+				aria-label={t(translation.GlobalTerm.Close)}
+				className="size-6 shrink-0 rounded-md!"
+			/>
+		</div>
+	);
 }

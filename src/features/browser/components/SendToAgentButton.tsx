@@ -1,13 +1,15 @@
 import clsx from "clsx";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { PtySession } from "@/shared/types/lazify";
 import { CaptionText, SmallText } from "@/shared/typography";
-import { useCoverGuests } from "@/shared/ui/GuestView";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { Tooltip } from "@/shared/ui/Tooltip";
+
+import { useToolbarPanel } from "../hooks/use-toolbar-panel";
 
 /**
  * Hands the page you are looking at to an agent that is already running.
@@ -19,50 +21,44 @@ import { Tooltip } from "@/shared/ui/Tooltip";
  */
 
 interface SendToAgentButtonProps {
+	/** False while the browser is off-screen. */
+	surfaceVisible: boolean;
 	/** Address of the page in the active tab, or empty on the start page. */
 	url: string;
 	title: string;
 }
 
-export function SendToAgentButton({ url, title }: Readonly<SendToAgentButtonProps>) {
+export function SendToAgentButton({ surfaceVisible, url, title }: Readonly<SendToAgentButtonProps>) {
 	const { t } = useTranslation();
-	const [open, setOpen] = useState(false);
+	const { open, setOpen, rootRef, panelRef } = useToolbarPanel(surfaceVisible);
 	const [agents, setAgents] = useState<PtySession[]>([]);
+	const [listError, setListError] = useState<string | null>(null);
 	const [sentTo, setSentTo] = useState<string | null>(null);
-	const rootRef = useRef<HTMLDivElement | null>(null);
-	const panelRef = useRef<HTMLDivElement | null>(null);
-	useCoverGuests(open, panelRef);
-
-	const loadAgents = useCallback(async () => {
-		const sessions = await globalThis.lazify.listSessions();
-		// Only agents can be typed at; a dev server would just get gibberish.
-		setAgents(sessions.filter((session) => session.isAgent));
-	}, []);
+	const sentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
 	useEffect(() => {
 		if (!open) return;
 
-		void loadAgents();
+		let isCurrent = true;
+		setListError(null);
+		globalThis.lazify
+			.listSessions()
+			.then((sessions) => {
+				// Only agents can be typed at; a dev server would just get gibberish.
+				if (isCurrent) setAgents(sessions.filter((session) => session.isAgent));
+			})
+			.catch((reason: unknown) => {
+				if (!isCurrent) return;
+				setAgents([]);
+				setListError(errorMessage(reason));
+			});
 
-		const onPointerDown = (event: MouseEvent) => {
-			if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-		};
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setOpen(false);
-		};
-
-		// A click in the page beside the panel never reaches this document, only takes its focus.
-		const onBlur = () => setOpen(false);
-
-		document.addEventListener("mousedown", onPointerDown);
-		document.addEventListener("keydown", onKeyDown);
-		globalThis.addEventListener("blur", onBlur);
 		return () => {
-			document.removeEventListener("mousedown", onPointerDown);
-			document.removeEventListener("keydown", onKeyDown);
-			globalThis.removeEventListener("blur", onBlur);
+			isCurrent = false;
 		};
-	}, [open, loadAgents]);
+	}, [open]);
+
+	useEffect(() => () => clearTimeout(sentTimer.current), []);
 
 	const send = (session: PtySession) => {
 		// Trailing space, no newline: the agent sees the address as part of whatever
@@ -70,7 +66,8 @@ export function SendToAgentButton({ url, title }: Readonly<SendToAgentButtonProp
 		globalThis.lazify.ptyWrite(session.runId, `${url} `);
 		setSentTo(session.runId);
 		setOpen(false);
-		setTimeout(() => setSentTo(null), 2000);
+		clearTimeout(sentTimer.current);
+		sentTimer.current = setTimeout(() => setSentTo(null), 2000);
 	};
 
 	const disabled = !url;
@@ -99,18 +96,22 @@ export function SendToAgentButton({ url, title }: Readonly<SendToAgentButtonProp
 				<div
 					ref={panelRef}
 					className={clsx(
-						"absolute right-0 top-9 z-30 w-72 overflow-hidden rounded-2xl",
+						"absolute right-0 top-9 z-30 w-72 max-h-[65vh] overflow-y-auto rounded-xl",
 						"border border-border bg-bg shadow-panel",
 					)}
 				>
 					<div className="border-b border-border px-4 py-2.5">
 						<SmallText className="text-text!">{t(translation.Browser.SendToAgent)}</SmallText>
-						<CaptionText tone="muted" className="mt-0.5 block truncate">
+						<CaptionText tone="muted" title={title || url} className="mt-0.5 block truncate">
 							{title || url}
 						</CaptionText>
 					</div>
 
-					{agents.length === 0 ? (
+					{listError ? (
+						<CaptionText tone="error" role="alert" className="block break-words px-4 py-3">
+							{listError}
+						</CaptionText>
+					) : agents.length === 0 ? (
 						<CaptionText tone="muted" className="block px-4 py-3">
 							{t(translation.Browser.NoAgentsRunning)}
 						</CaptionText>
@@ -121,17 +122,21 @@ export function SendToAgentButton({ url, title }: Readonly<SendToAgentButtonProp
 									key={session.runId}
 									type="button"
 									onClick={() => send(session)}
-									className="flex w-full items-center gap-2 px-4 py-2 text-left hover:bg-text/6"
+									className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left hover:bg-text/6"
 								>
-									<UiIcon name="code" className="h-3.5 w-3.5 shrink-0 text-accent" />
 									<div className="min-w-0 flex-1">
-										<SmallText className="text-text! block truncate">{session.scriptName}</SmallText>
-										<CaptionText tone="muted" className="block truncate text-[10px]!">
+										<SmallText title={session.scriptName} className="text-text! block truncate font-medium">
+											{session.scriptName}
+										</SmallText>
+										<CaptionText tone="muted" title={session.projectName} className="block truncate">
 											{session.projectName}
 										</CaptionText>
 									</div>
 									{session.waiting ? (
-										<span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" />
+										<span
+											aria-hidden
+											className="h-1.5 w-1.5 shrink-0 motion-safe:animate-pulse rounded-full bg-accent"
+										/>
 									) : null}
 								</button>
 							))}

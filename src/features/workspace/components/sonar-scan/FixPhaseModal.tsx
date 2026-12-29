@@ -2,9 +2,11 @@ import clsx from "clsx";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { workspaceLabels } from "@/features/workspace/components/labels";
+import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { ScanFileFindings } from "@/shared/lib/linting";
 import { commonFolder, phaseOptions, planFixPhases } from "@/shared/lib/linting/scan/phase-plan";
-import { translation } from "@/i18n/translation";
 import { CaptionText, MonoText, SectionTitle, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
@@ -33,34 +35,39 @@ export function FixPhaseModal(props: Readonly<FixPhaseModalProps>) {
 	);
 }
 
-function PhaseCard({
-	projectPath,
-	files,
-	onSendPhase,
-	onCreated,
-	onClose,
-}: Readonly<FixPhaseModalProps>) {
-	const { t } = useTranslation();
+function PhaseCard({ projectPath, files, onSendPhase, onCreated, onClose }: Readonly<FixPhaseModalProps>) {
+	const { t, i18n } = useTranslation();
+	const labels = workspaceLabels(i18n.language);
 	const [phaseCount, setPhaseCount] = useState(() => Math.min(3, Math.max(1, files.length)));
 	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
 
 	const options = useMemo(() => phaseOptions(files.length), [files.length]);
 	const phases = useMemo(() => planFixPhases(files, phaseCount), [files, phaseCount]);
 
 	const create = async () => {
 		setBusy(true);
+		setError(null);
 
-		const tasks = await globalThis.lazify
-			.createPhaseTasks({ projectPath, phaseCount })
-			.catch(() => []);
+		try {
+			const tasks = await globalThis.lazify.createPhaseTasks({ projectPath, phaseCount });
 
-		setBusy(false);
-		onCreated(tasks.length);
-		onClose();
+			if (tasks.length === 0) {
+				setError(labels.noTasks);
+				return;
+			}
+
+			onCreated(tasks.length);
+			onClose();
+		} catch (failure) {
+			setError(errorMessage(failure));
+		} finally {
+			setBusy(false);
+		}
 	};
 
 	return (
-		<div className="flex max-h-[80vh] w-[min(620px,92vw)] flex-col overflow-hidden rounded-2xl border border-border bg-bg shadow-2xl">
+		<div className="flex max-h-[80vh] w-[min(620px,92vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg shadow-panel">
 			<header className="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
 				<div className="min-w-0">
 					<SectionTitle>{t(translation.SonarScan.PhaseTitle)}</SectionTitle>
@@ -73,7 +80,7 @@ function PhaseCard({
 					type="button"
 					onClick={onClose}
 					aria-label={t(translation.GlobalTerm.Close)}
-					className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-text/6"
+					className="flex h-8 w-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-text/6"
 				>
 					<UiIcon name="xmark" className="h-4 w-4" />
 				</button>
@@ -92,7 +99,7 @@ function PhaseCard({
 							onClick={() => setPhaseCount(option)}
 							aria-pressed={option === phaseCount}
 							className={clsx(
-								"h-7 w-7 rounded-md text-xs font-semibold tabular-nums transition-colors",
+								"h-7 w-7 pointer-coarse:size-11 rounded-md focus-visible:ring-2 focus-visible:ring-accent text-xs font-semibold tabular-nums transition-colors",
 								option === phaseCount
 									? "bg-accent text-white"
 									: "border border-border text-muted hover:border-accent/40 hover:text-text",
@@ -120,7 +127,11 @@ function PhaseCard({
 									{t(translation.CodeQuality.FindingCount, { count: phase.findingCount })}
 								</span>
 							</SmallText>
-							<MonoText as="span" className="block truncate text-[11px] text-muted!">
+							<MonoText
+								as="span"
+								title={commonFolder(phase.files) || phase.files[0]?.path}
+								className="block truncate text-[11px] text-muted!"
+							>
 								{commonFolder(phase.files) || phase.files[0]?.path}
 							</MonoText>
 						</div>
@@ -139,6 +150,11 @@ function PhaseCard({
 			</div>
 
 			<footer className="flex items-center justify-end gap-2 border-t border-border px-6 py-3">
+				{error ? (
+					<SmallText role="alert" className="mr-auto min-w-0 wrap-anywhere text-error!">
+						{labels.tasksFailed}: {error}
+					</SmallText>
+				) : null}
 				<button
 					type="button"
 					disabled={busy || phases.length === 0}
@@ -147,7 +163,7 @@ function PhaseCard({
 				>
 					<UiIcon
 						name={busy ? "refresh-circle" : "check-circle"}
-						className={clsx("h-3.5 w-3.5", busy && "animate-spin")}
+						className={clsx("h-3.5 w-3.5", busy && "motion-safe:animate-spin")}
 					/>
 					{t(translation.SonarScan.CreateTasks, { count: phases.length })}
 				</button>

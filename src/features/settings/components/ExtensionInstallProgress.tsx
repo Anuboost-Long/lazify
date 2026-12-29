@@ -1,8 +1,8 @@
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
-import type { InstallJob } from "@/shared/lib/extensions";
 import { translation } from "@/i18n/translation";
+import type { InstallJob } from "@/shared/lib/extensions";
 import { CaptionText } from "@/shared/typography";
 
 interface ExtensionInstallProgressProps {
@@ -29,11 +29,11 @@ const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB
 export function ExtensionInstallProgress({ job }: Readonly<ExtensionInstallProgressProps>) {
 	const { t } = useTranslation();
 	const measured = job.stage === "downloading" && job.totalBytes !== null && job.totalBytes > 0;
-	const percent = measured ? Math.round((job.receivedBytes / (job.totalBytes as number)) * 100) : 0;
+	const percent = measured ? Math.min(100, Math.round((job.receivedBytes / (job.totalBytes as number)) * 100)) : 0;
 
 	return (
 		<div className="mt-2">
-			<div className="flex items-baseline justify-between gap-3">
+			<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
 				<CaptionText tone="muted">
 					{t(STAGE_LABEL[job.stage] ?? translation.Extensions.StageQueued)}
 					{measured ? ` ${percent}%` : ""}
@@ -46,12 +46,12 @@ export function ExtensionInstallProgress({ job }: Readonly<ExtensionInstallProgr
 				) : null}
 			</div>
 
-			<div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-bg">
+			<div className="mt-1.5 h-1.5 overflow-hidden bg-border">
 				<div
 					className={clsx(
-						"h-full rounded-full bg-accent",
+						"h-full bg-accent",
 						measured
-							? "transition-[width] duration-200"
+							? "motion-safe:transition-[width] duration-200"
 							: "w-full opacity-40 motion-safe:animate-pulseLine motion-safe:opacity-100",
 					)}
 					style={measured ? { width: `${percent}%` } : undefined}

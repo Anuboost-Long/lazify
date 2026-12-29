@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -8,9 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { balancedRows } from "@/features/home/desktop/widgets/DesktopWidgets";
 import { HomePage } from "@/features/home/pages/HomePage";
-import { useRecentProjects } from "@/shared/hooks/use-recent-projects";
 import type { Task } from "@/shared/lib/tasks/types";
-import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { dismissFailure, failureNotice } from "@/shared/ui/toast/failure-toast";
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -81,8 +79,7 @@ beforeEach(() => {
 		value: new Proxy(
 			{},
 			{
-				get: (_target, name) =>
-					typeof name === "string" && name.startsWith("on") ? () => () => {} : async () => [],
+				get: (_target, name) => (typeof name === "string" && name.startsWith("on") ? () => () => {} : async () => []),
 			},
 		),
 	});
@@ -316,14 +313,6 @@ const task = (id: string, status: Task["status"]): Task => ({
 	completedAt: null,
 });
 
-const project = (name: string, lastSyncedAt: string) =>
-	({
-		id: name,
-		projectName: name,
-		projectPath: `/Users/me/${name}`,
-		lastSyncedAt,
-	}) as SyncedWorkspaceProject;
-
 describe("what home says needs you", () => {
 	it("says nothing under the clock when nothing is waiting", async () => {
 		renderHome(null);
@@ -361,41 +350,12 @@ describe("what home says needs you", () => {
 	});
 });
 
-describe("home shortcuts and recent projects", () => {
+describe("home shortcuts", () => {
 	it("starts a new workflow from its icon", async () => {
 		renderHome(null);
 
 		await userEvent.click(screen.getByRole("button", { name: /sidebar.new_workflow/ }));
 		expect(navigate).toHaveBeenCalledWith("/init-project");
-	});
-
-	it("puts the last opened project first, then the most recently synced", async () => {
-		const { result } = renderHook(() => useRecentProjects());
-		act(() => result.current.rememberProject("/Users/me/old"));
-		const onActiveProjectChange = vi.fn();
-		render(
-			createElement(
-				MemoryRouter,
-				null,
-				createElement(HomePage, {
-					projects: [
-						project("older", "2026-08-01T00:00:00.000Z"),
-						project("old", "2026-07-01T00:00:00.000Z"),
-						project("new", "2026-09-01T00:00:00.000Z"),
-					],
-					activeProjectPath: null,
-					onActiveProjectChange,
-				}),
-			),
-		);
-
-		const recent = screen.getByRole("region", { name: "home.recent_projects" });
-		const names = [...recent.querySelectorAll("button")].map((button) => button.textContent);
-		expect(names).toEqual(["old", "new", "older"]);
-
-		await userEvent.click(screen.getByRole("button", { name: "old" }));
-		expect(onActiveProjectChange).toHaveBeenCalledWith("/Users/me/old");
-		expect(navigate).toHaveBeenCalledWith(`/workspace/project/${encodeURIComponent("/Users/me/old")}`);
 	});
 });
 

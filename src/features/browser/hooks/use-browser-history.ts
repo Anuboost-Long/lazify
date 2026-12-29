@@ -3,6 +3,8 @@ import { useCallback } from "react";
 
 import { uniqueId } from "@/shared/lib/unique-id";
 
+import { saveLocally } from "../lib/save-locally";
+
 /**
  * The browser's visited-pages log, independent of the tab strip.
  *
@@ -28,16 +30,20 @@ function readStoredHistory(): HistoryEntry[] {
 		if (!raw) return [];
 		const parsed = JSON.parse(raw) as HistoryEntry[];
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter(
-			(entry) => typeof entry?.url === "string" && typeof entry?.visitedAt === "number",
-		);
+		return parsed
+			.filter((entry) => typeof entry?.url === "string" && typeof entry?.visitedAt === "number")
+			.map((entry) => ({
+				...entry,
+				id: typeof entry.id === "string" && entry.id ? entry.id : uniqueId("visit"),
+				title: typeof entry.title === "string" ? entry.title : "",
+			}));
 	} catch {
 		return [];
 	}
 }
 
 function persist(entries: HistoryEntry[]) {
-	globalThis.localStorage.setItem(HISTORY_KEY, JSON.stringify(entries));
+	saveLocally(HISTORY_KEY, entries);
 }
 
 const historyAtom = atom<HistoryEntry[]>(readStoredHistory());
@@ -62,10 +68,22 @@ export function useBrowserHistory() {
 				const next =
 					mostRecent && mostRecent.url === url
 						? [{ ...mostRecent, title: title || mostRecent.title, visitedAt: Date.now() }, ...rest]
-						: [{ id: uniqueId("visit"), url, title, visitedAt: Date.now() }, ...current].slice(
-								0,
-								MAX_ENTRIES,
-							);
+						: [{ id: uniqueId("visit"), url, title, visitedAt: Date.now() }, ...current].slice(0, MAX_ENTRIES);
+				persist(next);
+				return next;
+			});
+		},
+		[setHistory],
+	);
+
+	/** Gives the latest visit to `url` the title its page has now. */
+	const retitleVisit = useCallback(
+		(url: string, title: string) => {
+			setHistory((current) => {
+				const latest = current.find((entry) => entry.url === url);
+				if (!latest || !title || latest.title === title) return current;
+
+				const next = current.map((entry) => (entry === latest ? { ...entry, title } : entry));
 				persist(next);
 				return next;
 			});
@@ -89,5 +107,5 @@ export function useBrowserHistory() {
 		setHistory([]);
 	}, [setHistory]);
 
-	return { history, recordVisit, removeEntry, clearHistory };
+	return { history, recordVisit, retitleVisit, removeEntry, clearHistory };
 }

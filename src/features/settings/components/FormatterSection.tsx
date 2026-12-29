@@ -2,15 +2,18 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { FormatterDefaults } from "@/shared/lib/formatting";
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { useFormatterSettings } from "@/shared/hooks/use-formatter";
+import type { FormatterDefaults } from "@/shared/lib/formatting";
 import { MonoText, SmallText } from "@/shared/typography";
 import { useHighlightedLines } from "@/shared/ui/code/CodeText";
 
+import { settingsLabels } from "./labels";
 import { SectionLabel } from "./SectionLabel";
 import { SelectChip } from "./SelectChip";
 import { SettingRow } from "./SettingRow";
+import { SETTINGS_PANEL } from "./settings-layout";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 /** A width or an indent, stepped rather than typed — both have a sane range. */
@@ -33,9 +36,7 @@ function StepNumber({
 	const set = (next: number) => onChange(Math.min(max, Math.max(min, next)));
 
 	return (
-		<div
-			className={clsx("flex items-center gap-1 rounded-lg border border-border bg-bg", "h-9 px-1")}
-		>
+		<div className={clsx("flex items-center gap-1 rounded-lg border border-border bg-bg", "min-h-9 px-1")}>
 			<button
 				type="button"
 				aria-label={`${t(translation.GlobalTerm.Decrease)} ${label}`}
@@ -71,8 +72,9 @@ function StepNumber({
 
 /** The fallback rules, applied to a snippet, so a change is visible not described. */
 function SamplePreview({ defaults }: Readonly<{ defaults: FormatterDefaults }>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const [code, setCode] = useState("");
+	const [problem, setProblem] = useState<string | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -80,9 +82,13 @@ function SamplePreview({ defaults }: Readonly<{ defaults: FormatterDefaults }>) 
 		void globalThis.lazify
 			.formatSample(defaults)
 			.then((next) => {
-				if (!cancelled) setCode(next);
+				if (cancelled) return;
+				setCode(next);
+				setProblem(null);
 			})
-			.catch(() => undefined);
+			.catch((error: unknown) => {
+				if (!cancelled) setProblem(errorMessage(error));
+			});
 
 		return () => {
 			cancelled = true;
@@ -95,7 +101,7 @@ function SamplePreview({ defaults }: Readonly<{ defaults: FormatterDefaults }>) 
 	const indent = defaults.useTabs ? "tab" : `${defaults.tabWidth}sp`;
 
 	return (
-		<div className="overflow-hidden rounded-2xl border border-border bg-terminal">
+		<div className="overflow-hidden rounded-xl border border-border bg-terminal">
 			<div className="flex items-center justify-between border-b border-border px-4 py-2">
 				<SmallText as="span" className="text-muted!">
 					{t(translation.Settings.FormatPreview)}
@@ -105,45 +111,49 @@ function SamplePreview({ defaults }: Readonly<{ defaults: FormatterDefaults }>) 
 				</MonoText>
 			</div>
 
-			<pre className="overflow-x-auto px-4 py-3">
-				<code className="block font-mono text-[12.5px] leading-[1.6]">
-					{numbered.map(({ number, line }) => (
-						<span key={number} className="block whitespace-pre">
-							{line}
-						</span>
-					))}
-				</code>
-			</pre>
+			{problem ? (
+				<SmallText role="alert" tone="error" className="px-4 py-3">
+					{settingsLabels(i18n.language).previewFailed} — {problem}
+				</SmallText>
+			) : (
+				<pre className="overflow-x-auto px-4 py-3">
+					<code className="block font-mono text-[12.5px] leading-[1.6]">
+						{numbered.map(({ number, line }) => (
+							<span key={number} className="block whitespace-pre">
+								{line}
+							</span>
+						))}
+					</code>
+				</pre>
+			)}
 		</div>
 	);
 }
 
 export function FormatterSection() {
-	const { t } = useTranslation();
-	const { mode, organizeImports, defaults, setMode, setOrganizeImports, setDefaults } =
-		useFormatterSettings();
+	const { t, i18n } = useTranslation();
+	const copy = settingsLabels(i18n.language);
+	const { mode, organizeImports, defaults, setMode, setOrganizeImports, setDefaults } = useFormatterSettings();
 
 	if (!defaults) return null;
 
 	const automatic = mode === "auto";
 
 	return (
-		<div className="flex flex-col gap-8">
+		<div className="flex flex-col gap-6">
 			<div>
 				<SectionLabel>{t(translation.Settings.FormatWhen)}</SectionLabel>
-				<div className={clsx("rounded-2xl border border-border bg-soft", "divide-y divide-border")}>
-					<div className="px-5">
+				<div className={SETTINGS_PANEL}>
+					<div>
 						<SettingRow
 							label={t(translation.Settings.FormatAuto)}
-							description={t(
-								automatic ? translation.Settings.FormatAutoDesc : translation.Settings.FormatManualDesc,
-							)}
+							description={t(automatic ? translation.Settings.FormatAutoDesc : translation.Settings.FormatManualDesc)}
 						>
 							<ToggleSwitch enabled={automatic} onChange={(next) => setMode(next ? "auto" : "manual")} />
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
+					<div>
 						<SettingRow
 							label={t(translation.Settings.FormatOrganizeImports)}
 							description={t(translation.Settings.FormatOrganizeImportsDesc)}
@@ -155,14 +165,13 @@ export function FormatterSection() {
 			</div>
 
 			<div>
-				<SectionLabel>{t(translation.Settings.FormatDefaults)}</SectionLabel>
-				<SmallText className="text-muted! -mt-2 mb-4 block">
-					{t(translation.Settings.FormatDefaultsDesc)}
-				</SmallText>
+				<SectionLabel description={t(translation.Settings.FormatDefaultsDesc)}>
+					{t(translation.Settings.FormatDefaults)}
+				</SectionLabel>
 
-				<div className={clsx("rounded-2xl border border-border bg-soft", "divide-y divide-border")}>
-					<div className="px-5">
-						<SettingRow label={t(translation.Settings.FormatPrintWidth)}>
+				<div className={SETTINGS_PANEL}>
+					<div>
+						<SettingRow label={t(translation.Settings.FormatPrintWidth)} description={copy.printWidth}>
 							<StepNumber
 								label={t(translation.Settings.FormatPrintWidth)}
 								value={defaults.printWidth}
@@ -174,8 +183,8 @@ export function FormatterSection() {
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
-						<SettingRow label={t(translation.Settings.FormatTabWidth)}>
+					<div>
+						<SettingRow label={t(translation.Settings.FormatTabWidth)} description={copy.tabWidth}>
 							<StepNumber
 								label={t(translation.Settings.FormatTabWidth)}
 								value={defaults.tabWidth}
@@ -187,28 +196,25 @@ export function FormatterSection() {
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
+					<div>
 						<SettingRow label={t(translation.Settings.FormatUseTabs)}>
 							<ToggleSwitch enabled={defaults.useTabs} onChange={(useTabs) => setDefaults({ useTabs })} />
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
+					<div>
 						<SettingRow label={t(translation.Settings.FormatSemi)}>
 							<ToggleSwitch enabled={defaults.semi} onChange={(semi) => setDefaults({ semi })} />
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
+					<div>
 						<SettingRow label={t(translation.Settings.FormatSingleQuote)}>
-							<ToggleSwitch
-								enabled={defaults.singleQuote}
-								onChange={(singleQuote) => setDefaults({ singleQuote })}
-							/>
+							<ToggleSwitch enabled={defaults.singleQuote} onChange={(singleQuote) => setDefaults({ singleQuote })} />
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
+					<div>
 						<SettingRow label={t(translation.Settings.FormatBracketSpacing)}>
 							<ToggleSwitch
 								enabled={defaults.bracketSpacing}
@@ -217,8 +223,8 @@ export function FormatterSection() {
 						</SettingRow>
 					</div>
 
-					<div className="px-5">
-						<SettingRow label={t(translation.Settings.FormatTrailingComma)}>
+					<div>
+						<SettingRow label={t(translation.Settings.FormatTrailingComma)} description={copy.trailingComma}>
 							<SelectChip
 								value={defaults.trailingComma}
 								onChange={(id) => setDefaults({ trailingComma: id as FormatterDefaults["trailingComma"] })}

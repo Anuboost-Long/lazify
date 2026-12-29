@@ -1,14 +1,7 @@
-import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import {
-	BodyText,
-	CaptionText,
-	OverlineText,
-	PageTitle,
-	SectionTitle,
-} from "@/shared/typography";
+import { BodyText, CardTitle, OverlineText, SmallText, SectionTitle } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import type { LegalBlock, LegalDocument } from "../content/types";
@@ -42,52 +35,35 @@ export function LegalDocumentView({ doc }: Readonly<LegalDocumentViewProps>) {
 	}));
 
 	return (
-		<div className="mx-auto grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
-			<article className="min-w-0">
-				{/* Hero header */}
-				<header className="rounded-shell border border-border bg-soft p-8 shadow-panel">
-					<div className="flex items-center gap-3">
-						<span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-border bg-bg text-accent">
-							<UiIcon name={doc.icon} className="h-5 w-5" />
-						</span>
+		<div className="mx-auto grid max-w-[40rem] gap-6 @3xl:max-w-none @3xl:grid-cols-[minmax(0,1fr)_14rem]">
+			<article className="min-w-0 rounded-xl border border-border bg-soft/50 p-4 wrap-anywhere @lg:p-6 @4xl:p-8">
+				<header className="border-b border-border pb-6">
+					<div className="flex items-center gap-2 text-muted">
+						<UiIcon name={doc.icon} className="size-4 shrink-0" />
 						<OverlineText>{t(translation.Settings.Legal)}</OverlineText>
 					</div>
-
-					<PageTitle className="mt-5">{t(doc.titleKey)}</PageTitle>
-
-					<span className="mt-4 inline-flex items-center gap-2 rounded-full border border-border bg-bg px-3 py-1">
-						<span className="h-1.5 w-1.5 rounded-full bg-accent" />
-						<CaptionText as="span" tone="muted">
-							Effective {doc.effectiveDate}
-						</CaptionText>
-					</span>
-
-					<BodyText className="mt-5 max-w-2xl text-[15px] leading-7">{doc.summary}</BodyText>
+					<SectionTitle as="h2" className="mt-3 text-balance">
+						{t(doc.titleKey)}
+					</SectionTitle>
+					<SmallText className="mt-1">Effective {doc.effectiveDate}</SmallText>
+					<BodyText className="mt-4 leading-6">{doc.summary}</BodyText>
 				</header>
 
-				{/* Body */}
-				<div className="mt-6 rounded-shell border border-border bg-soft p-8 shadow-panel">
-					{sections.map((section, index) => (
-						<section
-							key={section.id}
-							id={section.id}
-							className={clsx("scroll-mt-4", index > 0 && "mt-8 border-t border-border pt-8")}
-						>
-							<SectionTitle>{section.heading}</SectionTitle>
-							<div className="mt-3 flex flex-col gap-3">
+				<div className="mt-6 space-y-7">
+					{sections.map((section) => (
+						<section key={section.id} id={section.id} className="scroll-mt-4">
+							<CardTitle as="h3">{section.heading}</CardTitle>
+							<div className="mt-2 flex flex-col gap-3">
 								{section.blocks.map((block) =>
 									block.kind === "paragraph" ? (
-										<BodyText key={blockKey(block)} tone="muted" className="leading-7">
+										<BodyText key={blockKey(block)} className="leading-6">
 											{block.text}
 										</BodyText>
 									) : (
-										<ul
-											key={blockKey(block)}
-											className="ml-5 flex list-disc flex-col gap-2 marker:text-muted"
-										>
+										<ul key={blockKey(block)} className="list-disc space-y-2 pl-5 text-sm leading-6 marker:text-muted">
 											{block.items.map((item) => (
-												<li key={item}>
-													<BodyText as="span" tone="muted" className="leading-7">
+												<li key={item} className="pl-1">
+													<BodyText as="span" className="leading-6">
 														{item}
 													</BodyText>
 												</li>
@@ -102,17 +78,19 @@ export function LegalDocumentView({ doc }: Readonly<LegalDocumentViewProps>) {
 			</article>
 
 			{/* Contents rail */}
-			<aside className="hidden lg:block">
-				<nav className="sticky top-4 flex flex-col gap-0.5">
-					<OverlineText className="px-3 pb-2">On this page</OverlineText>
+			<aside className="hidden @3xl:block">
+				<nav className="sticky top-4 flex max-h-[calc(100dvh-8rem)] flex-col gap-0.5 overflow-y-auto p-1">
+					<OverlineText className="px-2 pb-2">On this page</OverlineText>
 					{sections.map((section) => (
 						<button
 							key={section.id}
 							type="button"
 							onClick={() => scrollToSection(section.id)}
-							className="rounded-lg px-3 py-1.5 text-left text-sm text-muted transition-colors hover:bg-soft hover:text-text"
+							className="shrink-0 rounded-md px-2 py-1.5 text-left text-muted underline-offset-4 hover:bg-soft hover:text-text hover:underline focus-visible:text-text focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11"
 						>
-							{section.heading}
+							<SmallText as="span" tone="inherit" className="leading-5">
+								{section.heading}
+							</SmallText>
 						</button>
 					))}
 				</nav>

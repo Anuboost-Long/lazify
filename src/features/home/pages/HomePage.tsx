@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
-import type { Task, TaskStatus } from "@/shared/lib/tasks/types";
 import { appRoute, getAgentsRoute, getWorkspaceProjectRoute } from "@/app/app-routes";
 import { translation } from "@/i18n/translation";
-import { sortByRecentlyOpened, useRecentProjects } from "@/shared/hooks/use-recent-projects";
+import type { Task, TaskInput, TaskStatus } from "@/shared/lib/tasks/types";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { ProjectPickerModal } from "@/shared/ui/project-picker/ProjectPickerModal";
 import { reportFailure } from "@/shared/ui/toast/failure-toast";
@@ -18,17 +17,12 @@ import { TaskDetailModal } from "../../tasks/components/TaskDetailModal";
 import { HomeAttention } from "../components/HomeAttention";
 import { LiveAgentPanel } from "../components/LiveAgentPanel";
 import { ProjectsPanel } from "../components/ProjectsPanel";
-import { RecentProjects } from "../components/RecentProjects";
 import { TasksPanel, type TaskFilter } from "../components/TasksPanel";
 import { WatchAgentsModal } from "../components/WatchAgentsModal";
 import { HomeDesktop, type DesktopShortcut, type DesktopWindowTitle } from "../desktop/HomeDesktop";
 import { CustomizePanel } from "../desktop/personalize/CustomizePanel";
-import {
-	agentRunId,
-	agentWindowId,
-	type DesktopWindowId,
-	type FixedWindowId,
-} from "../desktop/windows/window-frame";
+import { agentRunId, agentWindowId, type DesktopWindowId, type FixedWindowId } from "../desktop/windows/window-frame";
+import { homeLabels } from "../labels";
 
 interface HomePageProps {
 	projects: SyncedWorkspaceProject[];
@@ -42,8 +36,6 @@ const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
 	done: "todo",
 };
 
-const RECENT_SHOWN = 4;
-
 /**
  * Where the app opens: a clock, a few icons, and nothing else until you ask.
  *
@@ -51,16 +43,11 @@ const RECENT_SHOWN = 4;
  * they always were, moved inside windows you open, move and close. What the
  * screen says when you have not asked for anything is the time.
  */
-export function HomePage({
-	projects,
-	activeProjectPath,
-	onActiveProjectChange,
-}: Readonly<HomePageProps>) {
-	const { t } = useTranslation();
+export function HomePage({ projects, activeProjectPath, onActiveProjectChange }: Readonly<HomePageProps>) {
+	const { t, i18n } = useTranslation();
 	const navigate = useNavigate();
 	const { presets } = usePromptPresets();
 	const { sessions: liveAgents } = useLiveAgentSessions();
-	const { recent } = useRecentProjects();
 
 	const [tasks, setTasks] = useState<Task[]>([]);
 	const [watchChoice, setWatchChoice] = useState(false);
@@ -76,10 +63,16 @@ export function HomePage({
 
 	const clearWindowRequest = useCallback(() => setRequestedWindow(null), []);
 
+	const latestRefresh = useRef(0);
 	const refresh = useCallback(async () => {
+		latestRefresh.current += 1;
+		const asked = latestRefresh.current;
+
 		try {
-			setTasks(await globalThis.lazify.listAllTasks());
+			const listed = await globalThis.lazify.listAllTasks();
+			if (asked === latestRefresh.current) setTasks(listed);
 		} catch {
+			if (asked !== latestRefresh.current) return;
 			reportFailure(translation.Home.TasksNotLoaded, translation.Home.TasksNotLoadedDesc);
 		}
 	}, []);
@@ -97,25 +90,64 @@ export function HomePage({
 		[projects],
 	);
 
-	const shown = filter === "open" ? tasks.filter((task) => task.status !== "done") : tasks;
+	/** The active project can be one that was removed from the workspace since. */
+	const listedProjectPath = activeProjectPath && activeProjectPath in projectNames ? activeProjectPath : null;
 
-	const recentProjects = sortByRecentlyOpened(projects, recent).slice(0, RECENT_SHOWN);
+	const shown = filter === "open" ? tasks.filter((task) => task.status !== "done") : tasks;
 
 	const openProject = (projectPath: string) => {
 		onActiveProjectChange(projectPath);
 		navigate(getWorkspaceProjectRoute(projectPath));
 	};
 
-	const cycle = async (task: Task) => {
-		await globalThis.lazify.setTaskStatus(task.id, NEXT_STATUS[task.status]);
+	const reportNotSaved = () => {
+		const labels = homeLabels(i18n.resolvedLanguage);
+		reportFailure(labels.taskNotSaved, labels.taskNotSavedDesc);
+	};
+
+	/** Waits for a change to a task, says so if it was not made, and asks for the list again. */
+	const settle = async (change: Promise<boolean>) => {
+		const changed = await change.catch(() => false);
+		if (!changed) reportNotSaved();
 		await refresh();
+		return changed;
+	};
+
+	const cycle = (task: Task) => settle(globalThis.lazify.setTaskStatus(task.id, NEXT_STATUS[task.status]));
+
+	const setOpenedStatus = async (task: Task, status: TaskStatus) => {
+		const show = (next: TaskStatus) =>
+			setEditor((current) =>
+				current?.task?.id === task.id ? { ...current, task: { ...current.task, status: next } } : current,
+			);
+
+		show(status);
+		if (!(await settle(globalThis.lazify.setTaskStatus(task.id, status)))) show(task.status);
+	};
+
+	const creating = useRef<typeof editor>(null);
+	const createTask = async (input: TaskInput): Promise<boolean> => {
+		if (creating.current === editor) return false;
+		creating.current = editor;
+
+		try {
+			const created = await globalThis.lazify.createTask(input);
+			// Saved for the first time: the pane stays open on the task that now
+			// exists, so its status, history and agents are there to use.
+			setEditor((current) => (current === editor ? { task: created, projectPath: created.projectPath } : current));
+			void refresh();
+			return true;
+		} catch {
+			creating.current = null;
+			reportNotSaved();
+			return false;
+		}
 	};
 
 	const removeTask = async (task: Task) => {
 		setDeleting(null);
-		await globalThis.lazify.deleteTask(task.id);
-		setEditor((current) => (current?.task?.id === task.id ? null : current));
-		await refresh();
+		if (await settle(globalThis.lazify.deleteTask(task.id)))
+			setEditor((current) => (current?.task?.id === task.id ? null : current));
 	};
 
 	const startNewTask = () => {
@@ -124,7 +156,7 @@ export function HomePage({
 			return;
 		}
 
-		if (activeProjectPath) setEditor({ task: null, projectPath: activeProjectPath });
+		if (listedProjectPath) setEditor({ task: null, projectPath: listedProjectPath });
 		else setPickingProject(true);
 	};
 
@@ -133,8 +165,7 @@ export function HomePage({
 		navigate(getAgentsRoute(projectPath));
 	};
 
-	const leaveForAgents = () =>
-		activeProjectPath ? openAgents(activeProjectPath) : navigate(appRoute.agents);
+	const leaveForAgents = () => (activeProjectPath ? openAgents(activeProjectPath) : navigate(appRoute.agents));
 
 	const startAgents = () => {
 		if (liveAgents.length === 0) {
@@ -161,7 +192,7 @@ export function HomePage({
 		{
 			id: "agents",
 			label: t(translation.Navigation.Agents),
-			icon: "code",
+			icon: "radar",
 			onSelect: startAgents,
 		},
 		{
@@ -256,14 +287,13 @@ export function HomePage({
 						onOpenTasks={() => setRequestedWindow("tasks")}
 					/>
 				}
-				recentProjects={<RecentProjects projects={recentProjects} onOpenProject={openProject} />}
 				widgetData={{
 					openTasks: tasks.filter((task) => task.status !== "done").length,
 					doneTasks: tasks.filter((task) => task.status === "done").length,
-					projectCount: projects.length,
+					activeProjectName: listedProjectPath ? projectNames[listedProjectPath] : undefined,
 					runningAgents: liveAgents.length,
 					waitingAgents: liveAgents.filter((session) => session.waiting).length,
-					activeProjectPath,
+					activeProjectPath: listedProjectPath,
 				}}
 				onOpenAgents={startAgents}
 				onOpenProject={(projectPath) => navigate(getWorkspaceProjectRoute(projectPath))}
@@ -291,30 +321,24 @@ export function HomePage({
 				task={opened}
 				projects={projects}
 				projectPath={editor?.projectPath ?? ""}
-				projectName={
-					editor ? (projectNames[editor.projectPath] ?? editor.projectPath.split("/").at(-1) ?? "") : ""
-				}
+				projectName={editor ? (projectNames[editor.projectPath] ?? editor.projectPath.split("/").at(-1) ?? "") : ""}
 				presets={presets}
 				onSetStatus={(status) => {
 					if (!editor?.task) return;
-					void globalThis.lazify.setTaskStatus(editor.task.id, status).then(refresh);
-					setEditor({ ...editor, task: { ...editor.task, status } });
+					void setOpenedStatus(editor.task, status);
 				}}
 				onDeleteTask={() => setDeleting(opened)}
 				onSaveTask={(input) => {
-					if (!editor) return;
+					if (!editor) return Promise.resolve(false);
 
 					if (editor.task) {
-						void globalThis.lazify.updateTask(editor.task.id, input).then(refresh);
-						return;
+						const saved = settle(globalThis.lazify.updateTask(editor.task.id, input));
+						// A later status change reloads the pane from this task, which must not bring the old text back.
+						setEditor({ ...editor, task: { ...editor.task, ...input } });
+						return saved;
 					}
 
-					// Saved for the first time: the pane stays open on the task that now
-					// exists, so its status, history and agents are there to use.
-					void globalThis.lazify.createTask(input).then((created) => {
-						setEditor({ task: created, projectPath: created.projectPath });
-						void refresh();
-					});
+					return createTask(input);
 				}}
 				onSent={() => {
 					setEditor(null);

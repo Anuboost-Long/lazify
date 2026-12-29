@@ -1,13 +1,15 @@
 import clsx from "clsx";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { DateFormatId } from "@/features/settings/components/settings-config";
 import { translation } from "@/i18n/translation";
 import { formatDate, formatTime, useDateTimeFormat } from "@/shared/hooks/use-date-time-format";
-import type { DateFormatId } from "@/features/settings/components/settings-config";
 import { CaptionText, CardTitle, SmallText } from "@/shared/typography";
 import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
+
 import { useBrowserHistory, type HistoryEntry } from "../hooks/use-browser-history";
 import { tabLabel } from "../lib/browser-url";
 
@@ -28,8 +30,7 @@ function groupByDay(
 	for (const entry of entries) {
 		const visited = new Date(entry.visitedAt);
 		const dayKey = visited.toDateString();
-		const label =
-			dayKey === today ? "today" : dayKey === yesterday ? "yesterday" : formatDate(visited, dateFormat);
+		const label = dayKey === today ? "today" : dayKey === yesterday ? "yesterday" : formatDate(visited, dateFormat);
 
 		const current = groups.at(-1);
 		if (current?.label === label) current.entries.push(entry);
@@ -40,6 +41,8 @@ function groupByDay(
 }
 
 interface HistoryPageProps {
+	/** False while the browser is off-screen. */
+	surfaceVisible: boolean;
 	/** Closes the history tab without acting on anything. */
 	onClose: () => void;
 	/** Opens the entry's address as a new tab. */
@@ -54,26 +57,19 @@ interface HistoryPageProps {
  * active guest is reliably visible. A tab with no guest at all — the same
  * trick the start page uses — sidesteps that entirely.
  */
-export function HistoryPage({ onClose, onOpenUrl }: Readonly<HistoryPageProps>) {
+export function HistoryPage({ surfaceVisible, onClose, onOpenUrl }: Readonly<HistoryPageProps>) {
 	const { t } = useTranslation();
 	const { dateFormat, timeFormat } = useDateTimeFormat();
 	const { history, removeEntry, clearHistory } = useBrowserHistory();
 	const [query, setQuery] = useState("");
 
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") onClose();
-		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => document.removeEventListener("keydown", onKeyDown);
-	}, [onClose]);
+	useEscapeLayer(surfaceVisible, onClose);
 
 	const filtered = useMemo(() => {
 		const needle = query.trim().toLowerCase();
 		if (!needle) return history;
 		return history.filter(
-			(entry) =>
-				entry.title.toLowerCase().includes(needle) || entry.url.toLowerCase().includes(needle),
+			(entry) => entry.title.toLowerCase().includes(needle) || entry.url.toLowerCase().includes(needle),
 		);
 	}, [history, query]);
 
@@ -96,11 +92,11 @@ export function HistoryPage({ onClose, onOpenUrl }: Readonly<HistoryPageProps>) 
 				<IconButton icon="arrow-left" title={t(translation.GlobalTerm.Back)} onClick={onClose} />
 				<CardTitle className="text-base">{t(translation.Browser.History)}</CardTitle>
 
-				<div className="ml-auto flex items-center gap-2">
+				<div className="ml-auto flex min-w-0 items-center gap-2">
 					<div
 						className={clsx(
-							"flex items-center gap-2 rounded-lg border bg-soft px-3 py-1.5",
-							"border-black/6 dark:border-white/6",
+							"flex min-w-0 items-center gap-2 rounded-lg border bg-soft/50 px-3 py-1.5",
+							"border-border focus-within:border-accent",
 						)}
 					>
 						<UiIcon name="search" className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -111,54 +107,40 @@ export function HistoryPage({ onClose, onOpenUrl }: Readonly<HistoryPageProps>) 
 							placeholder={t(translation.Browser.HistorySearchPlaceholder)}
 							aria-label={t(translation.Browser.HistorySearchPlaceholder)}
 							spellCheck={false}
-							className="w-56 bg-transparent text-[12px] text-text outline-hidden placeholder:text-muted"
+							className="w-56 min-w-0 bg-transparent text-[12px] text-text outline-hidden placeholder:text-muted"
 						/>
 					</div>
 					{history.length > 0 ? (
-						<IconButton
-							icon="trash"
-							title={t(translation.Browser.HistoryClear)}
-							onClick={clearHistory}
-						/>
+						<IconButton icon="trash" title={t(translation.Browser.HistoryClear)} onClick={clearHistory} />
 					) : null}
 				</div>
 			</div>
 
 			<div className="mx-auto w-full max-w-2xl flex-1 px-6 py-6">
 				{filtered.length === 0 ? (
-					<CaptionText tone="muted" className="block py-16 text-center">
-						{t(
-							history.length === 0
-								? translation.Browser.HistoryEmpty
-								: translation.Browser.HistoryNoResults,
-						)}
+					<CaptionText tone="muted" className="block rounded-xl border border-border bg-soft/50 p-4">
+						{t(history.length === 0 ? translation.Browser.HistoryEmpty : translation.Browser.HistoryNoResults)}
 					</CaptionText>
 				) : (
 					groups.map((group) => (
 						<div key={group.label} className="mb-6 last:mb-0">
-							<SmallText className="text-muted! mb-2 block font-medium">
-								{groupLabel(group.label)}
-							</SmallText>
+							<SmallText className="text-muted! mb-2 block font-medium">{groupLabel(group.label)}</SmallText>
 
-							<div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border">
+							<div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-soft/50">
 								{group.entries.map((entry) => (
-									<div
-										key={entry.id}
-										className="group flex items-center gap-3 px-4 py-2.5 hover:bg-text/4"
-									>
-										<CaptionText tone="muted" className="w-16 shrink-0 text-[11px]!">
+									<div key={entry.id} className="group flex items-center gap-3 px-4 py-2.5 hover:bg-text/4">
+										<CaptionText tone="muted" className="order-1 w-16 shrink-0 text-right tabular-nums">
 											{formatTime(new Date(entry.visitedAt), timeFormat)}
 										</CaptionText>
-										<UiIcon name="globe" className="h-3.5 w-3.5 shrink-0 text-muted" />
-										<button
-											type="button"
-											onClick={() => onOpenUrl(entry.url)}
-											className="min-w-0 flex-1 text-left"
-										>
-											<SmallText className="text-text! block truncate">
+
+										<button type="button" onClick={() => onOpenUrl(entry.url)} className="min-w-0 flex-1 text-left">
+											<SmallText
+												title={entry.title || tabLabel(entry.url)}
+												className="text-text! block truncate font-medium"
+											>
 												{entry.title || tabLabel(entry.url)}
 											</SmallText>
-											<CaptionText tone="muted" className="block truncate text-[10px]!">
+											<CaptionText title={entry.url} tone="muted" className="block truncate">
 												{entry.url}
 											</CaptionText>
 										</button>
@@ -166,7 +148,7 @@ export function HistoryPage({ onClose, onOpenUrl }: Readonly<HistoryPageProps>) 
 											icon="xmark"
 											title={t(translation.Browser.HistoryRemove)}
 											onClick={() => removeEntry(entry.id)}
-											className="shrink-0 opacity-0 group-hover:opacity-100"
+											className="order-2 shrink-0 rounded-md! pointer-coarse:size-11"
 										/>
 									</div>
 								))}

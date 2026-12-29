@@ -2,13 +2,11 @@ import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import type { AuditSeverity, NpmAuditResult } from "@/shared/types/lazify";
-import { PillText } from "@/shared/typography";
+import { SmallText } from "@/shared/typography";
 
 import { SEVERITY_LABEL, SEVERITY_PILL } from "./audit-severity";
 
-export function AuditSeveritySummary({
-	counts,
-}: Readonly<{ counts: NpmAuditResult["metadata"]["vulnerabilities"] }>) {
+export function AuditSeveritySummary({ counts }: Readonly<{ counts: NpmAuditResult["metadata"]["vulnerabilities"] }>) {
 	const { t } = useTranslation();
 	const severities: AuditSeverity[] = ["critical", "high", "moderate", "low", "info"];
 	const active = severities.filter((s) => counts[s] > 0);
@@ -17,16 +15,9 @@ export function AuditSeveritySummary({
 	return (
 		<div className="flex flex-wrap gap-1.5">
 			{active.map((s) => (
-				<PillText
-					key={s}
-					as="span"
-					className={clsx(
-						"rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-						SEVERITY_PILL[s],
-					)}
-				>
+				<SmallText key={s} as="span" className={clsx("rounded-md px-1.5 py-0.5 text-xs font-medium", SEVERITY_PILL[s])}>
 					{counts[s]} {t(SEVERITY_LABEL[s])}
-				</PillText>
+				</SmallText>
 			))}
 		</div>
 	);

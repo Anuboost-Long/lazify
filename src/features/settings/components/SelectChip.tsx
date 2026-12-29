@@ -26,15 +26,19 @@ export function SelectChip({ options, value, onChange }: Readonly<SelectChipProp
 	}
 
 	return (
-		<div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-bg p-1">
+		<div className="flex flex-wrap items-center gap-1 bg-bg p-1 rounded-lg">
 			{options.map((option) => (
 				<button
 					key={option.id}
+					title={option.label}
+					aria-pressed={selected === option.id}
 					type="button"
 					onClick={() => handleSelect(option.id)}
 					className={clsx(
-						"rounded-xl px-3 py-1 text-xs whitespace-nowrap font-semibold transition-all duration-100",
-						selected === option.id ? "bg-accentSoft text-accent" : "text-muted hover:text-text",
+						"min-h-7 max-w-full truncate rounded-md px-3 py-1 text-xs whitespace-nowrap font-semibold transition-colors duration-100",
+						selected === option.id
+							? "bg-accentSoft text-accent ring-1 ring-inset ring-accent/30"
+							: "text-muted hover:text-text",
 					)}
 				>
 					{option.label}

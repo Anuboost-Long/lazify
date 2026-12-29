@@ -3,8 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { AuditSeverity, NpmAuditResult, NpmOutdatedResult } from "@/shared/types/lazify";
-import { BodyText, PillText } from "@/shared/typography";
+import { BodyText, SmallText } from "@/shared/typography";
 import { CopyButton } from "@/shared/ui/CopyButton";
 import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
@@ -14,10 +15,11 @@ import type { TabItem } from "@/shared/ui/tabs/TabBar";
 import { buildAuditMarkdown, buildUpgradeMarkdown, groupByFix } from "./health/audit-markdown";
 import { AuditFixGroup } from "./health/AuditFixGroup";
 import { AuditSeveritySummary } from "./health/AuditSeveritySummary";
-import { SCORE_ICON, SCORE_LABEL, SCORE_STYLES, computeScore, isBehindRange } from "./health/health-score";
+import { SCORE_LABEL, SCORE_STYLES, computeScore, isBehindRange } from "./health/health-score";
 import { MajorAvailableList } from "./health/MajorAvailableList";
 import { OutdatedRow } from "./health/OutdatedRow";
 import { SectionEmpty } from "./health/SectionEmpty";
+import { PaneHeader } from "./PaneHeader";
 
 interface HealthPaneProps {
 	projectPath: string;
@@ -38,22 +40,16 @@ function OutdatedPill({ checked, count }: Readonly<{ checked: boolean; count: nu
 
 	if (count === 0) {
 		return (
-			<PillText
-				as="span"
-				className="rounded-full border border-accent/20 bg-accent/8 px-2.5 py-0.5 text-[10px] font-semibold text-accent"
-			>
+			<SmallText as="span" className="text-xs font-semibold text-muted">
 				{t(translation.HealthPane.OutdatedNone)}
-			</PillText>
+			</SmallText>
 		);
 	}
 
 	return (
-		<PillText
-			as="span"
-			className="rounded-full border border-warning/25 bg-warning/10 px-2.5 py-0.5 text-[10px] font-semibold text-warning"
-		>
+		<SmallText as="span" className="text-xs font-semibold text-warning">
 			{t(count === 1 ? translation.HealthPane.OutdatedCountOne : translation.HealthPane.OutdatedCountOther, { count })}
-		</PillText>
+		</SmallText>
 	);
 }
 
@@ -69,27 +65,18 @@ function AuditPill({
 
 	if (count === 0) {
 		return (
-			<PillText
-				as="span"
-				className="rounded-full border border-accent/20 bg-accent/8 px-2.5 py-0.5 text-[10px] font-semibold text-accent"
-			>
+			<SmallText as="span" className="text-xs font-semibold text-muted">
 				{t(translation.HealthPane.AuditClean)}
-			</PillText>
+			</SmallText>
 		);
 	}
 
 	return (
-		<PillText
-			as="span"
-			className={clsx(
-				"rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
-				criticalCount > 0 ? "border-error/25 bg-error/10 text-error" : "border-warning/25 bg-warning/10 text-warning",
-			)}
-		>
+		<SmallText as="span" className={clsx("text-xs font-semibold", criticalCount > 0 ? "text-error" : "text-warning")}>
 			{t(count === 1 ? translation.HealthPane.AuditCountOne : translation.HealthPane.AuditCountOther, {
 				count,
 			})}
-		</PillText>
+		</SmallText>
 	);
 }
 
@@ -116,7 +103,7 @@ function AuditFindings({
 		<>
 			{/* Same affordance as the package list: hand the findings to
           an agent instead of retyping them. */}
-			<div className="flex items-center gap-2">
+			<div className="flex flex-wrap items-center gap-2 px-3">
 				{counts && <AuditSeveritySummary counts={counts} />}
 				<CopyButton
 					className="ml-auto"
@@ -125,7 +112,7 @@ function AuditFindings({
 					copiedLabel={t(translation.HealthPane.CopiedForAgent)}
 				/>
 			</div>
-			<div className="grid gap-2">
+			<div className="grid grid-cols-1 divide-y divide-border">
 				{groups.map((group) => (
 					<AuditFixGroup key={group.target} target={group.target} vulns={group.list} />
 				))}
@@ -140,12 +127,15 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 	const [outdated, setOutdated] = useState<NpmOutdatedResult | null>(null);
 	const [audit, setAudit] = useState<NpmAuditResult | null>(null);
 
+	const [failures, setFailures] = useState<Partial<Record<HealthTab, string>>>({});
+
 	const [loading, setLoading] = useState<SectionLoading>({ outdated: false, audit: false });
 	const [activeTab, setActiveTab] = useState<HealthTab>("outdated");
 	const [lastChecked, setLastChecked] = useState<Date | null>(null);
 
 	const runChecks = useCallback(async () => {
 		setLoading({ outdated: true, audit: true });
+		setFailures({});
 
 		await Promise.all([
 			globalThis.lazify
@@ -154,7 +144,11 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 					setOutdated(r);
 					setLoading((p) => ({ ...p, outdated: false }));
 				})
-				.catch(() => setLoading((p) => ({ ...p, outdated: false }))),
+				.catch((error: unknown) => {
+					setOutdated(null);
+					setFailures((p) => ({ ...p, outdated: errorMessage(error) }));
+					setLoading((p) => ({ ...p, outdated: false }));
+				}),
 
 			globalThis.lazify
 				.getNpmAudit(projectPath)
@@ -162,7 +156,11 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 					setAudit(r);
 					setLoading((p) => ({ ...p, audit: false }));
 				})
-				.catch(() => setLoading((p) => ({ ...p, audit: false }))),
+				.catch((error: unknown) => {
+					setAudit(null);
+					setFailures((p) => ({ ...p, audit: errorMessage(error) }));
+					setLoading((p) => ({ ...p, audit: false }));
+				}),
 		]);
 
 		setLastChecked(new Date());
@@ -173,12 +171,16 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 	}, [runChecks]);
 
 	const anyLoading = loading.outdated || loading.audit;
+	const outdatedError = failures.outdated ?? outdated?.error;
+	const auditError = failures.audit ?? audit?.error;
+	const outdatedChecked = outdated !== null && !outdatedError;
+	const auditChecked = audit !== null && !auditError;
 
 	// Derived counts — guard against unexpected npm v6 / error response shapes
 	const outdatedPackages = outdated ? Object.entries(outdated.packages ?? {}) : [];
 	const behind = outdatedPackages.filter(([, info]) => isBehindRange(info));
 	const majorOnly = outdatedPackages.filter(([, info]) => !isBehindRange(info));
-	const score = computeScore(behind.length, audit);
+	const score = computeScore(behind.length, audit, outdatedChecked && auditChecked);
 	const auditVulns = audit
 		? Object.values(audit.vulnerabilities ?? {}).sort((a, b) => {
 				const order: AuditSeverity[] = ["critical", "high", "moderate", "low", "info"];
@@ -188,10 +190,10 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 	const auditCounts = audit?.metadata?.vulnerabilities;
 	const auditGroups = groupByFix(auditVulns);
 
-	const outdatedPill = <OutdatedPill checked={outdated !== null} count={behind.length} />;
+	const outdatedPill = <OutdatedPill checked={outdatedChecked} count={behind.length} />;
 
 	const auditPill = (
-		<AuditPill checked={audit !== null} count={auditVulns.length} criticalCount={auditCounts?.critical ?? 0} />
+		<AuditPill checked={auditChecked} count={auditVulns.length} criticalCount={auditCounts?.critical ?? 0} />
 	);
 
 	/** The open section's detail. */
@@ -200,20 +202,20 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 			case "outdated":
 				return (
 					<>
-						{outdated ? (
+						{outdatedChecked && (
 							<div className="space-y-3">
 								{behind.length === 0 ? (
 									<SectionEmpty message={t(translation.HealthPane.OutdatedNone)} />
 								) : (
 									<>
-										<div className="flex items-center justify-end">
+										<div className="flex items-center justify-end px-3">
 											<CopyButton
 												value={() => buildUpgradeMarkdown(behind)}
 												label={t(translation.HealthPane.CopyForAgent)}
 												copiedLabel={t(translation.HealthPane.CopiedForAgent)}
 											/>
 										</div>
-										<div className="grid gap-2">
+										<div className="grid grid-cols-1 divide-y divide-border">
 											{behind.map(([name, info]) => (
 												<OutdatedRow key={name} name={name} info={info} />
 											))}
@@ -223,24 +225,25 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 
 								{majorOnly.length > 0 && <MajorAvailableList packages={majorOnly} />}
 							</div>
-						) : (
-							<SectionEmpty message={t(translation.HealthPane.Loading)} />
 						)}
-						{outdated?.error && <BodyText className="mt-2 text-[11px] text-error">{outdated.error}</BodyText>}
+						{!outdated && !outdatedError && <SectionEmpty message={t(translation.HealthPane.Loading)} />}
+						{outdatedError && <BodyText className="mt-2 px-3 text-xs text-error">{outdatedError}</BodyText>}
 					</>
 				);
 
 			case "audit":
 				return (
 					<div className="space-y-3">
-						<AuditFindings checked={audit !== null} vulns={auditVulns} counts={auditCounts} groups={auditGroups} />
-						{audit?.error && <BodyText className="mt-1 text-[11px] text-error">{audit.error}</BodyText>}
+						{!auditError && (
+							<AuditFindings checked={auditChecked} vulns={auditVulns} counts={auditCounts} groups={auditGroups} />
+						)}
+						{auditError && <BodyText className="mt-1 px-3 text-xs text-error">{auditError}</BodyText>}
 					</div>
 				);
 		}
 	};
 
-	const spinner = <UiIcon name="refresh-circle" className="h-3 w-3 animate-spin text-accent" />;
+	const spinner = <UiIcon name="refresh-circle" className="h-3 w-3 motion-safe:animate-spin text-accent" />;
 
 	const tabs: TabItem<HealthTab>[] = [
 		{
@@ -258,39 +261,39 @@ export function HealthPane({ projectPath }: Readonly<HealthPaneProps>) {
 	];
 
 	return (
-		<div>
+		<div className="m-2 overflow-hidden rounded-xl border border-border bg-soft/50">
 			{/* ── Pane header ── */}
-			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-2 py-1.5">
-				{lastChecked && !anyLoading && (
-					<PillText className="text-[10px] text-muted">
-						{t(translation.HealthPane.LastChecked)}&nbsp;
-						{lastChecked.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
-					</PillText>
-				)}
-
+			<PaneHeader
+				summary={
+					<>
+						<span className={clsx("rounded-md px-1.5 py-0.5 text-xs font-medium", SCORE_STYLES[score])}>
+							{t(SCORE_LABEL[score])}
+						</span>
+						<SmallText as="span" className="text-xs text-muted">
+							{anyLoading
+								? t(translation.HealthPane.Loading)
+								: lastChecked &&
+									`${t(translation.HealthPane.LastChecked)} ${lastChecked.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`}
+						</SmallText>
+					</>
+				}
+			>
 				<IconButton
 					icon="refresh-circle"
-					iconClassName={anyLoading ? "animate-spin text-accent" : undefined}
+					iconClassName={anyLoading ? "motion-safe:animate-spin text-accent" : undefined}
 					disabled={anyLoading}
 					onClick={() => void runChecks()}
 					aria-label={t(translation.HealthPane.Refresh)}
 				/>
-			</div>
+			</PaneHeader>
 
 			{/* ── Body ── */}
-			<div className="space-y-2 p-2">
-				{/* Overall health score strip */}
-				<div className={clsx("flex items-center gap-2 border-y px-2 py-2", SCORE_STYLES[score])}>
-					<UiIcon name={SCORE_ICON[score]} className="h-4 w-4 shrink-0" />
-					<span className="text-sm font-semibold">{t(SCORE_LABEL[score])}</span>
-					{anyLoading && <span className="ml-auto text-[11px] opacity-60">{t(translation.HealthPane.Loading)}</span>}
-				</div>
-
+			<div className="space-y-2">
 				{/* One section at a time. Each tab carries its own status pill, so
             nothing is hidden by switching — only the detail is. */}
-				<TabBar tabs={tabs} value={activeTab} onChange={setActiveTab} />
+				<TabBar tabs={tabs} value={activeTab} onChange={setActiveTab} className="mx-3 mt-3" />
 
-				<TabPanel activeKey={activeTab} className="border-t border-border pt-2">
+				<TabPanel activeKey={activeTab} className="pt-1">
 					{renderPanel()}
 				</TabPanel>
 			</div>

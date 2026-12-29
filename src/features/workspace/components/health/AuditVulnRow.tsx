@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { AuditVulnerability } from "@/shared/types/lazify";
-import { BodyText, MonoText, PillText } from "@/shared/typography";
+import { BodyText, MonoText, SmallText } from "@/shared/typography";
 
-import { AuditSeverityPill, SEVERITY_ROW } from "./audit-severity";
+import { AuditSeverityPill } from "./audit-severity";
 
 export function AuditVulnRow({ vuln }: Readonly<{ vuln: AuditVulnerability }>) {
 	const { t } = useTranslation();
@@ -18,33 +18,30 @@ export function AuditVulnRow({ vuln }: Readonly<{ vuln: AuditVulnerability }>) {
 	const title = typeof firstVia === "object" && "title" in firstVia ? firstVia.title : null;
 
 	return (
-		<div className={clsx("border-b px-2 py-2 last:border-b-0", SEVERITY_ROW[vuln.severity])}>
+		<div className="@container border-b border-border min-h-12 py-2.5 wrap-anywhere last:border-b-0">
 			<div className="flex items-start gap-2">
 				<div className="min-w-0 flex-1">
-					<div className="flex flex-wrap items-center gap-2">
-						<MonoText className="text-[12px] font-semibold text-text">{vuln.name}</MonoText>
+					<div className="flex flex-wrap items-center gap-2 @lg:grid @lg:grid-cols-[minmax(0,1fr)_7rem_8rem]">
+						<MonoText title={vuln.name} className="truncate text-[12px] font-semibold text-text">
+							{vuln.name}
+						</MonoText>
 						<AuditSeverityPill severity={vuln.severity} />
 						{(isFixable || isForceFixable) && (
-							<PillText
+							<SmallText
 								as="span"
-								className={clsx(
-									"rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-									isFixable
-										? "border-accent/20 bg-accent/8 text-accent"
-										: "border-warning/20 bg-warning/8 text-warning",
-								)}
+								className={clsx("text-xs font-semibold", isFixable ? "text-accent" : "text-warning")}
 							>
 								{t(translation.HealthPane.AuditFixable)}
 								{isForceFixable && " (major)"}
-							</PillText>
+							</SmallText>
 						)}
 						{!vuln.fixAvailable && (
-							<PillText as="span" className="text-[10px] text-muted">
+							<SmallText as="span" className="text-xs text-muted">
 								{t(translation.HealthPane.AuditNoFix)}
-							</PillText>
+							</SmallText>
 						)}
 					</div>
-					{title && <BodyText className="mt-1 text-[11px] text-muted">{title}</BodyText>}
+					{title && <BodyText className="mt-1 text-xs text-muted">{title}</BodyText>}
 				</div>
 			</div>
 		</div>

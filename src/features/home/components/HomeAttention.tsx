@@ -12,16 +12,11 @@ interface HomeAttentionProps {
 
 const link = clsx(
 	"rounded-md px-1.5 py-0.5 transition-colors hover:bg-text/5 hover:text-text",
-	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 );
 
 /** What is waiting on the user, said under the clock — and nothing at all when nothing is. */
-export function HomeAttention({
-	waitingAgents,
-	doingTasks,
-	onOpenAgents,
-	onOpenTasks,
-}: Readonly<HomeAttentionProps>) {
+export function HomeAttention({ waitingAgents, doingTasks, onOpenAgents, onOpenTasks }: Readonly<HomeAttentionProps>) {
 	const { t } = useTranslation();
 
 	if (waitingAgents === 0 && doingTasks === 0) return null;

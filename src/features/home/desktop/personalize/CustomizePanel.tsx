@@ -6,7 +6,8 @@ import { CLOCK_STYLE_OPTIONS } from "@/features/settings/components/settings-con
 import { translation } from "@/i18n/translation";
 import { useClockStyle } from "@/shared/hooks/use-clock-style";
 import { CaptionText, OverlineText } from "@/shared/typography";
-import { SelectInput, TextInput } from "@/shared/ui/form/FormInput";
+import { TextInput } from "@/shared/ui/form/FormInput";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
 import { IconButton } from "@/shared/ui/IconButton";
 import { LabelButton } from "@/shared/ui/LabelButton";
 import { SegmentedTabs, type SegmentedTab } from "@/shared/ui/SegmentedTabs";
@@ -48,7 +49,6 @@ const ICON_PLACEMENT_LABELS: Record<DesktopIconPlacement, string> = {
 const WIDGET_LABELS: Record<DesktopWidgetId, string> = {
 	date: translation.Home.WidgetDate,
 	tasks: translation.Home.WidgetTasks,
-	projects: translation.Home.WidgetProjects,
 	agents: translation.Home.WidgetAgents,
 	git: translation.Home.WidgetGit,
 	timer: translation.Home.WidgetTimer,
@@ -80,22 +80,19 @@ function Section({ title, children }: Readonly<{ title?: string; children: React
 	);
 }
 
-function Choice({
-	label,
-	selected,
-	onSelect,
-}: Readonly<{ label: string; selected: boolean; onSelect: () => void }>) {
+function Choice({ label, selected, onSelect }: Readonly<{ label: string; selected: boolean; onSelect: () => void }>) {
 	return (
 		<button
 			type="button"
 			onClick={onSelect}
+			title={label}
 			aria-pressed={selected}
 			className={clsx(
-				"rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
+				"min-w-0 truncate rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors",
 				selected
 					? "border-accent/40 bg-accent/10 text-accent"
 					: "border-border bg-transparent text-muted hover:text-text",
-				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+				"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 			)}
 		>
 			{label}
@@ -125,7 +122,7 @@ function SavedLooks() {
 			) : (
 				<div className="mb-2.5 flex flex-wrap gap-1.5">
 					{personalization.looks.map((look) => (
-						<span key={look.name} className="flex items-center gap-0.5">
+						<span key={look.name} className="flex max-w-full items-center gap-0.5">
 							<Choice
 								label={look.name}
 								selected={false}
@@ -157,12 +154,7 @@ function SavedLooks() {
 					size="sm"
 					className="min-w-0 flex-1"
 				/>
-				<LabelButton
-					label={translation.Home.LookSave}
-					variant="accent"
-					disabled={!trimmed}
-					onClick={save}
-				/>
+				<LabelButton label={translation.Home.LookSave} variant="accent" disabled={!trimmed} onClick={save} />
 			</div>
 		</>
 	);
@@ -190,7 +182,9 @@ function ShortcutList({ shortcuts }: Readonly<{ shortcuts: DesktopShortcut[] }>)
 		<ul className="divide-y divide-border">
 			{arranged.map((shortcut, index) => (
 				<li key={shortcut.id} className="flex items-center gap-2 py-1.5">
-					<span className="min-w-0 flex-1 truncate text-sm text-text">{shortcut.label}</span>
+					<span title={shortcut.label} className="min-w-0 flex-1 truncate text-sm text-text">
+						{shortcut.label}
+					</span>
 
 					<Switch
 						tone="quiet"
@@ -257,11 +251,9 @@ export function CustomizePanel({ shortcuts }: Readonly<{ shortcuts: DesktopShort
 										data-desktop-tint={tint === "accent" ? undefined : tint}
 										className={clsx(
 											"h-7 w-7 rounded-full border-2 transition-transform",
-											personalization.tint === tint
-												? "scale-110 border-text"
-												: "border-transparent hover:scale-105",
+											personalization.tint === tint ? "scale-110 border-text" : "border-transparent hover:scale-105",
 											tint === "accent" ? "bg-transparent" : "bg-accent",
-											"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accentSoft",
+											"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
 										)}
 									>
 										{tint === "accent" ? (
@@ -335,18 +327,15 @@ export function CustomizePanel({ shortcuts }: Readonly<{ shortcuts: DesktopShort
 						<Section title={t(translation.Home.SecondZone)}>
 							<SelectInput
 								value={personalization.secondZone ?? ""}
-								onChange={(event) => update({ secondZone: event.target.value || null })}
+								onChange={(zone) => update({ secondZone: zone || null })}
 								aria-label={t(translation.Home.SecondZone)}
 								icon="globe"
 								size="sm"
-							>
-								<option value="">{t(translation.Home.SecondZoneNone)}</option>
-								{SECOND_ZONE_OPTIONS.map((zone) => (
-									<option key={zone} value={zone}>
-										{zoneCity(zone)}
-									</option>
-								))}
-							</SelectInput>
+								options={[
+									{ value: "", label: t(translation.Home.SecondZoneNone) },
+									...SECOND_ZONE_OPTIONS.map((zone) => ({ value: zone, label: zoneCity(zone) })),
+								]}
+							/>
 						</Section>
 					</>
 				);

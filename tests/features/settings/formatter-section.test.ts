@@ -58,8 +58,7 @@ afterEach(() => cleanup());
  * takes a fresh copy of the module rather than inheriting the last one's mode.
  */
 async function mount() {
-	const { FormatterSection } =
-		await import("@/features/settings/components/FormatterSection");
+	const { FormatterSection } = await import("@/features/settings/components/FormatterSection");
 
 	render(createElement(FormatterSection));
 	await screen.findByText("settings.format_auto");
@@ -117,5 +116,12 @@ describe("the formatting settings page", () => {
 				name: "global_term.decrease settings.format_tab_width",
 			}),
 		).toBeDefined();
+	});
+
+	it("says why there is no preview instead of leaving it empty", async () => {
+		formatSample.mockRejectedValue({ message: "Formatting needs Node.js" });
+		await mount();
+
+		expect((await screen.findByRole("alert")).textContent).toContain("Formatting needs Node.js");
 	});
 });

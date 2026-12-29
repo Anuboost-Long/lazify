@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useProjectScripts, type ScriptTab as Tab } from "@/features/workspace/hooks/use-project-scripts";
+import { errorMessage } from "@/platform/error-message";
 import type { ScriptStatusEvent } from "@/shared/types/lazify";
 
 // Always assign the lowest available terminal number (fills gaps after closes)
@@ -10,6 +11,13 @@ function nextTabIndex(tabs: Tab[]): number {
 	while (used.has(i)) i++;
 	return i;
 }
+
+/**
+ * The launch each tab is waiting on. Module-level, because a launch outlives the
+ * pane: stopping or closing the tab drops its entry, and a run that arrives
+ * without one is stopped instead of being left with no tab to reach it from.
+ */
+const pendingLaunches = new Map<string, symbol>();
 
 /**
  * The terminal tabs of the scripts pane and the runs behind them.
@@ -22,6 +30,9 @@ function nextTabIndex(tabs: Tab[]): number {
  */
 export function useScriptRuns(projectPath: string) {
 	const { tabs, setTabs, activeTabId, setActiveTabId } = useProjectScripts(projectPath);
+
+	const [stopError, setStopError] = useState<string | null>(null);
+	const launchKey = (tabId: string) => `${projectPath}\n${tabId}`;
 
 	const unsubMapRef = useRef<Map<string, () => void>>(new Map());
 	const tabsRef = useRef(tabs);
@@ -50,7 +61,7 @@ export function useScriptRuns(projectPath: string) {
 		let cancelled = false;
 		// Only the tabs that were already here when the pane mounted: a run started
 		// while the session list was still in flight is not this pass's to judge.
-		const known = new Set(tabsRef.current.map((tab) => tab.tabId));
+		const known = new Map(tabsRef.current.map((tab) => [tab.tabId, tab.runId]));
 
 		void (async () => {
 			let sessions;
@@ -76,7 +87,11 @@ export function useScriptRuns(projectPath: string) {
 			// runId would mount a terminal with nothing to replay into it — the blank
 			// panel this pane used to come back to. The tab keeps its script name and
 			// reads as finished, ready to be run again.
-			const isStale = (tab: Tab) => known.has(tab.tabId) && tab.runId !== null && !live.has(tab.runId);
+			const isStale = (tab: Tab) =>
+				tab.runId !== null &&
+				known.get(tab.tabId) === tab.runId &&
+				!live.has(tab.runId) &&
+				!pendingLaunches.has(launchKey(tab.tabId));
 
 			if (tabsRef.current.some(isStale)) {
 				setTabs((prev) => prev.map((tab) => (isStale(tab) ? { ...tab, runId: null, status: "done" } : tab)));
@@ -104,6 +119,11 @@ export function useScriptRuns(projectPath: string) {
 		// A restart is the one case where launching over a running tab is intended.
 		if (!tab || (!restartRunId && (tab.status === "running" || tab.status === "pending"))) return;
 
+		const launch = Symbol(scriptName);
+		const isAwaited = () => pendingLaunches.get(launchKey(targetTabId)) === launch;
+		pendingLaunches.set(launchKey(targetTabId), launch);
+		setStopError(null);
+
 		setTabs((prev) =>
 			prev.map((t) =>
 				t.tabId === targetTabId ? { ...t, runId: "", scriptName, status: "pending", errorMessage: null } : t,
@@ -124,16 +144,21 @@ export function useScriptRuns(projectPath: string) {
 						Math.max(rows, 10),
 					)
 				: await globalThis.lazify.runScript(projectPath, scriptName, Math.max(cols, 40), Math.max(rows, 10));
+			if (!isAwaited()) {
+				await globalThis.lazify.stopScript(runId);
+				return;
+			}
+
+			pendingLaunches.delete(launchKey(targetTabId));
 			setTabs((prev) => prev.map((t) => (t.tabId === targetTabId ? { ...t, runId, status: "running" } : t)));
 			subscribeStatus(runId, targetTabId);
 		} catch (error) {
-			const errorMessage =
-				error instanceof Error
-					? error.message
-					: typeof (error as { message?: unknown })?.message === "string"
-						? (error as { message: string }).message
-						: String(error);
-			setTabs((prev) => prev.map((t) => (t.tabId === targetTabId ? { ...t, status: "error", errorMessage } : t)));
+			if (!isAwaited()) return;
+
+			pendingLaunches.delete(launchKey(targetTabId));
+			setTabs((prev) =>
+				prev.map((t) => (t.tabId === targetTabId ? { ...t, status: "error", errorMessage: errorMessage(error) } : t)),
+			);
 		}
 	};
 
@@ -153,8 +178,20 @@ export function useScriptRuns(projectPath: string) {
 
 	const handleStop = async () => {
 		const tab = tabs.find((t) => t.tabId === activeTabId);
+		if (tab?.status === "pending") {
+			pendingLaunches.delete(launchKey(tab.tabId));
+			setTabs((prev) => prev.map((t) => (t.tabId === tab.tabId ? { ...t, runId: null, status: "done" } : t)));
+			return;
+		}
 		if (!tab?.runId) return;
-		await globalThis.lazify.stopScript(tab.runId);
+
+		setStopError(null);
+		try {
+			await globalThis.lazify.stopScript(tab.runId);
+		} catch (error) {
+			setStopError(errorMessage(error));
+			return;
+		}
 		unsubMapRef.current.get(tab.runId)?.();
 		unsubMapRef.current.delete(tab.runId);
 		setTabs((prev) => prev.map((t) => (t.tabId === activeTabId ? { ...t, status: "error" } : t)));
@@ -162,8 +199,9 @@ export function useScriptRuns(projectPath: string) {
 
 	const handleCloseTab = (tabId: string) => {
 		const tab = tabs.find((t) => t.tabId === tabId);
+		pendingLaunches.delete(launchKey(tabId));
 		if (tab?.status === "running" && tab.runId) {
-			void globalThis.lazify.stopScript(tab.runId);
+			globalThis.lazify.stopScript(tab.runId).catch((error: unknown) => setStopError(errorMessage(error)));
 			unsubMapRef.current.get(tab.runId)?.();
 			unsubMapRef.current.delete(tab.runId);
 		}
@@ -203,6 +241,7 @@ export function useScriptRuns(projectPath: string) {
 	return {
 		tabs,
 		activeTabId,
+		stopError,
 		setActiveTabId,
 		handleAddTab,
 		handleRun,

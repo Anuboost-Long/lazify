@@ -1,100 +1,102 @@
-import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { BodyText, MonoText, SmallText } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
+
+import { settingsLabels } from "./labels";
 import { SectionLabel } from "./SectionLabel";
+import { SETTINGS_ACTION, SETTINGS_PANEL, SETTINGS_ROW } from "./settings-layout";
 
 type Paths = Awaited<ReturnType<typeof globalThis.lazify.getDiagnosticsPaths>>;
 
 /** Where bug reports go. Change this and the button follows. */
 const ISSUES_URL = "https://github.com/Anuboost-Long/lazify-dist/issues/new";
 
-const ACTION_BUTTON = clsx(
-  "flex items-center gap-1.5 rounded-xl border border-border bg-bg px-3 py-1.5",
-  "text-xs font-semibold text-muted transition-colors duration-150",
-  "hover:border-accent/30 hover:text-text",
-  "disabled:cursor-not-allowed disabled:opacity-50"
-);
-
 export function DiagnosticsSection() {
-  const { t } = useTranslation();
-  const [paths, setPaths] = useState<Paths | null>(null);
+	const { t, i18n } = useTranslation();
+	const copy = settingsLabels(i18n.language);
+	const [paths, setPaths] = useState<Paths | null>(null);
+	const [problem, setProblem] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+	useEffect(() => {
+		let cancelled = false;
 
-    void globalThis.lazify
-      .getDiagnosticsPaths()
-      .then((result) => {
-        if (!cancelled) setPaths(result);
-      })
-      .catch(() => undefined);
+		void globalThis.lazify
+			.getDiagnosticsPaths()
+			.then((result) => {
+				if (!cancelled) setPaths(result);
+			})
+			.catch((error: unknown) => {
+				if (!cancelled) setProblem(`${copy.readFailed} — ${errorMessage(error)}`);
+			});
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
-  /**
-   * Opens a new issue with the build already filled in. Version, platform and
-   * arch are the first three questions any report needs answered, and asking
-   * the reporter for them is how you end up never getting them.
-   */
-  const reportIssue = () => {
-    const body = paths
-      ? [
-          "",
-          "",
-          "---",
-          `Lazify ${paths.appVersion} · ${paths.platform}/${paths.arch}`,
-        ].join("\n")
-      : "";
+	const open = (work: Promise<void>) => {
+		setProblem(null);
+		void work.catch((error: unknown) => setProblem(`${copy.openFailed} — ${errorMessage(error)}`));
+	};
 
-    void globalThis.lazify.openExternalUrl(
-      `${ISSUES_URL}?body=${encodeURIComponent(body)}`
-    );
-  };
+	/**
+	 * Opens a new issue with the build already filled in. Version, platform and
+	 * arch are the first three questions any report needs answered, and asking
+	 * the reporter for them is how you end up never getting them.
+	 */
+	const reportIssue = () => {
+		const body = paths
+			? ["", "", "---", `Lazify ${paths.appVersion} · ${paths.platform}/${paths.arch}`].join("\n")
+			: "";
 
-  return (
-    <div className="border-t border-border pt-6">
-      <SectionLabel>{t(translation.Settings.Diagnostics)}</SectionLabel>
+		open(globalThis.lazify.openExternalUrl(`${ISSUES_URL}?body=${encodeURIComponent(body)}`));
+	};
 
-      <div className="rounded-2xl border border-border bg-soft px-5 py-4">
-        <div className="flex items-center justify-between gap-6">
-          <div className="min-w-0 flex-1">
-            <BodyText className="font-semibold">{t(translation.Settings.LogFile)}</BodyText>
-            <MonoText className="mt-1 block truncate text-muted!">
-              {paths?.logFile ?? "…"}
-            </MonoText>
-          </div>
+	return (
+		<div>
+			<SectionLabel>{t(translation.Settings.Diagnostics)}</SectionLabel>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={!paths}
-              onClick={() => {
-                if (paths) void globalThis.lazify.revealInFileManager(paths.logFile);
-              }}
-              className={ACTION_BUTTON}
-            >
-              <UiIcon name="folder" className="h-3.5 w-3.5" />
-              {t(translation.Settings.RevealLogs)}
-            </button>
+			<div className={SETTINGS_PANEL}>
+				<div className={SETTINGS_ROW}>
+					<div className="min-w-0 flex-[1_1_12rem]">
+						<BodyText className="font-semibold">{t(translation.Settings.LogFile)}</BodyText>
+						<MonoText title={paths?.logFile} className="mt-1 block truncate text-muted!">
+							{paths?.logFile ?? "…"}
+						</MonoText>
+					</div>
 
-            <button type="button" onClick={reportIssue} className={ACTION_BUTTON}>
-              <UiIcon name="bug" className="h-3.5 w-3.5" />
-              {t(translation.Settings.ReportIssue)}
-            </button>
-          </div>
-        </div>
+					<div className="flex flex-wrap items-center gap-2">
+						<LabelButton
+							className={SETTINGS_ACTION}
+							onClick={() => {
+								if (paths) open(globalThis.lazify.revealInFileManager(paths.logFile));
+							}}
+							label={translation.Settings.RevealLogs}
+							disabled={!paths}
+							icon="folder"
+						/>
 
-        <SmallText className="mt-3 block leading-5">
-          {t(translation.Settings.DiagnosticsDesc)}
-        </SmallText>
-      </div>
-    </div>
-  );
+						<LabelButton
+							className={SETTINGS_ACTION}
+							onClick={reportIssue}
+							label={translation.Settings.ReportIssue}
+							icon="bug"
+						/>
+					</div>
+				</div>
+
+				{problem ? (
+					<SmallText role="alert" tone="error" className="py-3">
+						{problem}
+					</SmallText>
+				) : null}
+
+				<SmallText className="py-3 block leading-5">{t(translation.Settings.DiagnosticsDesc)}</SmallText>
+			</div>
+		</div>
+	);
 }

@@ -1,12 +1,13 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import { CaptionText, CardTitle, MonoText } from "@/shared/typography";
-import { useCoverGuests } from "@/shared/ui/GuestView";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { Tooltip } from "@/shared/ui/Tooltip";
+
+import { useToolbarPanel } from "../hooks/use-toolbar-panel";
 
 /**
  * Lazy Shield's toolbar control.
@@ -22,6 +23,8 @@ interface LazyShieldPanelProps {
 	ready: boolean;
 	blocked: number;
 	busy: boolean;
+	/** Why the last switch did not happen. */
+	error: string | null;
 	onToggle: (next: boolean) => void;
 }
 
@@ -38,6 +41,7 @@ function ShieldCard({
 	enabled,
 	ready,
 	busy,
+	error,
 	onToggle,
 }: Readonly<LazyShieldPanelProps & { ref: RefObject<HTMLDivElement | null> }>) {
 	const { t } = useTranslation();
@@ -46,30 +50,19 @@ function ShieldCard({
 		<div
 			ref={ref}
 			className={clsx(
-				"absolute right-0 top-9 z-30 w-72 overflow-hidden rounded-2xl",
+				"absolute right-0 top-9 z-30 w-72 max-h-[65vh] overflow-y-auto rounded-xl",
 				"border border-border bg-bg shadow-panel",
 			)}
 		>
 			<div className="flex items-center gap-3 border-b border-border px-4 py-3">
-				<span
-					className={clsx(
-						"flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
-						enabled ? "border-accent/30 bg-accent/10 text-accent" : "border-border bg-soft text-muted",
-					)}
-				>
-					<UiIcon name={enabled ? "shield-check" : "shield-off"} className="h-4 w-4" />
-				</span>
-
 				<div className="min-w-0 flex-1">
-					<CardTitle className="truncate text-sm">{t(translation.LazyShield.Title)}</CardTitle>
-					<CaptionText tone="muted" className="truncate">
-						{t(enabled ? translation.LazyShield.On : translation.LazyShield.Off)}
-					</CaptionText>
+					<CardTitle className="text-base!">{t(translation.LazyShield.Title)}</CardTitle>
+					<CaptionText tone="muted">{t(enabled ? translation.LazyShield.On : translation.LazyShield.Off)}</CaptionText>
 				</div>
 
 				{/* Switch. Native checkbox underneath so it is focusable and
             announced, with the track and knob drawn over it. */}
-				<label className="relative inline-flex shrink-0 cursor-pointer items-center">
+				<label className="relative inline-flex pointer-coarse:min-h-11 shrink-0 cursor-pointer items-center">
 					<input
 						type="checkbox"
 						checked={enabled}
@@ -101,6 +94,11 @@ function ShieldCard({
 				<CaptionText tone="muted" className="block leading-relaxed">
 					{t(descriptionOf(enabled, ready))}
 				</CaptionText>
+				{error ? (
+					<CaptionText tone="error" role="alert" className="mt-2 block break-words leading-relaxed">
+						{error}
+					</CaptionText>
+				) : null}
 			</div>
 
 			{/* The one thing worth saying explicitly: this never touches the
@@ -114,36 +112,17 @@ function ShieldCard({
 	);
 }
 
-export function LazyShieldPanel({ enabled, ready, blocked, busy, onToggle }: Readonly<LazyShieldPanelProps>) {
+export function LazyShieldPanel({
+	surfaceVisible,
+	enabled,
+	ready,
+	blocked,
+	busy,
+	error,
+	onToggle,
+}: Readonly<LazyShieldPanelProps & { surfaceVisible: boolean }>) {
 	const { t } = useTranslation();
-	const [open, setOpen] = useState(false);
-	const rootRef = useRef<HTMLDivElement | null>(null);
-	const cardRef = useRef<HTMLDivElement | null>(null);
-	useCoverGuests(open, cardRef);
-
-	// Click-away and Escape, so the panel behaves like the popover it looks like.
-	useEffect(() => {
-		if (!open) return;
-
-		const onPointerDown = (event: MouseEvent) => {
-			if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-		};
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setOpen(false);
-		};
-
-		// A click in the page beside the panel never reaches this document, only takes its focus.
-		const onBlur = () => setOpen(false);
-
-		document.addEventListener("mousedown", onPointerDown);
-		document.addEventListener("keydown", onKeyDown);
-		globalThis.addEventListener("blur", onBlur);
-		return () => {
-			document.removeEventListener("mousedown", onPointerDown);
-			document.removeEventListener("keydown", onKeyDown);
-			globalThis.removeEventListener("blur", onBlur);
-		};
-	}, [open]);
+	const { open, setOpen, rootRef, panelRef } = useToolbarPanel(surfaceVisible);
 
 	return (
 		<div ref={rootRef} className="relative shrink-0">
@@ -154,7 +133,7 @@ export function LazyShieldPanel({ enabled, ready, blocked, busy, onToggle }: Rea
 					aria-label={t(translation.LazyShield.Title)}
 					aria-expanded={open}
 					className={clsx(
-						"flex h-7 items-center gap-1 rounded-lg px-1.5",
+						"flex h-7 min-w-7 justify-center items-center gap-1 rounded-lg px-1.5",
 						"hover:bg-text/6",
 						enabled ? "text-accent" : "text-muted",
 						open && "bg-text/8",
@@ -163,7 +142,7 @@ export function LazyShieldPanel({ enabled, ready, blocked, busy, onToggle }: Rea
 					<UiIcon name={enabled ? "shield-check" : "shield-off"} className="h-3.5 w-3.5" />
 					{/* The count is the whole reason the icon earns toolbar space. */}
 					{enabled && blocked > 0 ? (
-						<MonoText as="span" className="text-[10px] text-accent">
+						<MonoText as="span" className="text-[11px] text-accent">
 							{blocked > 999 ? "999+" : blocked}
 						</MonoText>
 					) : null}
@@ -171,7 +150,15 @@ export function LazyShieldPanel({ enabled, ready, blocked, busy, onToggle }: Rea
 			</Tooltip>
 
 			{open ? (
-				<ShieldCard ref={cardRef} enabled={enabled} ready={ready} blocked={blocked} busy={busy} onToggle={onToggle} />
+				<ShieldCard
+					ref={panelRef}
+					enabled={enabled}
+					ready={ready}
+					blocked={blocked}
+					busy={busy}
+					error={error}
+					onToggle={onToggle}
+				/>
 			) : null}
 		</div>
 	);

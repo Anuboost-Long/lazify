@@ -37,17 +37,20 @@ export function ScriptTerminalTabs({ tabs, activeTabId, onSelect, onClose, onAdd
 							{/* Tab label — click to select */}
 							<button
 								type="button"
+								title={label}
 								onClick={() => onSelect(tab.tabId)}
 								className="flex items-center gap-1.5 py-1.5 pl-2 pr-1"
 							>
 								{tab.status === "idle" && <UiIcon name="terminal" className="h-2.5 w-2.5" />}
-								{tab.status === "pending" && <UiIcon name="refresh-circle" className="h-2.5 w-2.5 animate-spin" />}
+								{tab.status === "pending" && (
+									<UiIcon name="refresh-circle" className="h-2.5 w-2.5 motion-safe:animate-spin" />
+								)}
 								{tab.status === "running" && (
-									<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" />
+									<span className="h-1.5 w-1.5 shrink-0 motion-safe:animate-pulse rounded-full bg-accent" />
 								)}
 								{tab.status === "done" && <UiIcon name="check-circle" className="h-2.5 w-2.5 text-success" />}
 								{tab.status === "error" && <UiIcon name="warning-triangle" className="h-2.5 w-2.5 text-error" />}
-								<MonoText as="span" className="text-[11px] font-medium text-text!">
+								<MonoText as="span" className="max-w-56 truncate text-[11px] font-medium text-text!">
 									{label}
 								</MonoText>
 							</button>
@@ -74,7 +77,7 @@ export function ScriptTerminalTabs({ tabs, activeTabId, onSelect, onClose, onAdd
 					type="button"
 					onClick={onAdd}
 					className={clsx(
-						"mx-2 shrink-0 flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors",
+						"mx-2 shrink-0 flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-colors",
 						"text-muted hover:bg-accent/10 hover:text-accent",
 					)}
 				>

@@ -11,38 +11,31 @@ interface SettingsNavigationProps {
 	onSectionChange: (section: SettingsSection) => void;
 }
 
-export function SettingsNavigation({
-	activeSection,
-	onSectionChange,
-}: Readonly<SettingsNavigationProps>) {
+export function SettingsNavigation({ activeSection, onSectionChange }: Readonly<SettingsNavigationProps>) {
 	const { t } = useTranslation();
 
 	return (
-		<nav className="flex w-52 shrink-0 flex-col gap-1">
+		<nav className="flex w-max shrink-0 @2xl:w-52 @2xl:flex-col gap-1">
 			{settingsNavItems.map((item) => (
 				<button
 					key={item.id}
+					aria-current={activeSection === item.id ? "page" : undefined}
 					type="button"
 					onClick={() => onSectionChange(item.id)}
 					className={clsx(
-						"flex items-center gap-3 rounded-2xl px-4 py-3 text-left transition-all duration-150",
-						activeSection === item.id
-							? "bg-accentSoft text-accent"
-							: "text-muted hover:bg-soft hover:text-text",
+						"flex items-center gap-3 rounded-lg px-3 py-2.5 text-left pointer-coarse:min-h-11 motion-safe:transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent duration-150",
+						activeSection === item.id ? "bg-accentSoft text-accent" : "text-muted hover:bg-soft hover:text-text",
 					)}
 				>
 					<UiIcon
 						name={item.icon}
-						className={clsx(
-							"h-5 w-5 shrink-0",
-							activeSection === item.id ? "text-accent" : "text-muted",
-						)}
+						className={clsx("h-5 w-5 shrink-0", activeSection === item.id ? "text-accent" : "text-muted")}
 					/>
-					<div>
+					<div className="min-w-0">
 						<BodyText className="font-semibold leading-tight" tone="inherit">
 							{t(item.label)}
 						</BodyText>
-						<CaptionText className="mt-1 leading-snug opacity-70" tone="inherit">
+						<CaptionText className="sr-only @2xl:not-sr-only @2xl:mt-1 leading-snug" tone="inherit">
 							{t(item.description)}
 						</CaptionText>
 					</div>

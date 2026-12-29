@@ -2,15 +2,16 @@ import clsx from "clsx";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { homeLabels } from "@/features/home/labels";
 import { translation } from "@/i18n/translation";
 import { formatDate, useDateTimeFormat } from "@/shared/hooks/use-date-time-format";
-import { CaptionText, CardTitle } from "@/shared/typography";
+import { CardTitle } from "@/shared/typography";
 import { IconButton } from "@/shared/ui/IconButton";
-import UiIcon, { type UiIconName } from "@/shared/ui/icons/UiIcon";
+import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import { useNow } from "../clock/use-now";
-import { FocusLengthPicker } from "./FocusLengthPicker";
 import type { DesktopWidgetId } from "../personalize/use-desktop-personalization";
+import { FocusLengthPicker } from "./FocusLengthPicker";
 import { useDesktopNote } from "./use-desktop-note";
 import { formatCountdown, useFocusTimer } from "./use-focus-timer";
 import { useGitSummary, type GitSummary } from "./use-git-summary";
@@ -18,10 +19,10 @@ import { useGitSummary, type GitSummary } from "./use-git-summary";
 export interface DesktopWidgetData {
 	openTasks: number;
 	doneTasks: number;
-	projectCount: number;
 	runningAgents: number;
 	waitingAgents: number;
 	activeProjectPath: string | null;
+	activeProjectName?: string;
 }
 
 interface DesktopWidgetsProps {
@@ -31,71 +32,70 @@ interface DesktopWidgetsProps {
 	onOpenProject: (projectPath: string) => void;
 }
 
+const icons = {
+	date: "journal-page",
+	tasks: "check-circle",
+	agents: "radar",
+	git: "git-branch",
+	timer: "history",
+} as const;
+
 interface Cell {
-	id: DesktopWidgetId;
-	icon: UiIconName;
+	id: keyof typeof icons;
 	value: string;
 	label: string;
-	/** 0–1, drawn as a rule under the value. Absent leaves the cell plain. */
+	detail?: string;
+	total?: number;
 	progress?: number;
-	/** Makes the whole cell a button. */
+	muted?: boolean;
+	waiting?: boolean;
 	onSelect?: () => void;
-	/** Controls at the end of the cell, for a cell that is not itself a button. */
 	controls?: ReactNode;
 }
 
-function WidgetCell({ cell }: Readonly<{ cell: Cell }>) {
-	const body = (
-		<>
-			<span
-				className={clsx(
-					"flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
-					"bg-accent/10 text-accent",
-				)}
-			>
-				<UiIcon name={cell.icon} className="h-4 w-4" />
-			</span>
+const focusRing =
+	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
 
-			<div className="min-w-0 flex-1 text-left">
-				<CardTitle as="p" className="truncate tabular-nums">
-					{cell.value}
-				</CardTitle>
-
-				{cell.progress === undefined ? null : (
-					<span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-text/10">
-						<span
-							style={{ width: `${Math.round(cell.progress * 100)}%` }}
-							className="block h-full rounded-full bg-accent"
-						/>
+function WidgetCell({ cell, expand }: Readonly<{ cell: Cell; expand: boolean }>) {
+	const Tag = cell.onSelect ? "button" : "div";
+	return (
+		<Tag
+			type={cell.onSelect ? "button" : undefined}
+			onClick={cell.onSelect}
+			aria-label={cell.id === "agents" ? `${cell.value} ${cell.detail ?? cell.label}` : undefined}
+			className={clsx(
+				"flex min-w-0 items-center gap-3 px-4 py-3 text-left",
+				expand && "@min-[39rem]:col-span-2",
+				cell.onSelect && ["transition-colors hover:bg-text/5", focusRing],
+			)}
+		>
+			<div className="min-w-0 flex-1 self-start text-xs leading-5 text-muted">
+				<span className="flex items-center gap-1.5">
+					<UiIcon name={icons[cell.id]} className="size-3.5 shrink-0" />
+					<span className="truncate" title={cell.label}>
+						{cell.label}
 					</span>
+				</span>
+				<CardTitle as="p" className="truncate tabular-nums" title={cell.value}>
+					<span className={cell.muted ? "text-muted" : undefined}>{cell.value}</span>
+					{cell.total !== undefined && <span className="text-muted"> / {cell.total}</span>}
+				</CardTitle>
+				{cell.detail && (
+					<div className={clsx("flex items-center gap-2", cell.waiting && "text-accent")}>
+						<span className="truncate" title={cell.detail}>
+							{cell.detail}
+						</span>
+						{cell.progress !== undefined && (
+							<span className="h-0.5 flex-1 overflow-hidden rounded-full bg-border">
+								<span className="block h-full bg-accent" style={{ width: `${cell.progress * 100}%` }} />
+							</span>
+						)}
+					</div>
 				)}
-
-				<CaptionText as="span" tone="muted" className="mt-1 block truncate">
-					{cell.label}
-				</CaptionText>
 			</div>
-
 			{cell.controls}
-		</>
+		</Tag>
 	);
-
-	if (cell.onSelect) {
-		return (
-			<button
-				type="button"
-				onClick={cell.onSelect}
-				className={clsx(
-					"flex min-w-40 flex-1 basis-0 items-center gap-3 px-4 py-3",
-					"transition-colors hover:bg-text/5",
-					"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accentSoft",
-				)}
-			>
-				{body}
-			</button>
-		);
-	}
-
-	return <div className="flex min-w-40 flex-1 basis-0 items-center gap-3 px-4 py-3">{body}</div>;
 }
 
 const MAX_CELLS_PER_ROW = 3;
@@ -123,16 +123,18 @@ export function balancedRows<T>(items: T[]): T[][] {
 }
 
 function gitCell(
-	summary: GitSummary | null,
+	summary: GitSummary | null | undefined,
+	labels: ReturnType<typeof homeLabels>,
 	projectPath: string | null,
 	t: (key: string, options?: Record<string, unknown>) => string,
-): Pick<Cell, "value" | "label"> {
-	if (!projectPath) return { value: "—", label: t(translation.Home.GitNoProject) };
-	if (!summary?.isGitRepo) return { value: "—", label: t(translation.Home.GitNotRepo) };
+): Pick<Cell, "value" | "detail"> {
+	if (!projectPath) return { value: "—", detail: t(translation.Home.GitNoProject) };
+	if (!summary) return { value: "—", detail: summary === undefined ? labels.loading : labels.unavailable };
+	if (!summary.isGitRepo) return { value: "—", detail: t(translation.Home.GitNotRepo) };
 
 	return {
 		value: summary.branch ?? "—",
-		label:
+		detail:
 			summary.changedFiles === 0
 				? t(translation.Home.GitClean)
 				: t(translation.Home.GitChanges, { count: summary.changedFiles }),
@@ -152,11 +154,17 @@ function TimerControls({ timer }: Readonly<{ timer: ReturnType<typeof useFocusTi
 					title={t(translation.Home.TimerSetLength)}
 					aria-label={t(translation.Home.TimerSetLength)}
 					aria-expanded={pickerAnchor !== null}
-					onClick={(event) =>
-						setPickerAnchor(pickerAnchor ? null : event.currentTarget)
-					}
+					onClick={(event) => setPickerAnchor(pickerAnchor ? null : event.currentTarget)}
 				/>
-				<IconButton icon="play" title={toggleLabel} aria-label={toggleLabel} onClick={timer.start} />
+				<IconButton
+					icon="play"
+					title={toggleLabel}
+					aria-label={toggleLabel}
+					onClick={() => {
+						setPickerAnchor(null);
+						timer.start();
+					}}
+				/>
 				{pickerAnchor ? (
 					<FocusLengthPicker
 						minutes={timer.minutes}
@@ -205,19 +213,14 @@ function DesktopNote() {
 				"bg-transparent",
 				"text-sm text-text placeholder:text-muted",
 				"px-4 py-3",
-				"focus-visible:outline-hidden",
+				focusRing,
 			)}
 		/>
 	);
 }
 
-export function DesktopWidgets({
-	widgets,
-	data,
-	onOpenAgents,
-	onOpenProject,
-}: Readonly<DesktopWidgetsProps>) {
-	const { t } = useTranslation();
+export function DesktopWidgets({ widgets, data, onOpenAgents, onOpenProject }: Readonly<DesktopWidgetsProps>) {
+	const { t, i18n } = useTranslation();
 	const { dateFormat } = useDateTimeFormat();
 	const now = useNow();
 	const timer = useFocusTimer(now);
@@ -226,46 +229,44 @@ export function DesktopWidgets({
 
 	const totalTasks = data.openTasks + data.doneTasks;
 
+	const progress = totalTasks ? data.doneTasks / totalTasks : 0;
+	const language = i18n.resolvedLanguage ?? i18n.language;
+	const locale = language === "cn" ? "zh-CN" : language === "kh" ? "km" : language;
+
 	const cells: Cell[] = (
 		[
 			{
 				id: "date",
-				icon: "journal-page",
-				value: formatDate(now, dateFormat),
+				value: now.toLocaleDateString(locale, { weekday: "long" }),
+				detail: formatDate(now, dateFormat),
 				label: t(translation.Home.WidgetDate),
 			},
 			{
 				id: "tasks",
-				icon: "check-circle",
-				value: `${data.openTasks}/${totalTasks}`,
+				value: String(data.openTasks),
+				total: totalTasks,
+				progress,
+				detail: `${t(translation.GlobalTerm.Done)} ${progress.toLocaleString(locale, { style: "percent" })}`,
 				label: t(translation.Home.WidgetTasks),
-				progress: totalTasks === 0 ? 0 : data.doneTasks / totalTasks,
-			},
-			{
-				id: "projects",
-				icon: "folder",
-				value: String(data.projectCount),
-				label: t(translation.Home.WidgetProjects),
 			},
 			{
 				id: "agents",
-				icon: "radar",
 				value: String(data.runningAgents),
-				label:
-					data.waitingAgents > 0
-						? t(translation.Home.AgentsCellWaiting, { count: data.waitingAgents })
-						: t(translation.Home.AgentsCellRunning),
+				muted: data.runningAgents === 0,
+				waiting: data.waitingAgents > 0,
+				label: t(translation.Home.AgentsCellRunning),
+				detail:
+					data.waitingAgents > 0 ? t(translation.Home.AgentsCellWaiting, { count: data.waitingAgents }) : undefined,
 				onSelect: onOpenAgents,
 			},
 			{
 				id: "git",
-				icon: "git-branch",
-				...gitCell(git, activeProjectPath, t),
+				label: data.activeProjectName || activeProjectPath?.split("/").at(-1) || t(translation.Home.WidgetGit),
+				...gitCell(git, homeLabels(i18n.resolvedLanguage), activeProjectPath, t),
 				onSelect: activeProjectPath ? () => onOpenProject(activeProjectPath) : undefined,
 			},
 			{
 				id: "timer",
-				icon: "history",
 				value: formatCountdown(timer.remainingMs),
 				label: t(timer.done ? translation.Home.TimerDone : translation.Home.TimerFocus),
 				controls: <TimerControls timer={timer} />,
@@ -278,23 +279,31 @@ export function DesktopWidgets({
 
 	if (cells.length === 0 && !showNote) return null;
 
+	const columns = rows[0]?.length ?? 1;
 	return (
 		<div
 			className={clsx(
-				"flex w-full flex-col overflow-hidden rounded-2xl",
-				PANEL_WIDTH_CLASS[rows[0]?.length ?? 1],
-				"divide-y divide-border",
-				"bg-soft/60 shadow-panel backdrop-blur-xl",
+				"@container mx-auto w-full divide-y divide-border overflow-hidden rounded-xl border border-border bg-soft/50",
+				PANEL_WIDTH_CLASS[columns],
 			)}
 		>
-			{rows.map((row) => (
-				<div key={row[0].id} className="flex items-stretch divide-x divide-border">
-					{row.map((cell) => (
-						<WidgetCell key={cell.id} cell={cell} />
-					))}
-				</div>
-			))}
-
+			{rows.map((row) => {
+				const wideCell = row.find((cell) => cell.id === "git") ?? row.at(-1);
+				return (
+					<div
+						key={row[0].id}
+						className={clsx(
+							"grid divide-y divide-border",
+							columns === 2 && "@min-[26rem]:grid-cols-2 @min-[26rem]:divide-x @min-[26rem]:divide-y-0",
+							columns === 3 && "@min-[39rem]:grid-cols-3 @min-[39rem]:divide-x @min-[39rem]:divide-y-0",
+						)}
+					>
+						{row.map((cell) => (
+							<WidgetCell key={cell.id} cell={cell} expand={row.length < columns && cell === wideCell} />
+						))}
+					</div>
+				);
+			})}
 			{showNote ? <DesktopNote /> : null}
 		</div>
 	);

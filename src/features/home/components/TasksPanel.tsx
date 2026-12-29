@@ -1,10 +1,10 @@
-import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
-import type { Task } from "@/shared/lib/tasks/types";
 import { translation } from "@/i18n/translation";
+import type { Task } from "@/shared/lib/tasks/types";
 import { CaptionText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { SegmentedTabs, type SegmentedTab } from "@/shared/ui/SegmentedTabs";
 
 import { HomeTaskRow } from "./HomeTaskRow";
@@ -13,8 +13,8 @@ import { TaskStatTiles } from "./TaskStatTiles";
 export type TaskFilter = "open" | "all";
 
 const FILTERS: SegmentedTab<TaskFilter>[] = [
-	{ id: "open", label: translation.Home.FilterOpen, icon: "play" },
-	{ id: "all", label: translation.Home.FilterAll, icon: "journal-page" },
+	{ id: "open", label: translation.Home.FilterOpen },
+	{ id: "all", label: translation.Home.FilterAll },
 ];
 
 interface TasksPanelProps {
@@ -48,24 +48,23 @@ export function TasksPanel({
 
 	return (
 		<div className="flex flex-col">
-			<div className="border-b border-border px-4 py-4">
-				<TaskStatTiles tasks={tasks} />
-			</div>
+			{tasks.length > 0 && (
+				<div className="px-4 pt-4">
+					<TaskStatTiles tasks={tasks} />
+				</div>
+			)}
 
 			<header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
 				<SegmentedTabs tabs={FILTERS} active={filter} onSelect={onFilterChange} />
-				<button
-					type="button"
-					onClick={onAddTask}
-					className={clsx(
-						"inline-flex h-8 items-center gap-2 rounded-xl border border-accent/70 bg-accent px-3.5",
-						"text-xs font-semibold text-white transition-colors hover:bg-accentHover",
-						"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/50",
-					)}
-				>
-					<UiIcon name="plus" className="h-4 w-4" strokeWidth={2.2} />
-					{t(translation.Tasks.AddTask)}
-				</button>
+				{shown.length > 0 && (
+					<LabelButton
+						icon="plus"
+						label={translation.Tasks.AddTask}
+						variant="accent"
+						className="min-h-8 whitespace-nowrap text-xs!"
+						onClick={onAddTask}
+					/>
+				)}
 			</header>
 
 			<div className="flex flex-col">
@@ -83,24 +82,18 @@ export function TasksPanel({
 				))}
 
 				{shown.length === 0 ? (
-					<div className="flex flex-col items-center gap-3 py-12">
-						<span className="flex h-11 w-11 items-center justify-center rounded-full border border-border text-muted">
-							<UiIcon name="check-circle" className="h-5 w-5" />
-						</span>
-						<CaptionText tone="muted">
-							{t(filter === "open" ? translation.Home.AllClear : translation.Tasks.Empty)}
+					<div className="flex flex-wrap items-center gap-3 px-4 py-4">
+						<UiIcon name={tasks.length ? "check-circle" : "journal-page"} className="size-5 shrink-0 text-muted" />
+						<CaptionText tone="muted" className="flex-1 basis-36">
+							{t(tasks.length > 0 && filter === "open" ? translation.Home.AllClear : translation.Tasks.Empty)}
 						</CaptionText>
-						<button
-							type="button"
+						<LabelButton
+							icon="plus"
+							label={translation.Tasks.AddTask}
+							variant="accent"
+							className="min-h-9 whitespace-nowrap text-sm!"
 							onClick={onAddTask}
-							className={clsx(
-								"rounded-xl border border-accent/30 bg-accent/10 px-4 py-2",
-								"text-[12px] font-semibold text-accent hover:bg-accent/15",
-								"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/50",
-							)}
-						>
-							{t(translation.Tasks.AddTask)}
-						</button>
+						/>
 					</div>
 				) : null}
 			</div>

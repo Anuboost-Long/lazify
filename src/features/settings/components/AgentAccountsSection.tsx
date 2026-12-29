@@ -2,18 +2,23 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import { DEFAULT_ACCOUNT_ID } from "@/shared/lib/agents/accounts-store";
+import { SmallText } from "@/shared/typography";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { useAgentAccounts } from "../hooks/use-agent-accounts";
 import type { AccountAgent } from "./AccountAgentRow";
 import { AccountCard } from "./AccountCard";
+import { settingsLabels } from "./labels";
 import { SectionLabel } from "./SectionLabel";
+import { SETTINGS_PANEL } from "./settings-layout";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
 export function AgentAccountsSection() {
-	const { t } = useTranslation();
-	const { accounts, activeId, details, usage, reloadUsage, rename, remove, chooseForNewSessions } = useAgentAccounts();
+	const { t, i18n } = useTranslation();
+	const copy = settingsLabels(i18n.language);
+	const { accounts, activeId, details, usage, problem, reloadUsage, rename, remove, chooseForNewSessions } =
+		useAgentAccounts();
 
 	const rows = [{ id: DEFAULT_ACCOUNT_ID, label: t(translation.Agents.AccountDefault) }, ...accounts];
 	const agentsOf = (accountId: string): AccountAgent[] =>
@@ -34,20 +39,30 @@ export function AgentAccountsSection() {
 			}));
 
 	return (
-		<div className="flex flex-col gap-4">
-			<SectionLabel>{t(translation.Settings.Accounts)}</SectionLabel>
+		<div>
+			<SectionLabel>
+				{t(translation.Settings.Accounts)}{" "}
+				<span className="ml-2 text-xs font-normal tabular-nums text-muted">· {rows.length}</span>
+			</SectionLabel>
 
-			{usage.status === "loading" ? (
-				<p className="text-xs text-muted">{t(translation.Agents.AccountUsageLoading)}</p>
-			) : null}
-			{usage.status === "failed" ? (
-				<p role="alert" className="flex items-center gap-3 text-xs text-error">
-					{t(translation.Agents.AccountUsageFailed)}
-					<LabelButton label={translation.GlobalTerm.Retry} onClick={() => void reloadUsage()} />
-				</p>
-			) : null}
+			<div className={SETTINGS_PANEL}>
+				{problem ? (
+					<SmallText role="alert" tone="error" className="py-3">
+						{problem.kind === "save" ? copy.saveFailed : copy.readFailed} — {problem.reason}
+					</SmallText>
+				) : null}
+				{usage.status === "loading" ? (
+					<p role="status" className="py-3 text-xs text-muted">
+						{t(translation.Agents.AccountUsageLoading)}
+					</p>
+				) : null}
+				{usage.status === "failed" ? (
+					<p role="alert" className="flex flex-wrap items-center gap-3 py-3 text-xs text-error">
+						{t(translation.Agents.AccountUsageFailed)}
+						<LabelButton className="min-h-9" label={translation.GlobalTerm.Retry} onClick={() => void reloadUsage()} />
+					</p>
+				) : null}
 
-			<div className="divide-y divide-border border-y border-border">
 				{rows.map((row) => (
 					<AccountCard
 						key={row.id}

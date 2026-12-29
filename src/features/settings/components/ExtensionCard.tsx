@@ -1,12 +1,16 @@
 import clsx from "clsx";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { ExtensionState, InstallJob } from "@/shared/lib/extensions";
 import { translation } from "@/i18n/translation";
 import { isInstalling } from "@/shared/hooks/use-extensions";
+import type { ExtensionState, InstallJob } from "@/shared/lib/extensions";
 import { BodyText, CaptionText, SmallText } from "@/shared/typography";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { ExtensionInstallProgress } from "./ExtensionInstallProgress";
+import { SettingLabelId } from "./SettingRow";
+import { SETTINGS_ACTION } from "./settings-layout";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 interface ExtensionCardProps {
@@ -34,10 +38,7 @@ function statusLabel({ status, installed, unreachable, requirement }: ExtensionS
 }
 
 /** Availability at a glance: amber for anything the user has to act on. */
-function StatusDot({
-	extension,
-	active,
-}: Readonly<{ extension: ExtensionState; active: boolean }>) {
+function StatusDot({ extension, active }: Readonly<{ extension: ExtensionState; active: boolean }>) {
 	const { requirement, status } = extension;
 
 	return (
@@ -46,7 +47,7 @@ function StatusDot({
 			className={clsx(
 				"h-1.5 w-1.5 shrink-0 rounded-full",
 				!requirement.satisfied && "bg-warning",
-				requirement.satisfied && status === "update-available" && "bg-warning",
+				requirement.satisfied && status === "update-available" && "bg-accent",
 				requirement.satisfied && status === "installed" && (active ? "bg-accent" : "bg-border"),
 				requirement.satisfied && status === "not-installed" && "bg-border",
 			)}
@@ -75,9 +76,7 @@ function RequirementNotice({
 					{t(translation.Extensions.HowToFix)}
 				</button>
 			) : null}
-			{blocked ? (
-				<CaptionText tone="muted">{t(translation.Extensions.RecheckHint)}</CaptionText>
-			) : null}
+			{blocked ? <CaptionText tone="muted">{t(translation.Extensions.RecheckHint)}</CaptionText> : null}
 		</div>
 	);
 }
@@ -96,11 +95,7 @@ function VersionLine({ extension }: Readonly<{ extension: ExtensionState }>) {
 	);
 }
 
-function actionLabel(
-	working: boolean,
-	removable: boolean,
-	status: ExtensionState["status"],
-): string {
+function actionLabel(working: boolean, removable: boolean, status: ExtensionState["status"]): string {
 	if (working) return translation.Extensions.Working;
 	if (removable) return translation.Extensions.Remove;
 	if (status === "update-available") return translation.Extensions.Update;
@@ -108,15 +103,9 @@ function actionLabel(
 	return translation.Extensions.Install;
 }
 
-export function ExtensionCard({
-	extension,
-	busy,
-	job,
-	onInstall,
-	onRemove,
-	onToggle,
-}: Readonly<ExtensionCardProps>) {
+export function ExtensionCard({ extension, busy, job, onInstall, onRemove, onToggle }: Readonly<ExtensionCardProps>) {
 	const { t } = useTranslation();
+	const nameId = useId();
 	const { entry, installed, requirement, status } = extension;
 	const active = Boolean(installed?.enabled) && requirement.satisfied;
 	const installing = isInstalling(job);
@@ -135,11 +124,13 @@ export function ExtensionCard({
 	const removable = Boolean(installed) && (status === "installed" || !requirement.satisfied);
 
 	return (
-		<div className="py-4">
-			<div className="flex items-start justify-between gap-6">
-				<div className="min-w-0 flex-1">
-					<div className="flex items-center gap-2">
-						<BodyText className="font-semibold">{entry.displayName}</BodyText>
+		<div className="py-3">
+			<div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+				<div className="min-w-0 flex-[1_1_16rem]">
+					<div className="flex flex-wrap items-center gap-2">
+						<BodyText id={nameId} title={entry.displayName} className="min-w-0 max-w-full truncate font-semibold">
+							{entry.displayName}
+						</BodyText>
 						<StatusDot extension={extension} active={active} />
 						<CaptionText tone="muted">{t(statusLabel(extension))}</CaptionText>
 					</div>
@@ -151,31 +142,27 @@ export function ExtensionCard({
 					<VersionLine extension={extension} />
 				</div>
 
-				<div className="flex shrink-0 items-center gap-3">
+				<div className="flex flex-wrap items-center gap-3">
 					{installed && requirement.satisfied ? (
-						<ToggleSwitch enabled={active} onChange={onToggle} />
+						<SettingLabelId.Provider value={nameId}>
+							<ToggleSwitch enabled={active} disabled={installing || busy} onChange={onToggle} />
+						</SettingLabelId.Provider>
 					) : null}
 
-					<button
-						type="button"
+					<LabelButton
+						className={SETTINGS_ACTION}
 						disabled={installing || busy || blocked}
 						onClick={removable ? onRemove : onInstall}
-						className={clsx(
-							"h-9 rounded-lg border px-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-							removable
-								? "border-border text-muted hover:border-danger/30 hover:text-danger"
-								: "border-accent/30 text-accent hover:border-accent",
-						)}
-					>
-						{t(actionLabel(installing || busy, removable, status))}
-					</button>
+						label={actionLabel(installing || busy, removable, status)}
+						variant={removable ? "default" : "accent"}
+					/>
 				</div>
 			</div>
 
 			{installing ? <ExtensionInstallProgress job={job as InstallJob} /> : null}
 
 			{job?.stage === "failed" && job.error ? (
-				<CaptionText className="mt-2 block text-error!">
+				<CaptionText role="alert" tone="error" className="mt-2 block">
 					{t(translation.Extensions.InstallFailed)} — {job.error}
 				</CaptionText>
 			) : null}

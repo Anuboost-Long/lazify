@@ -6,9 +6,11 @@ import { AccountNameForm } from "@/features/agents/components/accounts/AccountNa
 import { translation } from "@/i18n/translation";
 import { DEFAULT_ACCOUNT_ID } from "@/shared/lib/agents/accounts-store";
 import { IconButton } from "@/shared/ui/IconButton";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { ConfirmModal } from "@/shared/ui/modal/ConfirmModal";
 
 import { AccountAgentRow, type AccountAgent } from "./AccountAgentRow";
+import { SETTINGS_ACTION } from "./settings-layout";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
@@ -39,8 +41,8 @@ export function AccountCard({
 	const named = id !== DEFAULT_ACCOUNT_ID;
 
 	return (
-		<section aria-label={label} className="grid gap-x-10 gap-y-3 py-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-			<div className="flex min-w-0 flex-col items-start gap-1">
+		<section aria-label={label} className="py-4">
+			<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 				{renaming ? (
 					<div className="w-full">
 						<AccountNameForm
@@ -55,25 +57,23 @@ export function AccountCard({
 						/>
 					</div>
 				) : (
-					<h3 className="max-w-full truncate text-base font-semibold text-text">{label}</h3>
+					<h3 title={label} className="max-w-full truncate text-base font-semibold text-text">
+						{label}
+					</h3>
 				)}
 
 				{inUse ? <p className="text-xs text-accent">{t(translation.Agents.AccountInUse)}</p> : null}
 
 				{renaming ? null : (
-					<div className="-ml-1 flex items-center">
+					<div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
 						{inUse ? null : (
-							<IconButton
-								icon="check-circle"
-								aria-label={t(translation.Agents.AccountUse)}
-								onClick={onUse}
-								className="text-accent"
-							/>
+							<LabelButton label={translation.Agents.AccountUse} className={SETTINGS_ACTION} onClick={onUse} />
 						)}
 						{named ? (
 							<>
 								<IconButton
 									icon="edit"
+									className="size-9"
 									title={t(translation.GlobalTerm.Rename)}
 									aria-label={t(translation.Agents.AccountRename, { name: label })}
 									onClick={() => setRenaming(true)}
@@ -83,7 +83,7 @@ export function AccountCard({
 									title={t(translation.GlobalTerm.Remove)}
 									aria-label={t(translation.Agents.AccountRemove, { name: label })}
 									onClick={() => setConfirmingRemove(true)}
-									className="hover:text-error"
+									className="size-9 hover:text-error"
 								/>
 							</>
 						) : null}
@@ -98,7 +98,7 @@ export function AccountCard({
 					))}
 				</div>
 
-				<details className="mt-1 text-xs text-muted">
+				<details className="text-xs text-muted">
 					<summary className={clsx("cursor-pointer py-1", FOCUS)}>{t(translation.Agents.AccountFolders)}</summary>
 					<dl className="mt-1 flex flex-col gap-1">
 						{agents.map((agent) => (
@@ -116,7 +116,10 @@ export function AccountCard({
 				title={t(translation.Agents.AccountRemove, { name: label })}
 				description={t(translation.Agents.AccountRemoveConfirm, { name: label })}
 				confirmLabel={t(translation.GlobalTerm.Remove)}
-				onConfirm={() => void onRemove()}
+				onConfirm={() => {
+					setConfirmingRemove(false);
+					void onRemove();
+				}}
 				onCancel={() => setConfirmingRemove(false)}
 			/>
 		</section>

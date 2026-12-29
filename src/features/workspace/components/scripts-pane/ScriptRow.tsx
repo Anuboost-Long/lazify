@@ -2,14 +2,14 @@ import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { MonoText, PillText } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { MonoText, SmallText } from "@/shared/typography";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
 interface ScriptRowProps {
 	name: string;
 	command: string;
 	isRunningHere: boolean; // this script is the one running in the active tab
+	isStarting: boolean; // it has no process yet, so there is nothing to restart
 	isDisabled: boolean; // active tab is busy with a different script
 	onRun: () => void;
 	onStop: () => void;
@@ -20,6 +20,7 @@ export function ScriptRow({
 	name,
 	command,
 	isRunningHere,
+	isStarting,
 	isDisabled,
 	onRun,
 	onStop,
@@ -29,63 +30,51 @@ export function ScriptRow({
 	return (
 		<div
 			className={clsx(
-				"group relative flex min-h-14 w-full items-center gap-3 border-b border-border px-3 py-2 pl-4",
+				"flex min-h-12 flex-wrap w-full items-center gap-3 border-b border-border px-3 py-2.5",
 				"last:border-b-0 transition-colors hover:bg-text/3",
 			)}
 		>
-			<div
-				className={clsx(
-					"pointer-events-none absolute inset-y-1.5 left-0 w-0.5 rounded-r-full transition-colors duration-300",
-					isRunningHere ? "bg-accent" : "bg-transparent group-hover:bg-border/60",
-				)}
-			/>
-
-			{isRunningHere ? (
-				<UiIcon name="refresh-circle" className="h-4 w-4 shrink-0 animate-spin text-accent" />
-			) : (
-				<UiIcon name="play" className="h-4 w-4 shrink-0 text-muted" />
-			)}
-
-			<div className="min-w-0 flex-1">
-				<MonoText as="span" className="block text-[13px] font-semibold leading-tight text-text">
+			<div className="grid min-w-0 flex-[1_1_9rem] grid-cols-1 items-center gap-x-3 @lg:grid-cols-[minmax(0,32%)_minmax(0,1fr)] @2xl:grid-cols-[10rem_minmax(0,1fr)]">
+				<MonoText as="span" title={name} className="truncate text-[13px] font-semibold text-text">
 					{name}
 				</MonoText>
-				<MonoText as="span" className="mt-0.5 block truncate text-[11px] leading-tight text-muted">
+				<MonoText as="span" title={command} className="truncate text-xs text-muted">
 					{command}
 				</MonoText>
 			</div>
 
 			{isRunningHere && (
-				<PillText as="span" className="shrink-0 text-[9px] font-bold uppercase tracking-[0.16em] text-accent">
+				<SmallText as="span" className="rounded-md px-1.5 py-0.5 text-xs font-medium bg-accent/10 text-accent">
 					{t(translation.ScriptsPane.Running)}
-				</PillText>
+				</SmallText>
 			)}
 
 			{isRunningHere ? (
-				<>
+				<div className="ml-auto flex flex-wrap justify-end gap-2">
 					<LabelButton
 						label={translation.ScriptsPane.Restart}
 						icon="refresh-circle"
-						variant="accent"
+						variant="default"
+						disabled={isStarting}
 						onClick={onRestart}
-						className="rounded-md px-2"
+						className="pointer-coarse:min-h-11 px-2"
 					/>
 					<LabelButton
 						label={translation.ScriptsPane.Stop}
 						icon="stop-circle"
 						variant="error"
 						onClick={onStop}
-						className="rounded-md px-2"
+						className="pointer-coarse:min-h-11 px-2"
 					/>
-				</>
+				</div>
 			) : (
 				<LabelButton
 					label={translation.ScriptsPane.Run}
 					icon="play"
-					variant="accent"
+					variant="default"
 					disabled={isDisabled}
 					onClick={onRun}
-					className="rounded-md px-2"
+					className="pointer-coarse:min-h-11 px-2"
 				/>
 			)}
 		</div>

@@ -2,6 +2,10 @@ import clsx from "clsx";
 
 import type { ImportState } from "@/features/migration/hooks/useElectronImport";
 import type { ElectronImportResult, ImportOffer, ProjectLink } from "@/shared/lib/migration/electron-import";
+import { BodyText, CardTitle, MonoText, SectionTitle, SmallText } from "@/shared/typography";
+import { LabelButton } from "@/shared/ui/LabelButton";
+
+import { useImportLabels } from "./labels";
 
 interface ImportPageProps {
 	state: ImportState;
@@ -12,23 +16,10 @@ interface ImportPageProps {
 	onContinue: () => void;
 }
 
-const primaryButton = clsx(
-	"inline-flex h-9 items-center rounded-md",
-	"bg-accent",
-	"text-sm font-medium text-white",
-	"px-4",
-	"hover:bg-accentHover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60",
-);
-
-const secondaryButton = clsx(
-	"inline-flex h-9 items-center rounded-md",
-	"border border-border",
-	"text-sm font-medium text-text",
-	"px-4",
-	"hover:bg-text/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-);
-
-const muted = "text-muted";
+const surface =
+	"mx-auto my-5 w-[calc(100%-2rem)] max-w-xl space-y-5 rounded-xl border border-border bg-soft/50 p-4 sm:p-5 text-text [overflow-wrap:anywhere]";
+const button =
+	"min-h-9 pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
 
 function Summary({ offer }: Readonly<{ offer: ImportOffer }>) {
 	const { database, jsonStores, folders } = offer.report;
@@ -47,8 +38,10 @@ function Summary({ offer }: Readonly<{ offer: ImportOffer }>) {
 		<dl className="divide-y divide-border border-y border-border">
 			{rows.map(([label, value]) => (
 				<div key={label} className="flex items-center justify-between py-2.5 text-sm">
-					<dt className={muted}>{label}</dt>
-					<dd className="font-medium tabular-nums">{value}</dd>
+					<dt className="text-muted">{label}</dt>
+					<dd className={clsx("font-medium tabular-nums", (value === "0" || value === "None") && "text-muted")}>
+						{value}
+					</dd>
 				</div>
 			))}
 		</dl>
@@ -59,7 +52,7 @@ function Warnings({ warnings }: Readonly<{ warnings: string[] }>) {
 	if (warnings.length === 0) return null;
 
 	return (
-		<ul className={clsx("list-disc text-sm", muted, "space-y-1 pl-5")}>
+		<ul className="list-disc text-sm text-warning space-y-1 pl-5">
 			{warnings.map((warning) => (
 				<li key={warning}>{warning}</li>
 			))}
@@ -68,10 +61,10 @@ function Warnings({ warnings }: Readonly<{ warnings: string[] }>) {
 }
 
 function projectStatus(project: ProjectLink, granted: string[]) {
+	if (!project.exists) return { label: "Not found at this path", emphasis: true };
 	if (granted.some((folder) => project.path === folder || project.path.startsWith(`${folder}/`))) {
 		return { label: "Access allowed", emphasis: false };
 	}
-	if (!project.exists) return { label: "Not found at this path", emphasis: true };
 
 	return { label: "Needs access", emphasis: false };
 }
@@ -79,8 +72,15 @@ function projectStatus(project: ProjectLink, granted: string[]) {
 function Projects({
 	result,
 	granted,
+	folderError,
 	onChooseProjectFolders,
-}: Readonly<{ result: ElectronImportResult; granted: string[]; onChooseProjectFolders: () => void }>) {
+}: Readonly<{
+	result: ElectronImportResult;
+	granted: string[];
+	folderError?: string;
+	onChooseProjectFolders: () => void;
+}>) {
+	const labels = useImportLabels();
 	if (result.projects.length === 0) return null;
 
 	const needsAccess = result.projects.some(
@@ -90,10 +90,9 @@ function Projects({
 	return (
 		<section className="space-y-3">
 			<div className="space-y-1">
-				<h2 className="text-base font-semibold">Your projects</h2>
-				<p className={clsx("text-sm", muted)}>
-					Lazify can only open folders you allow. Choose your project folders once; you can select several at a time.
-				</p>
+				<CardTitle as="h2">Your projects</CardTitle>
+				{needsAccess && <BodyText tone="muted">{labels.access}</BodyText>}
+				{result.projects.some((project) => !project.exists) && <BodyText tone="warning">{labels.moved}</BodyText>}
 			</div>
 			<ul className="divide-y divide-border border-y border-border">
 				{result.projects.map((project) => {
@@ -102,18 +101,32 @@ function Projects({
 					return (
 						<li key={project.path} className="flex items-center justify-between gap-4 py-2.5">
 							<div className="min-w-0">
-								<p className="truncate text-sm font-medium">{project.name}</p>
-								<p className={clsx("truncate text-xs", muted)}>{project.path}</p>
+								<BodyText title={project.name} className="truncate font-medium">
+									{project.name}
+								</BodyText>
+								<SmallText title={project.path} className="truncate">
+									{project.path}
+								</SmallText>
 							</div>
-							<span className={clsx("shrink-0 text-xs", status.emphasis ? "font-medium" : muted)}>{status.label}</span>
+							<span
+								className={clsx(
+									"max-w-[50%] shrink-0 text-right text-xs",
+									status.emphasis ? "text-warning font-medium" : "text-muted",
+								)}
+							>
+								{status.label}
+							</span>
 						</li>
 					);
 				})}
 			</ul>
+			{folderError && (
+				<BodyText role="alert" tone="error">
+					{folderError}
+				</BodyText>
+			)}
 			{needsAccess && (
-				<button type="button" className={secondaryButton} onClick={onChooseProjectFolders}>
-					Choose project folders
-				</button>
+				<LabelButton label="Choose project folders" className={button} onClick={onChooseProjectFolders} />
 			)}
 		</section>
 	);
@@ -126,6 +139,78 @@ function importLabel(kind: ImportState["kind"]) {
 	return "Import";
 }
 
+function Results({ result }: Readonly<{ result: ElectronImportResult }>) {
+	const l = useImportLabels();
+	const { database, files, settings } = result;
+	const tables = Object.values(database?.tables ?? {});
+	const stores = (outcome: ElectronImportResult["files"]["stores"][number]["outcome"]) =>
+		files.stores.filter((store) => store.outcome === outcome);
+	const rows: [string, number, number][] = [
+		[l.records, tables.reduce((n, t) => n + t.inserted, 0), tables.reduce((n, t) => n + t.alreadyPresent, 0)],
+		[
+			l.files,
+			files.folders.reduce((n, f) => n + f.imported, stores("imported").length),
+			files.folders.reduce((n, f) => n + f.kept, stores("kept").length),
+		],
+		[l.settings, settings.imported.length, settings.kept.length],
+	];
+	const issues: [string, number | string][] = [
+		[l.skipped, tables.reduce((n, t) => n + t.orphaned, 0)],
+		[l.missing, database?.missingAfterImport.length ?? 0],
+		[l.links, database?.foreignKeyProblems ?? 0],
+		[l.integrity, database && database.integrity !== "ok" ? database.integrity || "—" : ""],
+		[
+			l.invalid,
+			stores("invalid")
+				.map((f) => f.name)
+				.join(", "),
+		],
+	];
+	const held = stores("held")
+		.map((f) => f.name)
+		.join(", ");
+	const warnings = issues.filter(([, value]) => value).map(([label, value]) => label + " · " + value);
+	const copied = rows.some(([, count]) => count > 0);
+	return (
+		<>
+			<div className="space-y-2">
+				<SectionTitle as="h1">{warnings.length ? l.review : copied ? l.done : l.unchanged}</SectionTitle>
+				<BodyText tone="muted">{l.safe}</BodyText>
+			</div>
+			<BodyText as="table" className="w-full text-right tabular-nums">
+				<thead className="text-muted">
+					<tr>
+						<th />
+						<th className="pb-2 pl-2 font-medium">{l.copied}</th>
+						<th className="pb-2 pl-2 font-medium">{l.kept}</th>
+					</tr>
+				</thead>
+				<tbody>
+					{rows.map(([label, added, kept]) => (
+						<tr key={label} className="border-y border-border">
+							<th scope="row" className="py-2 text-left font-normal">
+								{label}
+							</th>
+							<td className={clsx(!added && "text-muted")}>{added}</td>
+							<td className="text-muted">{kept}</td>
+						</tr>
+					))}
+				</tbody>
+			</BodyText>
+			<Warnings warnings={warnings} />
+			<div>
+				<BodyText>{l.backup}</BodyText>
+				<MonoText as="p">{result.backupFolder}</MonoText>
+				{held && (
+					<SmallText className="mt-2">
+						{l.held} · {held}
+					</SmallText>
+				)}
+			</div>
+		</>
+	);
+}
+
 export default function ImportPage({
 	state,
 	granted,
@@ -134,17 +219,20 @@ export default function ImportPage({
 	onChooseProjectFolders,
 	onContinue,
 }: Readonly<ImportPageProps>) {
+	const labels = useImportLabels();
 	switch (state.kind) {
 		case "checking":
-			return <main className={clsx("mx-auto max-w-xl text-sm", muted, "px-4 py-12")}>Looking for your Lazify data…</main>;
+			return (
+				<main className={surface}>
+					<BodyText role="status">Looking for your Lazify data…</BodyText>
+				</main>
+			);
 		case "none":
 			return (
-				<main className="mx-auto max-w-xl text-text space-y-4 px-4 py-12">
-					<h1 className="text-xl font-semibold">No Lazify data to import</h1>
-					<p className={clsx("text-sm", muted)}>There's nothing from the Lazify desktop app on this Mac.</p>
-					<button type="button" className={primaryButton} onClick={onContinue}>
-						Continue
-					</button>
+				<main className={surface}>
+					<SectionTitle as="h1">{labels.empty}</SectionTitle>
+					<BodyText tone="muted">{labels.later}</BodyText>
+					<LabelButton label="Continue" variant="accent" className={button} onClick={onContinue} />
 				</main>
 			);
 		case "offer":
@@ -153,47 +241,53 @@ export default function ImportPage({
 			const importing = state.kind === "importing";
 
 			return (
-				<main className="mx-auto max-w-xl text-text space-y-6 px-4 py-12">
+				<main className={surface}>
 					<div className="space-y-2">
-						<h1 className="text-xl font-semibold">Import your Lazify data</h1>
-						<p className={clsx("text-sm", muted)}>
-							We found data from the Lazify desktop app. Importing copies it here after saving a backup. The desktop app's
-							data isn't changed, so you can keep using it.
-						</p>
+						<SectionTitle as="h1">
+							{state.kind !== "error" ? "Import your Lazify data" : state.offer ? labels.failed : labels.unreadable}
+						</SectionTitle>
+						{state.kind === "error" ? (
+							<div role="alert" className="space-y-2">
+								<BodyText tone="error">{state.message}</BodyText>
+								{state.offer && <BodyText>{labels.retry}</BodyText>}
+							</div>
+						) : importing ? (
+							<BodyText role="status">{labels.busy}</BodyText>
+						) : (
+							<BodyText tone="muted">{labels.intro}</BodyText>
+						)}
+						<BodyText>{labels.safe}</BodyText>
 					</div>
-					<Summary offer={state.offer} />
-					<Warnings warnings={state.offer.report.warnings} />
-					{state.kind === "error" && (
-						<p role="alert" className="text-sm font-medium">
-							Couldn't import: {state.message}. Nothing in the desktop app was changed. Try again, or continue without
-							importing.
-						</p>
+					{state.offer && (
+						<>
+							<Summary offer={state.offer} />
+							<Warnings warnings={state.offer.report.warnings} />
+						</>
 					)}
-					<div className="flex flex-wrap gap-3">
-						<button type="button" className={primaryButton} onClick={onImport} disabled={importing}>
-							{importLabel(state.kind)}
-						</button>
-						<button type="button" className={secondaryButton} onClick={onNotNow} disabled={importing}>
-							Not now
-						</button>
+					<div className="flex flex-wrap gap-2">
+						<LabelButton
+							label={importLabel(state.kind)}
+							variant="accent"
+							className={button}
+							onClick={onImport}
+							disabled={importing}
+						/>
+						<LabelButton label="Not now" className={button} onClick={onNotNow} disabled={importing} />
 					</div>
 				</main>
 			);
 		}
 		case "done":
 			return (
-				<main className="mx-auto max-w-xl text-text space-y-8 px-4 py-12">
-					<div className="space-y-2">
-						<h1 className="text-xl font-semibold">Imported</h1>
-						<p className={clsx("text-sm", muted)}>
-							Your Lazify data is here. A backup was saved before importing, at{" "}
-							<span className="break-all font-mono text-xs">{state.result.backupFolder}</span>.
-						</p>
-					</div>
-					<Projects result={state.result} granted={granted} onChooseProjectFolders={onChooseProjectFolders} />
-					<button type="button" className={primaryButton} onClick={onContinue}>
-						Continue
-					</button>
+				<main className={surface}>
+					<Results result={state.result} />
+					<Projects
+						result={state.result}
+						granted={granted}
+						folderError={state.folderError}
+						onChooseProjectFolders={onChooseProjectFolders}
+					/>
+					<LabelButton label="Continue" variant="accent" className={button} onClick={onContinue} />
 				</main>
 			);
 	}

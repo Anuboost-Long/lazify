@@ -35,9 +35,7 @@ export function GitStatusTree({
 	const collapsed = useMemo(() => new Set(collapsedIds), [collapsedIds]);
 
 	const toggle = (id: string) =>
-		setCollapsedIds((current) =>
-			current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
-		);
+		setCollapsedIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
 
 	const renderNodes = (nodes: GitTreeNode[], depth: number): React.ReactNode =>
 		nodes.map((node) => {
@@ -66,17 +64,15 @@ export function GitStatusTree({
 						<button
 							type="button"
 							onClick={() => toggle(node.id)}
-							style={{ height: ROW_HEIGHT, paddingLeft: `${12 + depth * 18}px` }}
+							style={{ height: ROW_HEIGHT, paddingLeft: `min(${12 + depth * 18}px, 25%)` }}
 							className={clsx(
-								"flex w-full items-center gap-2 rounded-xl pr-2 text-left transition-colors duration-100",
-								"text-text/80 hover:bg-accent/6 hover:text-text",
+								"flex w-full items-center gap-2 pr-3 text-left transition-colors duration-100",
+								"text-text/80 hover:bg-text/3 hover:text-text",
 							)}
 						>
-							<span className="w-3 shrink-0 text-center text-[10px] text-muted/60">
-								{isCollapsed ? "▸" : "▾"}
-							</span>
-							<UiIcon name="folder" className="h-4 w-4 shrink-0 text-accent" />
-							<MonoText as="span" className="min-w-0 flex-1 truncate text-sm">
+							<span className="w-3 shrink-0 text-center text-xs text-muted/60">{isCollapsed ? "▸" : "▾"}</span>
+							<UiIcon name="folder" className="size-3.5 shrink-0 text-muted" />
+							<MonoText as="span" title={node.name} className="min-w-0 flex-1 truncate text-sm">
 								{node.name}
 							</MonoText>
 						</button>

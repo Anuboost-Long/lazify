@@ -18,9 +18,8 @@ export function isBehindRange(info: OutdatedPackageInfo) {
 	return Boolean(info.current) && info.current !== info.wanted;
 }
 
-export function computeScore(behindCount: number, audit: NpmAuditResult | null): HealthScore {
-	if (behindCount === 0 && !audit) return "unknown";
-
+/** Found problems always count; "healthy" also needs both checks to have answered. */
+export function computeScore(behindCount: number, audit: NpmAuditResult | null, checked: boolean): HealthScore {
 	const counts = audit?.metadata?.vulnerabilities;
 
 	// "Critical" means there are critical findings. Anything else that needs
@@ -30,21 +29,16 @@ export function computeScore(behindCount: number, audit: NpmAuditResult | null):
 
 	const needsAttention = behindCount > 0 || (counts?.high ?? 0) > 0 || (counts?.moderate ?? 0) > 0;
 
-	return needsAttention ? "warning" : "healthy";
+	if (needsAttention) return "warning";
+
+	return checked ? "healthy" : "unknown";
 }
 
-export const SCORE_ICON: Record<HealthScore, "check-circle" | "warning-triangle"> = {
-	healthy: "check-circle",
-	warning: "warning-triangle",
-	critical: "warning-triangle",
-	unknown: "check-circle",
-};
-
 export const SCORE_STYLES: Record<HealthScore, string> = {
-	healthy: "border-accent/25 bg-accent/8 text-accent",
-	warning: "border-warning/25 bg-warning/10 text-warning",
-	critical: "border-error/25 bg-error/8 text-error",
-	unknown: "border-border bg-soft text-muted",
+	healthy: "bg-success/10 text-success",
+	warning: "bg-warning/10 text-warning",
+	critical: "bg-error/10 text-error",
+	unknown: "bg-text/5 text-muted",
 };
 
 export const SCORE_LABEL: Record<HealthScore, string> = {

@@ -5,15 +5,16 @@ import { useNavigate } from "react-router-dom";
 
 import { appRoute, getWorkspaceProjectRoute } from "@/app/app-routes";
 import { PageActions } from "@/app/components/PageChrome";
+import { workspaceLabels } from "@/features/workspace/components/labels";
 import { SessionsPane } from "@/features/workspace/components/SessionsPane";
 import { SyncedProjectItem } from "@/features/workspace/components/synced-project-item/SyncedProjectItem";
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { AlreadySyncedError } from "@/shared/hooks/lazify-store/use-workspace-projects";
 import { sortByRecentlyOpened } from "@/shared/hooks/use-recent-projects";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { BodyText, CardTitle } from "@/shared/typography";
 import { SearchInput } from "@/shared/ui/form/SearchInput";
-import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
 import { Toast } from "@/shared/ui/toast/Toast";
 
@@ -34,9 +35,9 @@ export function WorkspacePage({
 	onSyncProject,
 	onRemoveProject,
 }: Readonly<WorkspacePageProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const navigate = useNavigate();
-	const [syncingProjectPath, setSyncingProjectPath] = useState<string | null>(null);
+	const [syncingPaths, setSyncingPaths] = useState<ReadonlySet<string>>(new Set());
 	const [syncError, setSyncError] = useState<{ title: string; message: string } | null>(null);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [sortKey, setSortKey] = useState<ProjectSortKey>("recent");
@@ -62,9 +63,10 @@ export function WorkspacePage({
 	}, [syncedProjects, searchQuery, sortKey, recentProjectPaths]);
 
 	const handleSyncProject = async (projectPath?: string | null) => {
+		const syncKey = projectPath ?? "__new__";
 		try {
 			setSyncError(null);
-			setSyncingProjectPath(projectPath ?? "__new__");
+			setSyncingPaths((current) => new Set(current).add(syncKey));
 			await onSyncProject(projectPath);
 		} catch (error) {
 			setSyncError(
@@ -75,22 +77,22 @@ export function WorkspacePage({
 						}
 					: {
 							title: t(translation.Workspace.SyncFailed),
-							message: error instanceof Error ? error.message : t(translation.Workspace.SyncError),
+							message: errorMessage(error, t(translation.Workspace.SyncError)),
 						},
 			);
 		} finally {
-			setSyncingProjectPath(null);
+			setSyncingPaths((current) => new Set([...current].filter((path) => path !== syncKey)));
 		}
 	};
 
 	return (
-		<div className="flex flex-col gap-6">
+		<div className="@container flex flex-col gap-6">
 			<PageActions>
 				<LabelButton
 					label={translation.Workspace.SyncProject}
 					icon="refresh-circle"
-					loading={syncingProjectPath === "__new__"}
-					disabled={syncingProjectPath !== null}
+					loading={syncingPaths.has("__new__")}
+					disabled={syncingPaths.size > 0}
 					onClick={() => void handleSyncProject()}
 				/>
 				<LabelButton
@@ -107,19 +109,25 @@ export function WorkspacePage({
 
 			{hasSyncedProjects ? (
 				<>
-					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<div className="flex flex-wrap items-center gap-2">
 						<SearchInput
 							size="md"
-							className="sm:max-w-xs"
+							className="basis-full @lg:max-w-xs @lg:flex-[1_1_11rem]"
 							label={t(translation.Workspace.SearchPlaceholder)}
 							clearLabel={t(translation.GlobalTerm.ClearSearch)}
 							value={searchQuery}
 							onValueChange={setSearchQuery}
 						/>
 
-						<div className="flex items-center gap-2 self-end sm:self-auto">
-							<span className="text-xs font-semibold text-muted">{t(translation.Workspace.SortLabel)}</span>
-							<div className="flex items-center gap-1.5 rounded-xl border border-border bg-bg p-1">
+						<span className="text-xs tabular-nums text-muted">
+							{t(translation.Agents.Projects)} {visibleProjects.length}
+							{searchQuery.trim() && ` / ${syncedProjects.length}`}
+						</span>
+						<div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+							<span className="sr-only @2xl:not-sr-only @2xl:text-xs @2xl:text-muted">
+								{t(translation.Workspace.SortLabel)}
+							</span>
+							<div className="flex flex-wrap items-center gap-1.5">
 								{sortOptions.map((option) => (
 									<button
 										key={option.id}
@@ -127,8 +135,8 @@ export function WorkspacePage({
 										aria-pressed={sortKey === option.id}
 										onClick={() => setSortKey(option.id)}
 										className={clsx(
-											"rounded-xl px-3 py-1 text-xs font-semibold transition-all duration-100",
-											sortKey === option.id ? "bg-accentSoft text-accent" : "text-muted hover:text-text",
+											"min-h-9 pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-accent whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold leading-khmer transition-colors",
+											sortKey === option.id ? "bg-accentSoft font-bold text-accent" : "text-muted hover:text-text",
 										)}
 									>
 										{option.label}
@@ -139,9 +147,9 @@ export function WorkspacePage({
 					</div>
 
 					{visibleProjects.length > 0 ? (
-						<div className="grid w-full grid-cols-1 gap-y-3 border-y border-border py-1.5 md:grid-cols-2 md:gap-x-6">
+						<div className="overflow-hidden rounded-xl border border-border bg-soft/50 divide-y divide-border">
 							{visibleProjects.map((project) => {
-								const isSyncing = syncingProjectPath === project.projectPath;
+								const isSyncing = syncingPaths.has(project.projectPath);
 
 								return (
 									<SyncedProjectItem
@@ -157,7 +165,7 @@ export function WorkspacePage({
 							})}
 						</div>
 					) : (
-						<div className="rounded-shell border border-dashed border-border bg-bg/70 px-6 py-10 text-center">
+						<div className="overflow-hidden rounded-xl border border-border bg-soft/50 px-3 py-3">
 							<BodyText tone="muted">{t(translation.Workspace.NoSearchResults)}</BodyText>
 							<button
 								type="button"
@@ -170,35 +178,25 @@ export function WorkspacePage({
 					)}
 				</>
 			) : (
-				<div className="rounded-shell border border-dashed border-border bg-bg/70 px-6 py-10 text-center">
-					<div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl border border-border bg-soft text-accent">
-						<UiIcon name="folder" className="h-8 w-8" />
-					</div>
-					<CardTitle className="mt-5">{t(translation.Workspace.EmptyTitle)}</CardTitle>
-					<BodyText tone="muted" className="mx-auto mt-3 max-w-xl leading-6">
-						{t(translation.Workspace.EmptyLongDesc)}
+				<div className="overflow-hidden rounded-xl border border-border bg-soft/50 px-3 py-3">
+					<CardTitle className="text-sm">{t(translation.Workspace.EmptyTitle)}</CardTitle>
+					<BodyText tone="muted" className="mt-1 text-xs">
+						{workspaceLabels(i18n.language).emptyHint}
 					</BodyText>
-					<div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-						<button
-							type="button"
+					<div className="mt-3 flex flex-wrap items-center gap-2">
+						<LabelButton
+							label={translation.Workspace.AddNewProject}
+							variant="accent"
 							onClick={() => navigate(appRoute.initProject)}
-							className="inline-flex items-center justify-center gap-2 rounded-2xl border border-transparent bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-glow hover:bg-accentHover"
-						>
-							<UiIcon name="plus" className="h-4 w-4" />
-							{t(translation.Workspace.AddNewProject)}
-						</button>
-						<button
-							type="button"
-							disabled={syncingProjectPath !== null}
+							className="pointer-coarse:min-h-11"
+						/>
+						<LabelButton
+							label={translation.Workspace.SyncExisting}
+							loading={syncingPaths.has("__new__")}
+							disabled={syncingPaths.size > 0}
 							onClick={() => void handleSyncProject()}
-							className="inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-soft px-4 py-2.5 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
-						>
-							<UiIcon
-								name="refresh-circle"
-								className={syncingProjectPath === "__new__" ? "h-4 w-4 animate-spin" : "h-4 w-4"}
-							/>
-							{t(translation.Workspace.SyncExisting)}
-						</button>
+							className="pointer-coarse:min-h-11"
+						/>
 					</div>
 				</div>
 			)}

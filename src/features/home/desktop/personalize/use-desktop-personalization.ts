@@ -1,13 +1,10 @@
 import { atom, useAtom } from "jotai";
 
-import {
-	CLOCK_STYLE_OPTIONS,
-	type ClockStyleId,
-} from "@/features/settings/components/settings-config";
+import { CLOCK_STYLE_OPTIONS, type ClockStyleId } from "@/features/settings/components/settings-config";
 import type { AccentColor } from "@/shared/hooks/use-accent-color";
 
 export type DesktopBackdrop = "none" | "shapes" | "grid" | "cursor" | "rain";
-export type DesktopWidgetId = "date" | "tasks" | "projects" | "agents" | "git" | "timer" | "note";
+export type DesktopWidgetId = "date" | "tasks" | "agents" | "git" | "timer" | "note";
 /** "accent" follows whatever the app's accent is set to. */
 export type DesktopTint = "accent" | AccentColor;
 export type DesktopIconPlacement = "center" | "left" | "right" | "top";
@@ -54,15 +51,7 @@ export const TINT_OPTIONS: DesktopTint[] = [
 	"indigo",
 ];
 
-export const WIDGET_OPTIONS: DesktopWidgetId[] = [
-	"date",
-	"tasks",
-	"projects",
-	"agents",
-	"git",
-	"timer",
-	"note",
-];
+export const WIDGET_OPTIONS: DesktopWidgetId[] = ["date", "tasks", "agents", "git", "timer", "note"];
 
 export const ICON_PLACEMENT_OPTIONS: DesktopIconPlacement[] = ["center", "left", "right", "top"];
 
@@ -87,9 +76,9 @@ export const CUSTOMIZE_SHORTCUT_ID = "customize";
 const STORAGE_KEY = "lazify-desktop-personalization";
 
 const DEFAULTS: DesktopPersonalization = {
-	backdrop: "shapes",
+	backdrop: "none",
 	tint: "accent",
-	widgets: ["date"],
+	widgets: [],
 	icons: "center",
 	clockSize: "regular",
 	greeting: false,
@@ -117,7 +106,7 @@ function readSettings(parsed: Partial<DesktopLookSettings>): DesktopLookSettings
 		backdrop: oneOf(backdrop, BACKDROP_OPTIONS, DEFAULTS.backdrop),
 		tint: oneOf(parsed.tint, TINT_OPTIONS, DEFAULTS.tint),
 		widgets: Array.isArray(parsed.widgets)
-			? parsed.widgets.filter((widget) => WIDGET_OPTIONS.includes(widget))
+			? [...new Set(parsed.widgets)].filter((widget) => WIDGET_OPTIONS.includes(widget))
 			: DEFAULTS.widgets,
 		icons: oneOf(parsed.icons, ICON_PLACEMENT_OPTIONS, DEFAULTS.icons),
 		clockSize: oneOf(parsed.clockSize, CLOCK_SIZE_OPTIONS, DEFAULTS.clockSize),
@@ -195,8 +184,7 @@ export function useDesktopPersonalization() {
 		});
 	};
 
-	const deleteLook = (name: string) =>
-		update({ looks: personalization.looks.filter((look) => look.name !== name) });
+	const deleteLook = (name: string) => update({ looks: personalization.looks.filter((look) => look.name !== name) });
 
 	return { personalization, update, toggleWidget, saveLook, deleteLook };
 }

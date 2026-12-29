@@ -24,7 +24,15 @@ export function CursorBackdrop({ surface, still }: Readonly<CursorBackdropProps>
 			});
 		};
 
-		const onLeave = () => setPoint(null);
+		const cancelFrame = () => {
+			if (frame.current !== null) cancelAnimationFrame(frame.current);
+			frame.current = null;
+		};
+
+		const onLeave = () => {
+			cancelFrame();
+			setPoint(null);
+		};
 
 		element.addEventListener("pointermove", onMove);
 		element.addEventListener("pointerleave", onLeave);
@@ -32,23 +40,28 @@ export function CursorBackdrop({ surface, still }: Readonly<CursorBackdropProps>
 		return () => {
 			element.removeEventListener("pointermove", onMove);
 			element.removeEventListener("pointerleave", onLeave);
-			if (frame.current !== null) cancelAnimationFrame(frame.current);
+			cancelFrame();
 		};
 	}, [surface, still]);
 
 	return (
-		<div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+		<div aria-hidden="true" className="absolute inset-0 overflow-hidden [container-type:size]">
 			<div
 				style={{
-					left: point?.x ?? "50%",
-					top: point?.y ?? "50%",
+					background: `radial-gradient(circle,
+						rgb(var(--lz-accent) / 18%) 0,
+						rgb(var(--lz-accent) / 16%) 48px,
+						rgb(var(--lz-accent) / 10%) 110px,
+						rgb(var(--lz-accent) / 8%) 150px,
+						rgb(var(--lz-accent) / 4.5%) 210px,
+						rgb(var(--lz-accent) / 1%) 280px,
+						rgb(var(--lz-accent) / 0%) 340px)`,
+					transform: point
+						? `translate3d(${point.x}px, ${point.y}px, 0) translate(-50%, -50%)`
+						: "translate3d(50cqw, 50cqh, 0) translate(-50%, -50%)",
 					opacity: still || point ? 1 : 0.35,
 				}}
-				className="absolute h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/10 blur-3xl transition-opacity duration-500"
-			/>
-			<div
-				style={{ left: point?.x ?? "50%", top: point?.y ?? "50%" }}
-				className="absolute h-40 w-40 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/10 blur-2xl"
+				className="absolute top-0 left-0 size-[720px] transition-opacity duration-500 will-change-transform"
 			/>
 		</div>
 	);

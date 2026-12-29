@@ -3,15 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { NpmPackageSearchResult } from "@/shared/lib/scaffolding/npm-registry";
 import type { InstalledPackage } from "@/shared/types/lazify";
-import { BodyText, CardTitle, OverlineText, PillText } from "@/shared/typography";
+import { BodyText, CardTitle, SmallText } from "@/shared/typography";
 import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { PackageRow } from "./dependency/PackageRow";
 import { SearchResultRow } from "./dependency/SearchResultRow";
+import { PaneHeader } from "./PaneHeader";
 
 type Tab = "all" | "dep" | "dev";
 
@@ -48,7 +50,7 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 			const result = await globalThis.lazify.listProjectPackages(projectPath);
 			setPackages(result);
 		} catch (err) {
-			setLoadError(err instanceof Error ? err.message : t(translation.DependencyPane.LoadError));
+			setLoadError(errorMessage(err, t(translation.DependencyPane.LoadError)));
 		} finally {
 			setLoading(false);
 		}
@@ -77,7 +79,7 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 			} catch (err) {
 				if (!cancelled) {
 					setSearchResults([]);
-					setSearchError(err instanceof Error ? err.message : "npm search failed.");
+					setSearchError(errorMessage(err, "npm search failed."));
 				}
 			} finally {
 				if (!cancelled) setSearching(false);
@@ -156,62 +158,64 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 	];
 
 	return (
-		<div>
+		<div className="m-2 overflow-hidden rounded-xl border border-border bg-soft/50">
 			{/* ── Header ── */}
-			<div className="flex items-center justify-end gap-2 border-b border-border bg-soft px-2 py-1.5">
-				<div className="flex items-center gap-2">
-					{!loading && packages.length > 0 && (
-						<PillText as="span" className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] text-muted">
+			<PaneHeader
+				summary={
+					!loading &&
+					packages.length > 0 && (
+						<SmallText as="span" className="tabular-nums text-xs text-muted">
 							{t(translation.DependencyPane.PackagesCount, { count: packages.length })}
-						</PillText>
-					)}
-					<LabelButton
-						label={translation.DependencyPane.AddPackage}
-						icon={showAddPanel ? "xmark" : "plus"}
-						variant={showAddPanel ? "accent" : "default"}
-						disabled={loading || !!actionPkg}
-						onClick={toggleAddPanel}
-					/>
-					<LabelButton
-						label={loading ? translation.GlobalTerm.Scanning : translation.GlobalTerm.Refresh}
-						loading={loading}
-						disabled={loading || !!actionPkg}
-						onClick={() => void loadPackages()}
-					/>
-				</div>
-			</div>
+						</SmallText>
+					)
+				}
+			>
+				<LabelButton
+					label={translation.DependencyPane.AddPackage}
+					icon={showAddPanel ? "xmark" : "plus"}
+					variant={showAddPanel ? "accent" : "default"}
+					disabled={loading || !!actionPkg}
+					onClick={toggleAddPanel}
+				/>
+				<LabelButton
+					label={loading ? translation.GlobalTerm.Scanning : translation.GlobalTerm.Refresh}
+					loading={loading}
+					disabled={loading || !!actionPkg}
+					onClick={() => void loadPackages()}
+				/>
+			</PaneHeader>
 
-			<div className="space-y-3 p-2">
+			<div className="space-y-3">
 				{/* ── Error banner ── */}
 				{actionError && (
-					<div className="flex items-center justify-between gap-3 border-l-2 border-red-400 bg-red-50/40 px-3 py-2 text-sm dark:bg-red-950/20">
-						<BodyText className="text-red-700 dark:text-red-400">{actionError}</BodyText>
+					<div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+						<BodyText className="min-w-0 wrap-anywhere text-error">{actionError}</BodyText>
 						<IconButton
 							icon="xmark"
 							iconClassName="h-4 w-4"
 							onClick={() => setActionError(null)}
-							className="shrink-0 text-red-400 hover:text-red-600"
+							className="shrink-0 text-error hover:underline"
 						/>
 					</div>
 				)}
 
 				{/* ── Loading ── */}
 				{loading && (
-					<div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
-						<UiIcon name="refresh-circle" className="h-4 w-4 animate-spin text-accent" />
+					<div className="flex items-center gap-2 px-3 py-3 text-sm text-muted">
+						<UiIcon name="refresh-circle" className="h-4 w-4 motion-safe:animate-spin text-accent" />
 						{t(translation.DependencyPane.Loading)}
 					</div>
 				)}
 
 				{/* ── Load error ── */}
-				{!loading && loadError && (
-					<div className="border-l-2 border-border bg-soft/30 px-3 py-2 text-sm text-muted">{loadError}</div>
-				)}
+				{!loading && loadError && <div className=" px-3 py-2 text-sm text-muted">{loadError}</div>}
 
 				{/* ── Add Package panel ── */}
 				{showAddPanel && !loading && (
-					<div className="border-y border-accent/20 bg-accent/2 px-2 py-3">
-						<OverlineText className="mb-2 text-accent">{t(translation.DependencyPane.AddPanelTitle)}</OverlineText>
+					<div className="px-3 py-2">
+						<SmallText className="font-semibold mb-2 text-text">
+							{t(translation.DependencyPane.AddPanelTitle)}
+						</SmallText>
 
 						{/* Search input */}
 						<div className="relative">
@@ -230,34 +234,26 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 						</div>
 
 						{/* Results area */}
-						<div className="mt-3">
+						<div className="-mx-3 mt-3">
 							{searchQuery.trim().length < 2 && (
-								<div className="rounded-xl border border-dashed border-border/60 px-4 py-4 text-center text-sm text-muted">
-									{t(translation.DependencyPane.AddPanelMinChars)}
-								</div>
+								<div className="px-3 py-2 text-sm text-muted">{t(translation.DependencyPane.AddPanelMinChars)}</div>
 							)}
 
 							{searching && (
-								<div className="flex items-center gap-2 rounded-xl border border-dashed border-border/60 px-4 py-4 text-sm text-muted">
-									<UiIcon name="refresh-circle" className="h-4 w-4 animate-spin text-accent" />
+								<div className="flex items-center gap-2 px-3 py-2 text-sm text-muted">
+									<UiIcon name="refresh-circle" className="h-4 w-4 motion-safe:animate-spin text-accent" />
 									{t(translation.DependencyPane.AddPanelSearching)}
 								</div>
 							)}
 
-							{!searching && searchError && (
-								<div className="rounded-xl border border-dashed border-border/60 px-4 py-4 text-sm text-muted">
-									{searchError}
-								</div>
-							)}
+							{!searching && searchError && <div className="px-3 py-2 text-sm text-muted">{searchError}</div>}
 
 							{!searching && !searchError && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-								<div className="rounded-xl border border-dashed border-border/60 px-4 py-4 text-center text-sm text-muted">
-									{t(translation.DependencyPane.AddPanelNoResults)}
-								</div>
+								<div className="px-3 py-2 text-sm text-muted">{t(translation.DependencyPane.AddPanelNoResults)}</div>
 							)}
 
 							{!searching && searchResults.length > 0 && (
-								<div className="border-y border-border">
+								<div className="border-t border-border">
 									{searchResults.map((pkg) => (
 										<SearchResultRow
 											key={pkg.name}
@@ -278,8 +274,8 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 				{!loading && !loadError && packages.length > 0 && (
 					<>
 						{/* Filter + tabs row */}
-						<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-							<div className="relative max-w-xs flex-1">
+						<div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3">
+							<div className="relative min-w-0 max-w-xs flex-[1_1_12rem]">
 								<UiIcon
 									name="search"
 									className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
@@ -293,24 +289,22 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 								/>
 							</div>
 
-							<div className="flex items-center gap-0.5 rounded-full border border-border bg-soft p-0.5">
+							<div className="flex flex-wrap items-center gap-2">
 								{tabs.map((tabOption) => (
 									<button
 										key={tabOption.key}
+										aria-pressed={tab === tabOption.key}
 										type="button"
 										onClick={() => setTab(tabOption.key)}
 										className={clsx(
-											"inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] transition-colors",
-											tab === tabOption.key ? "bg-bg text-text shadow-xs" : "text-muted hover:text-text",
+											"inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-1 py-1 text-xs font-semibold transition-colors",
+											tab === tabOption.key
+												? "border-accent text-accent"
+												: "border-transparent text-muted hover:text-text",
 										)}
 									>
 										{tabOption.label}
-										<span
-											className={clsx(
-												"min-w-[1.2rem] rounded-full px-1 py-0.5 text-center text-[9px]",
-												tab === tabOption.key ? "bg-accent/12 text-accent" : "bg-bg/60 text-muted/70",
-											)}
-										>
+										<span className={clsx("tabular-nums", tabOption.count === 0 && "text-muted")}>
 											{tabOption.count}
 										</span>
 									</button>
@@ -320,11 +314,9 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 
 						{/* Package rows */}
 						{filteredPackages.length === 0 ? (
-							<div className="flex items-center justify-center rounded-2xl border border-dashed border-border bg-soft/30 py-8 text-sm text-muted">
-								{t(translation.DependencyPane.Empty)}
-							</div>
+							<div className="px-3 py-3 text-sm text-muted">{t(translation.DependencyPane.Empty)}</div>
 						) : (
-							<div className="border-y border-border">
+							<div className="@container border-t border-border">
 								{filteredPackages.map((pkg) => (
 									<PackageRow
 										key={pkg.name}
@@ -341,11 +333,8 @@ export function DependencyPane({ projectPath }: Readonly<DependencyPaneProps>) {
 
 				{/* ── Empty state ── */}
 				{!loading && !loadError && packages.length === 0 && (
-					<div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-soft/30 py-12 text-center">
-						<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-soft text-muted">
-							<UiIcon name="package" className="h-6 w-6" />
-						</div>
-						<CardTitle className="mt-4 text-base">{t(translation.DependencyPane.Empty)}</CardTitle>
+					<div className="px-3 py-3">
+						<CardTitle className="text-sm text-muted">{t(translation.DependencyPane.Empty)}</CardTitle>
 					</div>
 				)}
 			</div>
