@@ -35,7 +35,19 @@ export function readStoredWorkspaceProjects() {
 
 	try {
 		const parsed = JSON.parse(rawValue);
-		return Array.isArray(parsed) ? (parsed as SyncedWorkspaceProject[]) : [];
+		if (!Array.isArray(parsed)) return [];
+
+		return (parsed as (Partial<SyncedWorkspaceProject> | null)[]).flatMap((project) => {
+			if (typeof project?.projectPath !== "string") return [];
+
+			return [
+				{
+					...project,
+					projectName: project.projectName ?? project.projectPath.split("/").at(-1),
+					lastSyncedAt: project.lastSyncedAt ?? "",
+				} as SyncedWorkspaceProject,
+			];
+		});
 	} catch {
 		return [] as SyncedWorkspaceProject[];
 	}

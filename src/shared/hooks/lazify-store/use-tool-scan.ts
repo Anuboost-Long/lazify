@@ -3,18 +3,24 @@ import { useCallback } from "react";
 
 import { toolScanLoadingAtom, toolScanReportAtom } from "./atoms";
 
+let started = 0;
+let reported = 0;
+
 export function useToolScan() {
 	const setToolScanReport = useSetAtom(toolScanReportAtom);
 	const setToolScanLoading = useSetAtom(toolScanLoadingAtom);
 
 	const refreshToolScan = useCallback(
 		async (force = false) => {
+			const scan = ++started;
 			setToolScanLoading(true);
 			try {
 				const report = await globalThis.lazify.scanTools(force);
+				if (scan < reported) return;
+				reported = scan;
 				setToolScanReport(report);
 			} finally {
-				setToolScanLoading(false);
+				if (scan === started) setToolScanLoading(false);
 			}
 		},
 		[setToolScanLoading, setToolScanReport],

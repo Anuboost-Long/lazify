@@ -63,6 +63,8 @@ export const templateOptionsAtom = atom<TemplateOption[]>([
 
 export const importedTemplateOptionsAtom = atom<ImportedTemplateOption[]>([]);
 
+export const damagedTemplateFilesAtom = atom<string[]>([]);
+
 export const syncedWorkspaceProjectsAtom = atom<SyncedWorkspaceProject[]>(readStoredWorkspaceProjects());
 
 export const toolScanReportAtom = atom<ToolScanReport | null>(null);

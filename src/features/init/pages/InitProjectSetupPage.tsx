@@ -11,6 +11,7 @@ interface InitProjectSetupPageProps {
 	sourceLabel: string;
 	sourceIcon: string;
 	projectName: string;
+	nameTaken: boolean;
 	projectDirectory: string;
 	packageName: string;
 	selectedTemplateId: string;

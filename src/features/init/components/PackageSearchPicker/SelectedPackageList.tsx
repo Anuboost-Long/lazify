@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { PackageOption } from "@/shared/types/lazify";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { IconButton } from "@/shared/ui/IconButton";
 
 import { getFallbackPackageOption } from "./utils";
 
@@ -29,29 +29,24 @@ export function SelectedPackageList({ packages, packageDetails, busy, onRemove }
 						key={packageName}
 						title={pkg.description || undefined}
 						className={clsx(
-							"inline-flex h-7 items-center gap-1 rounded-lg",
-							"bg-accentSoft",
-							"border border-accent/30",
+							"inline-flex max-w-full min-h-8 items-center gap-1 rounded-lg",
+							"bg-text/5",
+							"border border-border",
 							"text-xs font-medium text-text",
 							"pl-2.5 pr-1",
 						)}
 					>
-						{packageName}
-						<button
+						<span className="truncate" title={packageName}>
+							{packageName}
+						</span>
+						<IconButton
+							icon="xmark"
 							type="button"
 							disabled={busy}
 							onClick={() => onRemove(packageName)}
 							aria-label={t(translation.PackageSearch.RemovePackage, { name: packageName })}
-							className={clsx(
-								"flex h-5 w-5 items-center justify-center rounded-md",
-								"text-muted",
-								"transition-colors hover:bg-text/10 hover:text-text",
-								"focus-visible:outline-2 focus-visible:outline-accent",
-								"disabled:opacity-50",
-							)}
-						>
-							<UiIcon name="xmark" className="h-3.5 w-3.5" />
-						</button>
+							className="size-7 shrink-0 rounded-md pointer-coarse:size-11 focus-visible:outline-2 focus-visible:outline-accent"
+						/>
 					</li>
 				);
 			})}

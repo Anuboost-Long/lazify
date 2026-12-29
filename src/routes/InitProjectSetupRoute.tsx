@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import { appRoute } from "@/app/app-routes";
+import { useNameTaken } from "@/features/init/hooks/use-name-taken";
 import { stackIconOf } from "@/features/init/lib/stack-icons";
 import { InitProjectSetupPage } from "@/features/init/pages/InitProjectSetupPage";
 import { translation } from "@/i18n/translation";
@@ -32,6 +33,7 @@ export function InitProjectSetupRoute() {
 		createRoute,
 		setCreateRoute,
 	} = useLazifyStore();
+	const nameTaken = useNameTaken(projectDirectory, projectName);
 	const hasSelection = initSourceMode === "stack" ? Boolean(selectedTemplateId) : Boolean(selectedImportedTemplateId);
 
 	if (!hasSelection) {
@@ -55,6 +57,7 @@ export function InitProjectSetupRoute() {
 			sourceLabel={sourceLabel}
 			sourceIcon={sourceIcon}
 			projectName={projectName}
+			nameTaken={nameTaken}
 			projectDirectory={projectDirectory}
 			packageName={packageName}
 			selectedTemplateId={selectedTemplateId}

@@ -18,14 +18,14 @@ export function TemplateOptionsPanel({ options, values, busy, onChange }: Readon
 	if (options.length === 0) return null;
 
 	return (
-		<div className="grid gap-x-6 sm:grid-cols-2">
+		<div className="grid gap-x-6 @sm:grid-cols-2">
 			{options.map((option) => (
 				<label
 					key={option.key}
 					className={clsx(
 						"flex cursor-pointer items-center gap-2.5",
 						"text-sm text-text",
-						"py-2",
+						"py-2 pointer-coarse:min-h-11",
 						busy && "cursor-not-allowed opacity-60",
 					)}
 				>
@@ -34,7 +34,7 @@ export function TemplateOptionsPanel({ options, values, busy, onChange }: Readon
 						checked={values[option.key] ?? option.default}
 						disabled={busy}
 						onChange={(event) => onChange(option.key, event.target.checked)}
-						className="h-4 w-4 shrink-0 accent-accent"
+						className="h-4 w-4 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
 					/>
 					{option.label}
 				</label>

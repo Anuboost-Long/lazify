@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PageCrumb } from "@/app/components/PageChrome";
+import { initLabels } from "@/features/init/labels";
 import { translation } from "@/i18n/translation";
 import type { CommandChoicePrompt } from "@/platform/command-runner";
 import type { StarterFailureReason } from "@/shared/lib/scaffolding/starter-provisioner";
@@ -44,12 +45,26 @@ export function ProjectCreationProgressPage({
 	workflowStatus,
 	onChooseCommandOption,
 }: Readonly<ProjectCreationProgressPageProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const copy = initLabels(i18n.resolvedLanguage);
 	const [showSuccessToast, setShowSuccessToast] = useState(false);
 	const [showErrorAlert, setShowErrorAlert] = useState(workflowStatus === "error");
 	const prevStatusRef = useRef<WorkflowStatus>(workflowStatus);
-	const progressIcon = progressIconOf(workflowStatus);
-	const statusTone = STATUS_TONE[workflowStatus] ?? "text-muted";
+	const status =
+		starterFailureReason || workflowStatus === "error" ? "error" : commandChoicePrompt ? "running" : workflowStatus;
+	const progressIcon = progressIconOf(status);
+	const title = t(translation.Console.FlowTitle, { name: projectName });
+	const failed = status === "error";
+	const complete = status === "success";
+	const message = workflowStatus === status ? statusMessage.trim() : "";
+	const detail =
+		message ||
+		(failed
+			? t(translation.Console.ProjectCreationFailed)
+			: complete
+				? t(translation.Console.ProjectInitialized)
+				: t(translation.Console.FlowDescription));
+	const statusTone = STATUS_TONE[status] ?? "text-muted";
 
 	useEffect(() => {
 		if (prevStatusRef.current === "running" && workflowStatus === "success") {
@@ -67,7 +82,7 @@ export function ProjectCreationProgressPage({
 	}, [workflowStatus]);
 
 	return (
-		<div className="flex flex-col gap-6">
+		<div className="flex min-w-0 flex-col gap-5">
 			<PageCrumb>
 				<span className="text-xs text-muted/50">/</span>
 				<span className="text-xs text-muted">{t(translation.Console.SetupStep)}</span>
@@ -75,9 +90,11 @@ export function ProjectCreationProgressPage({
 				<span className="text-xs font-medium text-text">{t(translation.Console.CreationStep)}</span>
 			</PageCrumb>
 
-			<header className="flex flex-col gap-2">
-				<SectionTitle>{t(translation.Console.FlowTitle, { name: projectName })}</SectionTitle>
-				<div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+			<header className="flex min-w-0 flex-col gap-2">
+				<SectionTitle aria-label={title} title={projectName} className="truncate">
+					{status === "running" ? title : projectName || title}
+				</SectionTitle>
+				<div className="flex flex-col gap-2">
 					<p
 						aria-live="polite"
 						className={clsx("inline-flex min-w-0 items-center gap-2", "text-sm font-medium", statusTone)}
@@ -86,13 +103,21 @@ export function ProjectCreationProgressPage({
 							name={progressIcon}
 							className={clsx(
 								"h-4 w-4 shrink-0",
-								workflowStatus === "running" && "animate-spin motion-reduce:animate-none",
+								status === "running" && !commandChoicePrompt && "animate-spin motion-reduce:animate-none",
 							)}
 						/>
-						<span className="min-w-0 wrap-break-word">{statusMessage || t(translation.Console.FlowDescription)}</span>
+						<span className="min-w-0 wrap-anywhere">
+							{status === "idle"
+								? copy.idle
+								: failed && showErrorAlert
+									? t(translation.Console.CreationStatus)
+									: detail}
+						</span>
 					</p>
+					{failed && !showErrorAlert && !starterFailureReason ? <SmallText>{copy.retry}</SmallText> : null}
+					{complete && !showSuccessToast ? <SmallText>{copy.done}</SmallText> : null}
 					{environment ? (
-						<p className="flex gap-3 font-mono text-xs text-muted">
+						<p className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-muted">
 							<span>Node {environment.nodeVersion}</span>
 							<span>npm {environment.npmVersion}</span>
 							<span>yarn {environment.yarnVersion}</span>
@@ -106,7 +131,7 @@ export function ProjectCreationProgressPage({
 			{commandChoicePrompt ? (
 				<section
 					aria-labelledby="command-choice-title"
-					className={clsx("rounded-2xl", "bg-soft", "border border-accent/40", "p-5")}
+					className={clsx("rounded-xl", "bg-soft/50", "border border-border", "p-4 wrap-anywhere")}
 				>
 					<SmallText tone="accent" className="font-medium">
 						{t(translation.Console.InputRequired)}
@@ -124,7 +149,7 @@ export function ProjectCreationProgressPage({
 								type="button"
 								onClick={() => onChooseCommandOption(commandChoicePrompt.id, option.id)}
 								className={clsx(
-									"inline-flex h-9 items-center rounded-lg",
+									"inline-flex max-w-full min-h-9 pointer-coarse:min-h-11 items-center rounded-lg",
 									"bg-bg",
 									"border border-border",
 									"text-sm font-medium text-text",
@@ -142,35 +167,36 @@ export function ProjectCreationProgressPage({
 
 			<LogPanel logs={logs} />
 
-			{showSuccessToast ? (
+			{showSuccessToast && complete ? (
 				<Toast
 					variant="success"
 					title={t(translation.Console.ProjectInitialized)}
-					message={statusMessage}
+					message={copy.done}
 					onClose={() => setShowSuccessToast(false)}
 				/>
 			) : null}
 
-			{showErrorAlert ? (
+			{showErrorAlert && failed ? (
 				<BaseModal open onClose={() => setShowErrorAlert(false)}>
 					<div
 						role="alertdialog"
 						aria-modal="true"
 						aria-labelledby="project-creation-error-title"
 						aria-describedby="project-creation-error-message"
-						className="w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-shell border border-error/30 bg-soft shadow-panel"
+						className="w-[420px] max-w-[calc(100vw-2rem)] max-h-[85dvh] overflow-y-auto rounded-xl border border-border bg-soft shadow-lg"
 					>
 						<div className="flex items-start gap-3 px-5 pt-5">
-							<div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-error/30 bg-error/10 text-error">
+							<div className="mt-1 shrink-0 text-error">
 								<UiIcon name="warning-triangle" className="h-5 w-5" />
 							</div>
 							<div className="min-w-0">
 								<SectionTitle id="project-creation-error-title" className="text-lg">
 									{t(translation.Console.ProjectCreationFailed)}
 								</SectionTitle>
-								<BodyText id="project-creation-error-message" className="mt-2 wrap-break-word text-sm text-muted">
-									{statusMessage}
+								<BodyText id="project-creation-error-message" className="mt-2 whitespace-pre-wrap wrap-anywhere">
+									{message || copy.retry}
 								</BodyText>
+								{message && <SmallText className="mt-3">{copy.retry}</SmallText>}
 							</div>
 						</div>
 
@@ -179,7 +205,7 @@ export function ProjectCreationProgressPage({
 								type="button"
 								autoFocus
 								onClick={() => setShowErrorAlert(false)}
-								className="rounded-xl bg-error px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+								className="min-h-9 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accentHover pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
 							>
 								{t(translation.GlobalTerm.Ok)}
 							</button>

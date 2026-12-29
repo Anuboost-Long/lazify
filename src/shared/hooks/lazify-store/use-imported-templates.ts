@@ -4,29 +4,37 @@ import { useCallback } from "react";
 import type { ProjectTreeNode } from "@/shared/types/lazify";
 
 import {
+	damagedTemplateFilesAtom,
 	importedTemplateOptionsAtom,
 	selectedImportedTemplateAtom,
 	selectedImportedTemplateIdAtom,
 } from "./atoms";
 
+/** Counts selections, so a template that loads late can't replace one picked after it. */
+let picks = 0;
+
 export function useImportedTemplates() {
-	const [selectedImportedTemplateId, setSelectedImportedTemplateId] = useAtom(
-		selectedImportedTemplateIdAtom,
-	);
-	const [selectedImportedTemplate, setSelectedImportedTemplate] = useAtom(
-		selectedImportedTemplateAtom,
-	);
+	const [selectedImportedTemplateId, setSelectedImportedTemplateId] = useAtom(selectedImportedTemplateIdAtom);
+	const [selectedImportedTemplate, setSelectedImportedTemplate] = useAtom(selectedImportedTemplateAtom);
 	const setImportedTemplateOptions = useSetAtom(importedTemplateOptionsAtom);
+	const setDamagedTemplateFiles = useSetAtom(damagedTemplateFilesAtom);
 
 	const refreshImportedTemplates = useCallback(async () => {
-		const templates = await globalThis.lazify.listImportedTemplates();
+		const pick = picks;
+		const [templates, damagedFiles] = await Promise.all([
+			globalThis.lazify.listImportedTemplates(),
+			globalThis.lazify.listDamagedTemplates(),
+		]);
 		setImportedTemplateOptions(templates);
+		setDamagedTemplateFiles(damagedFiles);
 
 		if (templates.length === 0) {
 			setSelectedImportedTemplateId("");
 			setSelectedImportedTemplate(null);
 			return templates;
 		}
+
+		if (pick !== picks) return templates;
 
 		if (!selectedImportedTemplateId) {
 			setSelectedImportedTemplate(null);
@@ -44,12 +52,14 @@ export function useImportedTemplates() {
 		}
 
 		const detail = await globalThis.lazify.getImportedTemplate(resolvedId);
+		if (pick !== picks) return templates;
 
 		setSelectedImportedTemplateId(resolvedId);
 		setSelectedImportedTemplate(detail);
 		return templates;
 	}, [
 		selectedImportedTemplateId,
+		setDamagedTemplateFiles,
 		setImportedTemplateOptions,
 		setSelectedImportedTemplate,
 		setSelectedImportedTemplateId,
@@ -57,6 +67,8 @@ export function useImportedTemplates() {
 
 	const loadImportedTemplate = useCallback(
 		async (templateId: string) => {
+			const pick = ++picks;
+
 			if (!templateId) {
 				setSelectedImportedTemplateId("");
 				setSelectedImportedTemplate(null);
@@ -64,6 +76,8 @@ export function useImportedTemplates() {
 			}
 
 			const detail = await globalThis.lazify.getImportedTemplate(templateId);
+			if (pick !== picks) return;
+
 			setSelectedImportedTemplateId(templateId);
 			setSelectedImportedTemplate(detail);
 		},
@@ -71,10 +85,7 @@ export function useImportedTemplates() {
 	);
 
 	const saveImportedTemplateChanges = useCallback(
-		async (
-			templateId: string,
-			updates: { name?: string | null; tree?: ProjectTreeNode[] | null },
-		) => {
+		async (templateId: string, updates: { name?: string | null; tree?: ProjectTreeNode[] | null }) => {
 			const detail = await globalThis.lazify.updateImportedTemplate(templateId, updates);
 			await refreshImportedTemplates();
 			setSelectedImportedTemplateId(detail.id);
@@ -87,9 +98,11 @@ export function useImportedTemplates() {
 	const removeImportedTemplate = useCallback(
 		async (templateId: string) => {
 			await globalThis.lazify.deleteImportedTemplate(templateId);
-			await refreshImportedTemplates();
+			setImportedTemplateOptions((current) => current.filter((template) => template.id !== templateId));
+			// It is gone either way, so a list that can't be read again is not a failed delete.
+			await refreshImportedTemplates().catch(() => undefined);
 		},
-		[refreshImportedTemplates],
+		[refreshImportedTemplates, setImportedTemplateOptions],
 	);
 
 	return {

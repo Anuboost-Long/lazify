@@ -269,6 +269,10 @@ export async function createProjectFromImportedTemplate(
 	const projectPath = path.resolve(baseDirectory, payload.name);
 	const structureTree = payload.structureTree.length > 0 ? payload.structureTree : importedTemplate.tree;
 
+	if (await pathExists(projectPath)) {
+		throw new Error(`A folder already exists at ${projectPath}. Choose a different project name.`);
+	}
+
 	ctx.emitProgress({
 		workflowId,
 		status: "running",
@@ -284,7 +288,12 @@ export async function createProjectFromImportedTemplate(
 	});
 
 	await createFolder(projectPath);
-	await reconcileProjectStructure(projectPath, structureTree);
+	try {
+		await reconcileProjectStructure(projectPath, structureTree);
+	} catch (error) {
+		await deletePath(projectPath).catch(() => undefined);
+		throw error;
+	}
 
 	if (await pathExists(path.join(projectPath, "package.json"))) {
 		ctx.emitProgress({

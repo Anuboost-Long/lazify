@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
+import { initLabels } from "@/features/init/labels";
 import { translation } from "@/i18n/translation";
 import type { PackageOption } from "@/shared/types/lazify";
 import { SmallText } from "@/shared/typography";
@@ -25,7 +26,8 @@ export function SearchResultsList({
 	busy,
 	onAdd,
 }: Readonly<SearchResultsListProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const copy = initLabels(i18n.resolvedLanguage);
 	const trimmedQuery = query.trim();
 
 	if (trimmedQuery.length === 0) return null;
@@ -38,13 +40,21 @@ export function SearchResultsList({
 			</SmallText>
 		);
 	}
-	if (error) return <SmallText tone="error">{error}</SmallText>;
-	if (results.length === 0) return <SmallText>{t(translation.PackageSearch.NoResults)}</SmallText>;
+	if (error)
+		return (
+			<SmallText tone="error" className="wrap-anywhere">
+				{error} {copy.search}
+			</SmallText>
+		);
+	if (results.length === 0)
+		return (
+			<SmallText>
+				{t(translation.PackageSearch.NoResults)} {copy.search}
+			</SmallText>
+		);
 
 	return (
-		<ul
-			className={clsx("max-h-80 overflow-y-auto rounded-xl", "bg-bg", "border border-border", "divide-y divide-border")}
-		>
+		<ul className={clsx("max-h-80 overflow-y-auto border-y border-border", "divide-y divide-border")}>
 			{results.map((pkg) => {
 				const added = selectedPackages.includes(pkg.name);
 
@@ -57,7 +67,7 @@ export function SearchResultsList({
 							className={clsx(
 								"group flex w-full items-center gap-3",
 								"text-left",
-								"px-3.5 py-2.5",
+								"px-2 py-2.5",
 								"transition-colors duration-150 enabled:hover:bg-text/4",
 								"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 								"disabled:cursor-default",
@@ -65,17 +75,21 @@ export function SearchResultsList({
 						>
 							<span className="min-w-0 flex-1">
 								<span className="flex items-baseline gap-2">
-									<span className="truncate text-sm font-medium text-text">{pkg.name}</span>
-									<span className="shrink-0 font-mono text-xs text-muted">{pkg.version}</span>
+									<span title={pkg.name} className="truncate text-sm font-medium text-text">
+										{pkg.name}
+									</span>
+									<span title={pkg.version} className="max-w-1/3 truncate font-mono text-xs text-muted">
+										{pkg.version}
+									</span>
 								</span>
-								<span className="mt-0.5 block truncate text-xs text-muted">
+								<span title={pkg.description} className="mt-0.5 block truncate text-xs text-muted">
 									{pkg.description || t(translation.PackageSearch.NoDescription)}
 								</span>
 							</span>
 							<span
 								className={clsx(
 									"shrink-0 text-xs font-medium",
-									added ? "text-muted" : "text-accent group-hover:underline",
+									added ? "text-muted" : "text-text group-hover:underline",
 								)}
 							>
 								{added ? t(translation.GlobalTerm.Selected) : t(translation.GlobalTerm.Add)}

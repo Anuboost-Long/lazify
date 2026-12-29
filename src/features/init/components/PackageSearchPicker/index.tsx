@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { initLabels } from "@/features/init/labels";
 import { translation } from "@/i18n/translation";
+import { errorMessage as reasonOf } from "@/platform/error-message";
 import type { PackageOption } from "@/shared/types/lazify";
 import { TextInput } from "@/shared/ui/form/FormInput";
 
@@ -19,7 +21,8 @@ export function PackageSearchPicker({
 	busy,
 	onChange,
 }: Readonly<PackageSearchPickerProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const copy = initLabels(i18n.resolvedLanguage);
 	const source = REGISTRIES[registry];
 	const selectedPackages = useMemo(() => parsePackageNames(value), [value]);
 	const [query, setQuery] = useState("");
@@ -53,10 +56,9 @@ export function PackageSearchPicker({
 		}
 
 		let cancelled = false;
+		setLoading(true);
+		setErrorMessage("");
 		const timeoutId = globalThis.setTimeout(async () => {
-			setLoading(true);
-			setErrorMessage("");
-
 			try {
 				const packages = await source.search(normalizedQuery);
 
@@ -77,7 +79,7 @@ export function PackageSearchPicker({
 			} catch (error) {
 				if (!cancelled) {
 					setResults([]);
-					setErrorMessage(error instanceof Error ? error.message : t(source.error));
+					setErrorMessage(reasonOf(error, t(source.error)));
 				}
 			} finally {
 				if (!cancelled) setLoading(false);
@@ -112,7 +114,7 @@ export function PackageSearchPicker({
 			} catch (error) {
 				if (!cancelled) {
 					setTemplatePackages([]);
-					setTemplatePackagesError(error instanceof Error ? error.message : t(translation.PackageSearch.TemplateError));
+					setTemplatePackagesError(reasonOf(error, t(translation.PackageSearch.TemplateError)));
 				}
 			} finally {
 				if (!cancelled) setTemplatePackagesLoading(false);
@@ -158,7 +160,7 @@ export function PackageSearchPicker({
 					size="md"
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
-					placeholder={t(source.placeholder)}
+					placeholder={copy[registry]}
 					aria-label={t(source.title)}
 					icon="search"
 				/>

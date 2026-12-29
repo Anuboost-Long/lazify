@@ -1,5 +1,7 @@
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { useCallback } from "react";
+
+import { errorMessage } from "@/platform/error-message";
 
 import {
 	activeProjectPathAtom,
@@ -33,7 +35,7 @@ export function useLazifyStore() {
 	const [activeProjectPath, setActiveProjectPathAtom] = useAtom(activeProjectPathAtom);
 	const [packageName, setPackageName] = useAtom(packageNameAtom);
 	const [initSourceMode, setInitSourceMode] = useAtom(initSourceModeAtom);
-	const [selectedTemplateId, setSelectedTemplateId] = useAtom(selectedTemplateIdAtom);
+	const [selectedTemplateId, setSelectedTemplateIdAtom] = useAtom(selectedTemplateIdAtom);
 	const [createOptionValues, setCreateOptionValues] = useAtom(createOptionValuesAtom);
 	const [createRoute, setCreateRoute] = useAtom(createRouteAtom);
 	const logs = useAtomValue(logsAtom);
@@ -53,6 +55,8 @@ export function useLazifyStore() {
 	const setStatusMessage = useSetAtom(statusMessageAtom);
 	const setEnvironment = useSetAtom(environmentAtom);
 	const setTemplateOptions = useSetAtom(templateOptionsAtom);
+
+	const store = useStore();
 
 	const { refreshToolScan, refreshSingleTool } = useToolScan();
 	const {
@@ -80,6 +84,15 @@ export function useLazifyStore() {
 		[setActiveProjectPathAtom],
 	);
 
+	const setSelectedTemplateId = useCallback(
+		(value: string) => {
+			// Packages come from the stack's own registry, so they don't carry over.
+			if (value !== store.get(selectedTemplateIdAtom)) setPackageName("");
+			setSelectedTemplateIdAtom(value);
+		},
+		[setPackageName, setSelectedTemplateIdAtom, store],
+	);
+
 	const bootstrap = useCallback(async () => {
 		const templates = await globalThis.lazify.listTemplates();
 
@@ -101,6 +114,8 @@ export function useLazifyStore() {
 
 	const checkEnvironmentReadiness = useCallback(async () => {
 		const env = await globalThis.lazify.checkEnvironment();
+		// The status on screen belongs to the creation that is running.
+		if (store.get(busyAtom)) return;
 
 		setEnvironment({
 			nodeVersion: env.nodeVersion,
@@ -111,7 +126,7 @@ export function useLazifyStore() {
 		setStatusMessage(env.issues.length === 0 ? "Environment checks passed. Lazify is ready." : env.issues.join(" "));
 
 		setWorkflowStatus(env.issues.length === 0 ? "idle" : "error");
-	}, [setEnvironment, setStatusMessage, setWorkflowStatus]);
+	}, [setEnvironment, setStatusMessage, setWorkflowStatus, store]);
 
 	const bindEvents = useCallback(() => {
 		const stopLogs = globalThis.lazify.onLog((entry) => {
@@ -206,7 +221,7 @@ export function useLazifyStore() {
 			setStarterFailureReason(result.reason ?? null);
 		} catch (error) {
 			setWorkflowStatus("error");
-			setStatusMessage(error instanceof Error ? error.message : "Unable to create project.");
+			setStatusMessage(errorMessage(error, "Unable to create project."));
 		} finally {
 			setBusy(false);
 		}
@@ -249,7 +264,7 @@ export function useLazifyStore() {
 			setStatusMessage(result.message);
 		} catch (error) {
 			setWorkflowStatus("error");
-			setStatusMessage(error instanceof Error ? error.message : "Unable to install package.");
+			setStatusMessage(errorMessage(error, "Unable to install package."));
 		} finally {
 			setBusy(false);
 		}
@@ -267,7 +282,7 @@ export function useLazifyStore() {
 			}
 		} catch (error) {
 			setWorkflowStatus("error");
-			setStatusMessage(error instanceof Error ? error.message : "Unable to open the directory picker.");
+			setStatusMessage(errorMessage(error, "Unable to open the directory picker."));
 		}
 	}, [setProjectDirectory, setStatusMessage, setWorkflowStatus]);
 

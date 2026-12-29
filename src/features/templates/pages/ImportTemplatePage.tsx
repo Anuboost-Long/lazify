@@ -1,290 +1,184 @@
+import { startTransition, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
 import { PageCrumb } from "@/app/components/PageChrome";
+import { DetectionSummary } from "@/features/templates/components/DetectionSummary";
+import { useTemplateLabels } from "@/features/templates/labels";
 import { translation } from "@/i18n/translation";
+import { errorMessage as reasonOf } from "@/platform/error-message";
 import { useLazifyStore } from "@/shared/hooks/use-lazify-store";
 import type { ImportedProjectIndexResult } from "@/shared/types/lazify";
-import {
-  BodyText,
-  MonoText,
-  OverlineText,
-  PillText,
-  SectionTitle,
-} from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { BodyText, MonoText, SmallText } from "@/shared/typography";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { ImportedProjectTreePanel } from "@/shared/ui/project-tree/adapters/imported-project/ImportedProjectTreePanel";
-import { startTransition, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { DetectionSummary } from "../components/DetectionSummary";
 
 interface ImportTemplatePageProps {
-  onBack: () => void;
-  onTemplateSaved: (templateId: string) => Promise<void>;
+	onBack: () => void;
+	onTemplateSaved: (templateId: string) => Promise<void>;
 }
 
-export function ImportTemplatePage({
-  onBack,
-  onTemplateSaved,
-}: Readonly<ImportTemplatePageProps>) {
-  const { t } = useTranslation();
-  const { importedTemplateOptions, refreshImportedTemplates } =
-    useLazifyStore();
-  const [busy, setBusy] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [scanResult, setScanResult] =
-    useState<ImportedProjectIndexResult | null>(null);
+export function ImportTemplatePage({ onBack, onTemplateSaved }: Readonly<ImportTemplatePageProps>) {
+	const { t } = useTranslation();
+	const labels = useTemplateLabels();
+	const { refreshImportedTemplates } = useLazifyStore();
+	const [busy, setBusy] = useState(false);
+	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [scanResult, setScanResult] = useState<ImportedProjectIndexResult | null>(null);
 
-  const handleChooseFolder = async () => {
-    try {
-      setErrorMessage(null);
-      const selectedPath = await globalThis.lazify.selectDirectory();
+	const choosingRef = useRef(false);
+	const openRef = useRef(true);
 
-      if (!selectedPath) {
-        return;
-      }
+	useEffect(() => {
+		openRef.current = true;
+		return () => {
+			openRef.current = false;
+		};
+	}, []);
 
-      setBusy(true);
-      const result =
-        await globalThis.lazify.importProjectIndexFromDirectory(selectedPath);
-      startTransition(() => {
-        setScanResult(result);
-      });
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : t(translation.ImportProject.ImportError),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+	const handleChooseFolder = async () => {
+		if (choosingRef.current) return;
+		choosingRef.current = true;
 
-  const handleRescan = async () => {
-    if (!scanResult?.projectPath) {
-      return;
-    }
+		try {
+			setErrorMessage(null);
+			const selectedPath = await globalThis.lazify.selectDirectory();
 
-    try {
-      setErrorMessage(null);
-      setBusy(true);
-      const result = await globalThis.lazify.importProjectIndexFromDirectory(
-        scanResult.projectPath,
-      );
-      startTransition(() => {
-        setScanResult(result);
-      });
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : t(translation.ImportProject.RescanError),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+			if (!selectedPath) {
+				return;
+			}
 
-  const handleSaveTemplate = async (
-    includedRelativePaths: string[],
-    providedName: string,
-    selectedStack: string,
-  ) => {
-    if (!scanResult) {
-      return;
-    }
+			setBusy(true);
+			const result = await globalThis.lazify.importProjectIndexFromDirectory(selectedPath);
+			startTransition(() => {
+				setScanResult(result);
+			});
+		} catch (error) {
+			setErrorMessage(reasonOf(error, t(translation.ImportProject.ImportError)));
+		} finally {
+			choosingRef.current = false;
+			setBusy(false);
+		}
+	};
 
-    if (!selectedStack) {
-      setErrorMessage(t(translation.ProjectTree.SelectStackWarning));
-      return;
-    }
+	const handleRescan = async () => {
+		if (!scanResult?.projectPath || choosingRef.current) {
+			return;
+		}
 
-    try {
-      setErrorMessage(null);
-      const template = await globalThis.lazify.saveImportedTemplate(
-        scanResult.projectPath,
-        includedRelativePaths,
-        providedName,
-        selectedStack,
-      );
-      await refreshImportedTemplates();
-      await onTemplateSaved(template.id);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : t(translation.ImportProject.SaveError),
-      );
-    }
-  };
+		try {
+			setErrorMessage(null);
+			setBusy(true);
+			const result = await globalThis.lazify.importProjectIndexFromDirectory(scanResult.projectPath);
+			startTransition(() => {
+				setScanResult(result);
+			});
+		} catch (error) {
+			setErrorMessage(reasonOf(error, t(translation.ImportProject.RescanError)));
+		} finally {
+			setBusy(false);
+		}
+	};
 
-  let folderButtonLabel: string;
+	const handleSaveTemplate = async (includedRelativePaths: string[], providedName: string, selectedStack: string) => {
+		if (!scanResult) {
+			return;
+		}
 
-  if (busy) {
-    folderButtonLabel = t(translation.GlobalTerm.Scanning);
-  } else if (scanResult) {
-    folderButtonLabel = t(translation.ImportProject.ChooseAnother);
-  } else {
-    folderButtonLabel = t(translation.ImportProject.ChooseFolder);
-  }
+		if (!selectedStack) {
+			setErrorMessage(t(translation.ProjectTree.SelectStackWarning));
+			return;
+		}
 
-  return (
-    <div className="flex flex-col gap-6">
-      <PageCrumb onBack={onBack}>
-        <span className="text-xs text-muted/50">/</span>
-        <span className="text-xs font-medium text-text">
-          {t(translation.Templates.ImportProject)}
-        </span>
-      </PageCrumb>
+		try {
+			setErrorMessage(null);
+			const template = await globalThis.lazify.saveImportedTemplate(
+				scanResult.projectPath,
+				includedRelativePaths,
+				providedName,
+				selectedStack,
+			);
+			// The template is on disk by now: reporting a failed refresh as a failed save would invite a duplicate.
+			await refreshImportedTemplates().catch(() => undefined);
+			if (openRef.current) await onTemplateSaved(template.id);
+		} catch (error) {
+			setErrorMessage(reasonOf(error, t(translation.ImportProject.SaveError)));
+		}
+	};
 
-      <section className="relative overflow-hidden rounded-shell border border-border bg-soft px-6 py-6 shadow-panel lg:px-8 lg:py-8">
-        <div className="absolute -right-14 -top-20 h-48 w-48 rotate-12 rounded-[52px] border border-accent/15 bg-accent/4" />
-        <div className="relative grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(480px,0.9fr)] xl:items-end">
-          <div>
-            <OverlineText className="tracking-[0.24em]">
-              {t(translation.ImportProject.Eyebrow)}
-            </OverlineText>
-            <SectionTitle className="mt-2 text-3xl">
-              {t(translation.ImportProject.Title)}
-            </SectionTitle>
-            <BodyText tone="muted" className="mt-3 max-w-2xl leading-6">
-              {t(translation.ImportProject.Description)}
-            </BodyText>
-          </div>
+	let folderButtonLabel: string;
 
-          <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2">
-            {(
-              [
-                [
-                  "01",
-                  translation.ImportProject.ProjectFolder,
-                  "folder" as const,
-                ],
-                [
-                  "02",
-                  translation.ImportProject.ReviewFiles,
-                  "journal-page" as const,
-                ],
-                [
-                  "03",
-                  translation.ImportProject.SaveTemplate,
-                  "package" as const,
-                ],
-              ] as const
-            ).map(([number, label, icon], index) => (
-              <div key={number} className="contents">
-                {index > 0 ? <div className="h-px bg-border" /> : null}
-                <div className="rounded-2xl border border-border bg-bg/70 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <PillText tone={index === 0 ? "accent" : "muted"}>
-                      {number}
-                    </PillText>
-                    <UiIcon
-                      name={icon}
-                      className={
-                        index === 0
-                          ? "h-4 w-4 text-accent"
-                          : "h-4 w-4 text-muted"
-                      }
-                    />
-                  </div>
-                  <BodyText className="mt-2 text-xs font-semibold">
-                    {t(label)}
-                  </BodyText>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+	if (busy) {
+		folderButtonLabel = translation.GlobalTerm.Scanning;
+	} else if (scanResult) {
+		folderButtonLabel = translation.ImportProject.ChooseAnother;
+	} else {
+		folderButtonLabel = translation.ImportProject.ChooseFolder;
+	}
 
-      <section className="relative overflow-hidden rounded-3xl border border-border bg-soft p-6 shadow-panel">
-        <div className="absolute inset-y-0 left-0 w-1 bg-accent" />
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 flex-1">
-            <OverlineText className="tracking-[0.22em]">
-              {t(translation.ImportProject.ProjectFolder)}
-            </OverlineText>
-            <div className="mt-3 flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-bg/70 px-4 py-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
-                <UiIcon name="folder" className="h-4 w-4" />
-              </div>
-              <MonoText className="min-w-0 truncate text-text/80">
-                {scanResult?.projectPath ??
-                  t(translation.ImportProject.NoFolderSelected)}
-              </MonoText>
-            </div>
-            <BodyText tone="muted" className="mt-2 text-xs leading-5">
-              {t(translation.ImportProject.SkipNotice)}
-            </BodyText>
-            {importedTemplateOptions.length > 0 ? (
-              <BodyText className="mt-2 text-xs leading-5 text-success">
-                {t(translation.ImportProject.SavedTemplatesCount, {
-                  count: importedTemplateOptions.length,
-                })}
-              </BodyText>
-            ) : null}
-          </div>
+	return (
+		<div className="flex min-w-0 flex-col gap-4">
+			<PageCrumb onBack={onBack}>
+				<span className="text-xs text-muted/50">/</span>
+				<span className="text-xs font-medium text-text">{t(translation.Templates.ImportProject)}</span>
+			</PageCrumb>
 
-          <div className="flex flex-wrap justify-end gap-3 self-end lg:max-w-sm">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleChooseFolder()}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accentHover disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <UiIcon
-                name={busy ? "refresh-circle" : "folder-plus"}
-                className={busy ? "h-4 w-4 animate-spin" : "h-4 w-4"}
-              />
-              {folderButtonLabel}
-            </button>
-            {scanResult ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleRescan()}
-                className="inline-flex items-center justify-center rounded-2xl border border-border bg-bg px-4 py-2.5 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t(translation.GlobalTerm.Rescan)}
-              </button>
-            ) : null}
-          </div>
-        </div>
+			<section className="@container divide-y divide-border rounded-xl border border-border bg-soft/50 wrap-anywhere">
+				<div className="flex flex-wrap items-center gap-4 p-4">
+					<div className="min-w-0 flex-[1_1_18rem]">
+						<BodyText className="font-semibold">{t(translation.ImportProject.ProjectFolder)}</BodyText>
+						{scanResult ? (
+							<MonoText className="mt-1 truncate" title={scanResult.projectPath}>
+								{scanResult.projectPath}
+							</MonoText>
+						) : (
+							<BodyText tone="muted" className="mt-1">
+								{labels.scan}
+							</BodyText>
+						)}
+						<SmallText className="mt-1">{t(translation.ImportProject.SkipNotice)}</SmallText>
+					</div>
+					<div className="flex flex-wrap gap-2">
+						<LabelButton
+							label={folderButtonLabel}
+							variant={scanResult ? "default" : "accent"}
+							disabled={busy}
+							onClick={() => void handleChooseFolder()}
+							className="min-h-9 pointer-coarse:min-h-11"
+						/>
+						{scanResult ? (
+							<LabelButton
+								label={translation.GlobalTerm.Rescan}
+								disabled={busy}
+								onClick={() => void handleRescan()}
+								className="min-h-9 pointer-coarse:min-h-11"
+							/>
+						) : null}
+					</div>
+				</div>
+				{errorMessage ? (
+					<BodyText role="alert" tone="error" className="px-4 py-3">
+						{errorMessage}
+					</BodyText>
+				) : null}
+				{scanResult ? <DetectionSummary stackDetection={scanResult.stackDetection} /> : null}
+			</section>
 
-        {errorMessage ? (
-          <BodyText className="mt-4 rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-error">
-            {errorMessage}
-          </BodyText>
-        ) : null}
-      </section>
-
-      {scanResult ? (
-        <>
-          <DetectionSummary stackDetection={scanResult.stackDetection} />
-          <div className="h-[720px] min-h-[560px] max-h-[calc(100vh-5rem)]">
-            <ImportedProjectTreePanel
-              busy={busy}
-              editable
-              initialConfirmedStack=""
-              onSaveTemplate={handleSaveTemplate}
-              projectName={scanResult.projectName}
-              projectPath={scanResult.projectPath}
-              tree={scanResult.tree}
-            />
-          </div>
-        </>
-      ) : (
-        <section className="rounded-shell border border-dashed border-border bg-bg/55 px-6 py-12 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl border border-accent/20 bg-accent/[0.07] text-accent">
-            <UiIcon name="folder-plus" className="h-7 w-7" />
-          </div>
-          <SectionTitle className="mt-5 text-xl">
-            {t(translation.ImportProject.EmptyTitle)}
-          </SectionTitle>
-          <BodyText tone="muted" className="mx-auto mt-2 max-w-xl leading-6">
-            {t(translation.ImportProject.EmptyPrompt)}
-          </BodyText>
-        </section>
-      )}
-    </div>
-  );
+			{scanResult ? (
+				<>
+					<BodyText>{labels.review}</BodyText>
+					<div className="h-[720px] min-h-[560px] max-h-[calc(100vh-5rem)]">
+						<ImportedProjectTreePanel
+							busy={busy}
+							editable
+							initialConfirmedStack=""
+							onSaveTemplate={handleSaveTemplate}
+							projectName={scanResult.projectName}
+							projectPath={scanResult.projectPath}
+							tree={scanResult.tree}
+						/>
+					</div>
+				</>
+			) : null}
+		</div>
+	);
 }

@@ -1,21 +1,22 @@
-import { TemplatesPage } from "@/features/templates/pages/TemplatesPage";
-import { useLazifyStore } from "@/shared/hooks/use-lazify-store";
-import { appRoute, getTemplateEditRoute } from "@/app/app-routes";
 import { useNavigate } from "react-router-dom";
 
-export function TemplatesRoute() {
-  const navigate = useNavigate();
-  const {
-    importedTemplateOptions,
-    removeImportedTemplate,
-  } = useLazifyStore();
+import { appRoute, getTemplateEditRoute } from "@/app/app-routes";
+import { TemplatesPage } from "@/features/templates/pages/TemplatesPage";
+import { useDamagedTemplates } from "@/shared/hooks/lazify-store/use-damaged-templates";
+import { useLazifyStore } from "@/shared/hooks/use-lazify-store";
 
-  return (
-    <TemplatesPage
-      importedTemplateOptions={importedTemplateOptions}
-      onSelectTemplate={(templateId) => navigate(getTemplateEditRoute(templateId))}
-      onDeleteTemplate={(templateId) => removeImportedTemplate(templateId)}
-      onImportProject={() => navigate(appRoute.templateImport)}
-    />
-  );
+export function TemplatesRoute() {
+	const navigate = useNavigate();
+	const damagedFiles = useDamagedTemplates();
+	const { importedTemplateOptions, removeImportedTemplate } = useLazifyStore();
+
+	return (
+		<TemplatesPage
+			importedTemplateOptions={importedTemplateOptions}
+			damagedFiles={damagedFiles}
+			onSelectTemplate={(templateId) => navigate(getTemplateEditRoute(templateId))}
+			onDeleteTemplate={(templateId) => removeImportedTemplate(templateId)}
+			onImportProject={() => navigate(appRoute.templateImport)}
+		/>
+	);
 }

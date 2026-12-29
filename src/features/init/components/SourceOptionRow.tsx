@@ -18,27 +18,24 @@ export function SourceOptionRow({ icon, title, description, onSelect }: Readonly
 				type="button"
 				onClick={onSelect}
 				className={clsx(
-					"group flex w-full items-center gap-4",
+					"group flex w-full items-center gap-3",
 					"text-left",
-					"px-4 py-3.5",
+					"px-4 py-3",
 					"transition-colors duration-150 hover:bg-text/4",
 					"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
 				)}
 			>
-				<span
-					className={clsx(
-						"flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
-						"bg-bg",
-						"border border-border",
-						"text-xl text-text",
-					)}
-				>
+				<span className="flex w-6 shrink-0 justify-center text-xl text-text">
 					<DevIcon name={icon} />
 				</span>
 
 				<span className="min-w-0 flex-1">
-					<span className="block truncate text-sm font-semibold text-text">{title}</span>
-					<span className="mt-0.5 block truncate text-xs text-muted">{description}</span>
+					<span title={title} className="block truncate text-sm font-semibold text-text">
+						{title}
+					</span>
+					<span title={description} className="mt-0.5 block truncate text-xs text-muted">
+						{description}
+					</span>
 				</span>
 
 				<UiIcon

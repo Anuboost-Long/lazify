@@ -26,6 +26,7 @@ export async function reconcileProjectStructure(
 	tree: ProjectTreeNode[],
 	extraReplaceableRoots: string[] = [],
 ) {
+	refuseOutsideNames(tree);
 	const replaceableRoots = new Set([...REPLACEABLE_ROOT_PATHS, ...extraReplaceableRoots]);
 
 	for (const node of tree) {
@@ -36,6 +37,15 @@ export async function reconcileProjectStructure(
 		}
 
 		await writeNode(targetPath, node);
+	}
+}
+
+function refuseOutsideNames(nodes: ProjectTreeNode[]) {
+	for (const { name, children } of nodes) {
+		if (name.split(/[/\\]/).includes("..")) {
+			throw new Error(`"${name}" points outside the project, so nothing was written. Rename it in the template.`);
+		}
+		refuseOutsideNames(children);
 	}
 }
 
@@ -71,10 +81,7 @@ async function mergePackageJsonContents(targetPath: string, templateContent: str
 		...existingPackageJson,
 		scripts: mergeStringMaps(templatePackageJson.scripts, existingPackageJson.scripts),
 		dependencies: mergeStringMaps(templatePackageJson.dependencies, existingPackageJson.dependencies),
-		devDependencies: mergeStringMaps(
-			templatePackageJson.devDependencies,
-			existingPackageJson.devDependencies,
-		),
+		devDependencies: mergeStringMaps(templatePackageJson.devDependencies, existingPackageJson.devDependencies),
 	};
 
 	return `${JSON.stringify(mergedPackageJson, null, 2)}\n`;

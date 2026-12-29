@@ -1,199 +1,195 @@
-import { PageCrumb } from "@/app/components/PageChrome";
-import { TemplateTreeEditor } from "@/features/templates/components/TemplateTreeEditor";
-import { translation } from "@/i18n/translation";
-import type {
-  ImportedTemplateSnapshot,
-  ProjectTreeNode as TreeNode,
-} from "@/shared/types/lazify";
-import { BodyText, OverlineText, PillText } from "@/shared/typography";
-import { TextInput } from "@/shared/ui/form/FormInput";
-import { ConfirmModal } from "@/shared/ui/modal/ConfirmModal";
-import { Toast } from "@/shared/ui/toast/Toast";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PageCrumb } from "@/app/components/PageChrome";
+import { TemplateTreeEditor } from "@/features/templates/components/TemplateTreeEditor";
+import { useTemplateLabels } from "@/features/templates/labels";
+import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
+import type { ImportedTemplateSnapshot, ProjectTreeNode as TreeNode } from "@/shared/types/lazify";
+import { BodyText, SmallText } from "@/shared/typography";
+import { TextInput } from "@/shared/ui/form/FormInput";
+import { LabelButton } from "@/shared/ui/LabelButton";
+import { ConfirmModal } from "@/shared/ui/modal/ConfirmModal";
+import { Toast } from "@/shared/ui/toast/Toast";
+
 interface TemplateEditPageProps {
-  template: ImportedTemplateSnapshot | null;
-  loadError?: string | null;
-  onBack: () => void;
-  onSaveTemplate: (
-    templateId: string,
-    updates: { name?: string | null; tree?: TreeNode[] | null },
-  ) => Promise<ImportedTemplateSnapshot>;
-  onDeleteTemplate: (templateId: string) => Promise<void>;
+	template: ImportedTemplateSnapshot | null;
+	loadError?: string | null;
+	onBack: () => void;
+	onSaveTemplate: (
+		templateId: string,
+		updates: { name?: string | null; tree?: TreeNode[] | null },
+	) => Promise<ImportedTemplateSnapshot>;
+	onDeleteTemplate: (templateId: string) => Promise<void>;
 }
 
 export function TemplateEditPage({
-  template,
-  loadError = null,
-  onBack,
-  onSaveTemplate,
-  onDeleteTemplate,
+	template,
+	loadError = null,
+	onBack,
+	onSaveTemplate,
+	onDeleteTemplate,
 }: Readonly<TemplateEditPageProps>) {
-  const { t } = useTranslation();
-  const [draftName, setDraftName] = useState("");
-  const [draftTree, setDraftTree] = useState<TreeNode[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const { t } = useTranslation();
+	const labels = useTemplateLabels();
+	const [editedName, setEditedName] = useState<string | null>(null);
+	const draftName = editedName ?? template?.name ?? "";
+	const [draftTree, setDraftTree] = useState<TreeNode[]>([]);
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
+	const [statusMessage, setStatusMessage] = useState<string | null>(null);
+	const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  useEffect(() => {
-    setDraftName(template?.name ?? "");
-    setDraftTree(template?.tree ?? []);
-    setFailure(null);
-    setStatusMessage(null);
-  }, [template]);
+	const templateId = template?.id;
+	const openRef = useRef(true);
 
-  const handleSave = async () => {
-    if (!template) return;
+	useEffect(() => {
+		openRef.current = true;
+		return () => {
+			openRef.current = false;
+		};
+	}, []);
 
-    try {
-      setBusy(true);
-      setFailure(null);
-      const savedTemplate = await onSaveTemplate(template.id, {
-        name: draftName,
-        tree: draftTree,
-      });
-      setDraftName(savedTemplate.name);
-      setDraftTree(savedTemplate.tree);
-      setStatusMessage(
-        t(translation.Templates.SavedSuccess, { name: savedTemplate.name }),
-      );
-    } catch (error) {
-      setFailure({
-        title: t(translation.Templates.SaveFailed),
-        message: error instanceof Error ? error.message : t(translation.Templates.UpdateError),
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
+	useEffect(() => {
+		setEditedName(null);
+		setFailure(null);
+		setStatusMessage(null);
+	}, [templateId]);
 
-  const handleDelete = async () => {
-    if (!template) return;
-    setConfirmingDelete(false);
+	const handleSave = async () => {
+		if (!template) return;
 
-    try {
-      setBusy(true);
-      setFailure(null);
-      await onDeleteTemplate(template.id);
-      onBack();
-    } catch (error) {
-      setFailure({
-        title: t(translation.Templates.RemoveFailed),
-        message: error instanceof Error ? error.message : t(translation.Templates.RemoveError),
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
+		try {
+			setBusy(true);
+			setFailure(null);
+			setStatusMessage(null);
+			const savedTemplate = await onSaveTemplate(template.id, {
+				name: draftName,
+				tree: draftTree,
+			});
+			setEditedName((current) => (current === editedName ? null : current));
+			setStatusMessage(t(translation.Templates.SavedSuccess, { name: savedTemplate.name }));
+		} catch (error) {
+			setFailure({
+				title: t(translation.Templates.SaveFailed),
+				message: errorMessage(error, t(translation.Templates.UpdateError)),
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
 
-  return (
-    <div className="flex flex-col gap-6">
-      <PageCrumb onBack={onBack}>
-        <span className="text-xs text-muted/50">/</span>
-        <span className="text-xs font-medium text-text">
-          {template?.name ?? t(translation.Templates.EditorTitle)}
-        </span>
-      </PageCrumb>
+	const handleDelete = async () => {
+		if (!template) return;
+		setConfirmingDelete(false);
 
-      {loadError ? (
-        <BodyText className="rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-error">
-          {loadError}
-        </BodyText>
-      ) : null}
+		try {
+			setBusy(true);
+			setFailure(null);
+			await onDeleteTemplate(template.id);
+			if (openRef.current) onBack();
+		} catch (error) {
+			setFailure({
+				title: t(translation.Templates.RemoveFailed),
+				message: errorMessage(error, t(translation.Templates.RemoveError)),
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
 
-      {!template && !loadError ? (
-        <BodyText
-          tone="muted"
-          className="rounded-2xl border border-border bg-soft px-5 py-4"
-        >
-          {t(translation.ProjectTree.LoadingFilePreview)}
-        </BodyText>
-      ) : null}
+	return (
+		<div className="flex min-w-0 flex-col gap-4">
+			<PageCrumb onBack={onBack}>
+				<span className="text-xs text-muted/50">/</span>
+				<span title={template?.name} className="min-w-0 truncate text-xs font-medium text-text">
+					{template?.name ?? t(translation.Templates.EditorTitle)}
+				</span>
+			</PageCrumb>
 
-      {template ? (
-        <>
-          <section className="relative overflow-hidden rounded-3xl border border-border bg-soft p-6 shadow-panel">
-            <div className="absolute inset-y-0 left-0 w-1 bg-accent" />
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-              <label className="block flex-1">
-                <span className="flex items-center gap-2">
-                  <PillText
-                    tone="accent"
-                    className="rounded-full border border-accent/20 bg-accent/10 px-2.5 py-1"
-                  >
-                    {t(translation.Templates.Selected)}
-                  </PillText>
-                  <OverlineText as="span" className="tracking-[0.22em]">
-                    {t(translation.Templates.TemplateName)}
-                  </OverlineText>
-                </span>
-                <TextInput
-                  value={draftName}
-                  onChange={(event) => setDraftName(event.target.value)}
-                  placeholder={t(translation.Templates.ImportedTemplate)}
-                  icon="package"
-                  className="mt-3"
-                />
-              </label>
+			{loadError ? (
+				<div role="alert" className="rounded-xl border border-border bg-soft/50 p-4 wrap-anywhere">
+					<BodyText tone="error">{loadError}</BodyText>
+					<SmallText className="mt-1">{labels.retry}</SmallText>
+				</div>
+			) : null}
 
-              <div className="flex flex-wrap justify-end gap-3 self-end lg:max-w-md">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirmingDelete(true)}
-                  className="inline-flex items-center justify-center rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm font-semibold text-error hover:border-error/60 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {t(translation.Templates.RemoveTemplate)}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleSave()}
-                  className="inline-flex items-center justify-center rounded-2xl border border-transparent bg-accent px-4 py-3 text-sm font-semibold text-white hover:bg-accentHover disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {t(translation.Templates.SaveChanges)}
-                </button>
-              </div>
-            </div>
+			{!template && !loadError ? (
+				<BodyText role="status" tone="muted" className="rounded-xl border border-border bg-soft/50 p-4">
+					{labels.loading}
+				</BodyText>
+			) : null}
 
-            {failure ? (
-              <Toast title={failure.title} message={failure.message} onClose={() => setFailure(null)} />
-            ) : null}
-            {statusMessage ? (
-              <Toast
-                variant="success"
-                title={t(translation.GlobalTerm.Saved)}
-                message={statusMessage}
-                onClose={() => setStatusMessage(null)}
-              />
-            ) : null}
-          </section>
+			{template ? (
+				<>
+					<section className="rounded-xl border border-border bg-soft/50 p-4" aria-busy={busy}>
+						<div className="flex flex-wrap items-end gap-3">
+							<label className="min-w-0 flex-[1_1_18rem]">
+								<span className="sr-only">{t(translation.Templates.Selected)} </span>
+								<BodyText as="span" className="font-semibold">
+									{t(translation.Templates.TemplateName)}
+								</BodyText>
+								<TextInput
+									value={draftName}
+									onChange={(event) => setEditedName(event.target.value)}
+									placeholder={t(translation.Templates.ImportedTemplate)}
+									size="md"
+									className="mt-2 rounded-lg! pointer-coarse:min-h-11"
+								/>
+							</label>
+							<div className="flex flex-wrap gap-2">
+								<LabelButton
+									label={translation.Templates.RemoveTemplate}
+									disabled={busy}
+									onClick={() => setConfirmingDelete(true)}
+									className="min-h-10 pointer-coarse:min-h-11"
+								/>
+								<LabelButton
+									label={translation.Templates.SaveChanges}
+									variant="accent"
+									disabled={busy}
+									onClick={() => void handleSave()}
+									className="min-h-10 pointer-coarse:min-h-11"
+								/>
+							</div>
+						</div>
+						<SmallText className="mt-3">{labels.edit}</SmallText>
 
-          <div className="h-[720px] min-h-[560px] max-h-[calc(100vh-5rem)]">
-            <TemplateTreeEditor
-              projectName={template.name}
-              initialTree={template.tree}
-              replaceTreeOnInitialChange
-              onTreeChange={setDraftTree}
-            />
-          </div>
-        </>
-      ) : null}
+						{failure ? (
+							<Toast title={failure.title} message={failure.message} onClose={() => setFailure(null)} />
+						) : null}
+						{statusMessage ? (
+							<Toast
+								variant="success"
+								title={t(translation.GlobalTerm.Saved)}
+								message={statusMessage}
+								onClose={() => setStatusMessage(null)}
+							/>
+						) : null}
+					</section>
 
-      <ConfirmModal
-        open={confirmingDelete}
-        title={t(translation.Templates.RemoveTemplate)}
-        description={
-          template ? t(translation.Templates.RemoveConfirm, { name: template.name }) : undefined
-        }
-        confirmLabel={t(translation.GlobalTerm.Delete)}
-        destructive
-        onConfirm={() => void handleDelete()}
-        onCancel={() => setConfirmingDelete(false)}
-      />
-    </div>
-  );
+					<div className="h-[720px] min-h-[560px] max-h-[calc(100vh-5rem)]">
+						<TemplateTreeEditor
+							key={template.id}
+							projectName={template.name}
+							initialTree={template.tree}
+							replaceTreeOnInitialChange
+							onTreeChange={setDraftTree}
+						/>
+					</div>
+				</>
+			) : null}
+
+			<ConfirmModal
+				open={confirmingDelete}
+				title={t(translation.Templates.RemoveTemplate)}
+				description={template ? t(translation.Templates.RemoveConfirm, { name: template.name }) : undefined}
+				confirmLabel={t(translation.GlobalTerm.Delete)}
+				destructive
+				onConfirm={() => void handleDelete()}
+				onCancel={() => setConfirmingDelete(false)}
+			/>
+		</div>
+	);
 }

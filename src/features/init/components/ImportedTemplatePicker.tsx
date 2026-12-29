@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 import { projectStackIconName } from "@/shared/lib/icon-map";
 import type { ImportedTemplateOption } from "@/shared/types/lazify";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { SourceOptionRow } from "./SourceOptionRow";
 
@@ -25,33 +26,24 @@ export function ImportedTemplatePicker({
 			<div
 				className={clsx(
 					"flex flex-col items-start gap-3",
-					"rounded-2xl",
-					"border border-dashed border-border",
+					"rounded-xl",
+					"border bg-soft/50 border-border",
 					"px-5 py-6",
 				)}
 			>
 				<p className="max-w-prose text-sm text-muted">{t(translation.InitProject.NoTemplatesSaved)}</p>
-				<button
-					type="button"
+				<LabelButton
+					label={translation.InitProject.OpenTemplates}
+					variant="accent"
 					onClick={onOpenTemplates}
-					className={clsx(
-						"inline-flex h-9 items-center rounded-lg",
-						"bg-bg",
-						"border border-border",
-						"text-sm font-medium text-text",
-						"px-3.5",
-						"transition-colors hover:border-accent hover:text-accent",
-						"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-					)}
-				>
-					{t(translation.InitProject.OpenTemplates)}
-				</button>
+					className="min-h-9 pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-accent"
+				/>
 			</div>
 		);
 	}
 
 	return (
-		<ul className={clsx("overflow-hidden rounded-2xl", "bg-soft", "border border-border", "divide-y divide-border")}>
+		<ul className={clsx("overflow-hidden rounded-xl", "bg-soft/50", "border border-border", "divide-y divide-border")}>
 			{templates.map((template) => (
 				<SourceOptionRow
 					key={template.id}

@@ -92,8 +92,13 @@ export function useWorkspaceProjects() {
 				persistWorkspaceProjects(nextProjects);
 				return nextProjects;
 			});
+			setActiveProjectPath((active) => {
+				if (active !== projectPath) return active;
+				persistActiveProjectPath("");
+				return "";
+			});
 		},
-		[setSyncedWorkspaceProjects],
+		[setActiveProjectPath, setSyncedWorkspaceProjects],
 	);
 
 	const removeMissingWorkspaceProjects = useCallback(async () => {

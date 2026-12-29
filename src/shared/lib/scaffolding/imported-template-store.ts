@@ -47,9 +47,45 @@ async function ensureDirectory() {
 
 async function readTemplateFile(filePath: string) {
 	const content = await readTextFile(filePath);
-	if (content === null) throw new Error(`${filePath} does not exist.`);
-	return normalizeStoredTemplateSnapshot(JSON.parse(content) as Partial<ImportedTemplateSnapshot>);
+	if (content === null) return null;
+
+	const stored: unknown = JSON.parse(content);
+	if (typeof stored !== "object" || stored === null || Array.isArray(stored)) throw damaged(filePath);
+
+	const template = normalizeStoredTemplateSnapshot(stored);
+	const { id, name, description, sourceProjectPath, savedAt, structure } = template;
+	const hasText = [id, name, description, sourceProjectPath, savedAt].every((value) => typeof value === "string");
+	if (!hasText || !Array.isArray(structure.files) || !Array.isArray(structure.folders)) throw damaged(filePath);
+
+	return template;
 }
+
+const damaged = (filePath: string) => new Error(`${filePath} is not a template.`);
+
+/** Every template that can be read, and the files that can't. */
+async function readTemplateFolder() {
+	const folder = await ensureDirectory();
+	const files = (await listFolder(folder))
+		.filter((entry) => entry.kind === "file" && entry.name.endsWith(".json"))
+		.map((entry) => path.join(folder, entry.name));
+	const templates: ImportedTemplateSnapshot[] = [];
+	const damagedFiles: string[] = [];
+
+	await Promise.all(
+		files.map(async (filePath) => {
+			try {
+				const template = await readTemplateFile(filePath);
+				if (template) templates.push(template);
+			} catch {
+				damagedFiles.push(filePath);
+			}
+		}),
+	);
+
+	return { files, templates, damagedFiles: damagedFiles.sort() };
+}
+
+const fileId = (filePath: string) => path.basename(filePath).slice(0, -".json".length).toLowerCase();
 
 function toOption(template: ImportedTemplateSnapshot): ImportedTemplateOption {
 	return {
@@ -124,16 +160,11 @@ function toTemplateTree(tree: ProjectTreeNode[], parentPath = ""): TemplateTreeN
 	});
 }
 
-function normalizeStoredTemplateSnapshot(
-	rawTemplate: Partial<ImportedTemplateSnapshot>,
-): ImportedTemplateSnapshot {
+function normalizeStoredTemplateSnapshot(rawTemplate: Partial<ImportedTemplateSnapshot>): ImportedTemplateSnapshot {
 	const legacyTree = Array.isArray(rawTemplate.tree) ? rawTemplate.tree : [];
 	const structureTree = rawTemplate.structure?.tree;
-	const normalizedTemplateTree = Array.isArray(structureTree)
-		? structureTree
-		: toTemplateTree(legacyTree);
-	const createdAt =
-		rawTemplate.metadata?.createdAt ?? rawTemplate.savedAt ?? new Date().toISOString();
+	const normalizedTemplateTree = Array.isArray(structureTree) ? structureTree : toTemplateTree(legacyTree);
+	const createdAt = rawTemplate.metadata?.createdAt ?? rawTemplate.savedAt ?? new Date().toISOString();
 	const updatedAt = rawTemplate.metadata?.updatedAt ?? rawTemplate.savedAt;
 	const files = rawTemplate.structure?.files ?? collectFiles(normalizedTemplateTree);
 	const folders = rawTemplate.structure?.folders ?? collectFolders(normalizedTemplateTree);
@@ -212,10 +243,7 @@ function collectFolders(tree: TemplateTreeNode[]): FolderNode[] {
 	return folders;
 }
 
-function toStoredTemplateSnapshot(
-	template: ProjectTemplate,
-	savedAt: string,
-): ImportedTemplateSnapshot {
+function toStoredTemplateSnapshot(template: ProjectTemplate, savedAt: string): ImportedTemplateSnapshot {
 	return {
 		id: template.id,
 		name: template.name,
@@ -240,16 +268,16 @@ async function getTemplateFilePath(id: string) {
 }
 
 async function resolveDefaultTemplateName() {
-	const templates = await listImportedTemplates();
+	const { templates, damagedFiles } = await readTemplateFolder();
 	const prefix = "laz-temp-";
 	const nextIndex =
-		templates
-			.map((template) => {
-				if (!template.name.startsWith(prefix)) {
+		[...templates.map((template) => template.name), ...damagedFiles.map(fileId)]
+			.map((name) => {
+				if (!name.startsWith(prefix)) {
 					return 0;
 				}
 
-				const suffix = Number.parseInt(template.name.slice(prefix.length), 10);
+				const suffix = Number.parseInt(name.slice(prefix.length), 10);
 				return Number.isFinite(suffix) ? suffix : 0;
 			})
 			.reduce((highest, current) => Math.max(highest, current), 0) + 1;
@@ -259,8 +287,8 @@ async function resolveDefaultTemplateName() {
 
 async function resolveUniqueId(baseName: string) {
 	const baseSlug = slug(baseName) || "laz-template";
-	const templates = await listImportedTemplates();
-	const takenIds = new Set(templates.map((template) => template.id));
+	const { files, templates } = await readTemplateFolder();
+	const takenIds = new Set([...templates.map((template) => template.id), ...files.map(fileId)]);
 
 	if (!takenIds.has(baseSlug)) {
 		return baseSlug;
@@ -276,26 +304,20 @@ async function resolveUniqueId(baseName: string) {
 }
 
 export async function listImportedTemplates(): Promise<ImportedTemplateOption[]> {
-	const folder = await ensureDirectory();
-	const entries = await listFolder(folder);
-	const files = entries
-		.filter((entry) => entry.kind === "file" && entry.name.endsWith(".json"))
-		.map((entry) => path.join(folder, entry.name));
-	const snapshots = await Promise.all(files.map((filePath) => readTemplateFile(filePath)));
+	const { templates } = await readTemplateFolder();
 
-	snapshots.sort((left, right) => right.savedAt.localeCompare(left.savedAt));
+	templates.sort((left, right) => right.savedAt.localeCompare(left.savedAt));
 
-	return snapshots.map((template) => toOption(template));
+	return templates.map((template) => toOption(template));
 }
 
-export async function getImportedTemplate(id: string): Promise<ImportedTemplateSnapshot> {
-	const filePath = await getTemplateFilePath(id);
+export const listDamagedTemplates = async () => (await readTemplateFolder()).damagedFiles;
 
-	try {
-		return await readTemplateFile(filePath);
-	} catch {
-		throw new Error(`Imported template "${id}" was not found.`);
-	}
+export async function getImportedTemplate(id: string): Promise<ImportedTemplateSnapshot> {
+	const template = await readTemplateFile(await getTemplateFilePath(id)).catch(() => null);
+	if (!template) throw new Error(`Imported template "${id}" was not found.`);
+
+	return template;
 }
 
 export async function saveImportedTemplateFromProject(
