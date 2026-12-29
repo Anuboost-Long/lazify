@@ -11,10 +11,7 @@ import type { DiffViewMode } from "@/shared/ui/code/diff/DiffView";
 import { EditorEmptyState } from "@/shared/ui/code/EditorEmptyState";
 import { EditorPaneNotice, EditorPaneShell } from "@/shared/ui/code/EditorPaneShell";
 import type { EditorTab } from "@/shared/ui/code/EditorTabBar";
-import {
-	getFilePreviewKind,
-	getRenderedPreviewKind,
-} from "@/shared/ui/code/preview/file-preview-kind";
+import { getFilePreviewKind, getRenderedPreviewKind } from "@/shared/ui/code/preview/file-preview-kind";
 import { FilePreview } from "@/shared/ui/code/preview/FilePreview";
 import type { SymbolPosition } from "@/shared/ui/code/symbol-at-point";
 
@@ -62,11 +59,7 @@ export function ProjectTreeEditor({
 	const status = selectedFileState?.status;
 	const pending = !editable && (!selectedFileState || status === "idle" || status === "loading");
 	const previewKind = isFile && !isDiff ? getFilePreviewKind(selectedNode.name) : "text";
-	const renderedKind = getRenderedPreviewKind(
-		previewKind,
-		svgMode,
-		Boolean(selectedFileState?.mimeType),
-	);
+	const renderedKind = getRenderedPreviewKind(previewKind, svgMode, Boolean(selectedFileState?.mimeType));
 
 	const filePath = isFile ? (selectedNode.absolutePath ?? selectedPath ?? null) : null;
 	const content = selectedFileState?.content ?? "";
@@ -85,7 +78,10 @@ export function ProjectTreeEditor({
 	 * prop, which belongs to go-to-definition: whichever moved last wins, so
 	 * neither pins the pane against the other.
 	 */
-	const [revealedLine, setRevealedLine] = useState<number | null>(null);
+	const [revealed, setRevealed] = useState<{ filePath: string | null; line: number; over?: number | null } | null>(
+		null,
+	);
+	const shownLine = revealed?.filePath === filePath && revealed.over === focusLine ? revealed.line : focusLine;
 
 	if (!tabs && !isFile) {
 		return <EditorEmptyState />;
@@ -96,15 +92,9 @@ export function ProjectTreeEditor({
 			return (
 				<EditorPaneNotice
 					chrome="flush"
-					title={t(
-						editable
-							? translation.ProjectTree.SelectFileToEdit
-							: translation.ProjectTree.SelectFileToPreview,
-					)}
+					title={t(editable ? translation.ProjectTree.SelectFileToEdit : translation.ProjectTree.SelectFileToPreview)}
 					description={t(
-						editable
-							? translation.ProjectTree.SelectFileToEditDesc
-							: translation.ProjectTree.SelectFileToPreviewDesc,
+						editable ? translation.ProjectTree.SelectFileToEditDesc : translation.ProjectTree.SelectFileToPreviewDesc,
 					)}
 				/>
 			);
@@ -133,11 +123,7 @@ export function ProjectTreeEditor({
 
 		if (isDiff) {
 			return (
-				<DiffEditorPanel
-					content={selectedFileState?.content ?? ""}
-					mode={diffMode}
-					fileName={selectedNode.name}
-				/>
+				<DiffEditorPanel content={selectedFileState?.content ?? ""} mode={diffMode} fileName={selectedNode.name} />
 			);
 		}
 
@@ -163,7 +149,7 @@ export function ProjectTreeEditor({
 				diagnostics={quality.diagnostics}
 				onContentChange={editable ? onContentChange : undefined}
 				onOpenSymbol={editable ? undefined : onOpenSymbol}
-				focusLine={focusLine ?? revealedLine}
+				focusLine={shownLine}
 			/>
 		);
 	};
@@ -193,7 +179,9 @@ export function ProjectTreeEditor({
 			}
 			badge={t(editable ? translation.ProjectTree.Editable : translation.ProjectTree.ReadOnly)}
 			footer={
-				findings.length > 0 ? <FindingsPanel findings={findings} onReveal={setRevealedLine} /> : null
+				findings.length > 0 ? (
+					<FindingsPanel findings={findings} onReveal={(line) => setRevealed({ filePath, line, over: focusLine })} />
+				) : null
 			}
 		>
 			{body()}

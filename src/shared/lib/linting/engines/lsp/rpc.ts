@@ -58,9 +58,7 @@ export function connect(send: (text: string) => void): RpcConnection {
 
 			if (headerEnd === -1) return;
 
-			const length = Number(
-				/content-length: (\d+)/i.exec(decoder.decode(buffer.subarray(0, headerEnd)))?.[1],
-			);
+			const length = Number(/content-length: (\d+)/i.exec(decoder.decode(buffer.subarray(0, headerEnd)))?.[1]);
 
 			if (!Number.isFinite(length)) return;
 
@@ -75,7 +73,8 @@ export function connect(send: (text: string) => void): RpcConnection {
 			try {
 				dispatch(JSON.parse(raw) as RpcMessage);
 			} catch {
-				return;
+				// One bad message says nothing about the ones behind it.
+				continue;
 			}
 		}
 	}

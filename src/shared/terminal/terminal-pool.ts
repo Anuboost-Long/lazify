@@ -28,6 +28,9 @@ interface Entry extends PooledTerminal {
 	holder: HTMLDivElement;
 	mounts: HTMLElement[];
 	replayed: boolean;
+	/** While a rebuilt terminal reads output whose questions were already answered. */
+	rereading: boolean;
+	disposed: boolean;
 	pending: { data: string; seq?: number }[];
 	detachedAt: number;
 	openObserver: ResizeObserver | null;
@@ -41,6 +44,9 @@ interface Entry extends PooledTerminal {
 
 const entriesByRun = new Map<string, Entry[]>();
 
+/** Runs whose earlier output a terminal has read, answering what the program asked in it. */
+const readRuns = new Set<string>();
+
 const shownRuns = new Set<string>();
 const shownListeners = new Set<() => void>();
 
@@ -53,6 +59,9 @@ function allEntries() {
 }
 
 const writeToSession = (runId: string, data: string) => globalThis.lazify.ptyWrite(runId, data);
+
+/** What a terminal sends by itself when a program asks about it: its kind, cursor, size or colours. */
+const TERMINAL_ANSWER = /^\x1b(?:\[[?>]?[\d;]*\$?[cnRty]|\]|P)/;
 
 function ensureListeners() {
 	if (stopPtyData) return;
@@ -166,7 +175,17 @@ async function replayBacklog(entry: Entry) {
 	// belong to the replacement run. Disposal also invalidates this request.
 	if (entry.runId !== runId || entry.term !== term) return;
 
-	if (backlog?.data) term.write(backlog.data);
+	if (backlog?.data) {
+		if (readRuns.has(runId)) {
+			entry.rereading = true;
+			term.write(backlog.data, () => {
+				entry.rereading = false;
+			});
+		} else {
+			term.write(backlog.data);
+		}
+	}
+	readRuns.add(runId);
 	for (const chunk of entry.pending) {
 		if (!backlog || chunk.seq === undefined || chunk.seq > backlog.seq) term.write(chunk.data);
 	}
@@ -226,7 +245,10 @@ function buildTerminal(entry: Entry) {
 	entry.term = term;
 	entry.fit = fit;
 
-	term.onData((data) => globalThis.lazify.ptyWrite(entry.runId, data));
+	term.onData((data) => {
+		if (entry.rereading && TERMINAL_ANSWER.test(data)) return;
+		globalThis.lazify.ptyWrite(entry.runId, data);
+	});
 
 	const watchingForText = term.onWriteParsed(() => {
 		if (!hasVisibleText(term)) return;
@@ -241,7 +263,9 @@ function buildTerminal(entry: Entry) {
 			term,
 			() => entry.runId,
 			() => currentTheme,
-			writeToSession,
+			(runId, data) => {
+				if (!entry.rereading) writeToSession(runId, data);
+			},
 		),
 		registerFileLinks(term, entry.links),
 		attachClipboardPaste(entry.holder, term),
@@ -285,6 +309,8 @@ function createEntry(runId: string, shared: boolean): Entry {
 		holder,
 		mounts: [],
 		replayed: false,
+		rereading: false,
+		disposed: false,
 		pending: [],
 		detachedAt: 0,
 		openObserver: null,
@@ -297,6 +323,7 @@ function createEntry(runId: string, shared: boolean): Entry {
 }
 
 function disposeEntry(entry: Entry) {
+	entry.disposed = true;
 	if (entry.firstFit !== null) cancelAnimationFrame(entry.firstFit);
 	if (entry.settleFit !== null) clearTimeout(entry.settleFit);
 
@@ -328,6 +355,7 @@ function evictDetached() {
 
 export function disposeRun(runId: string) {
 	shownRuns.delete(runId);
+	readRuns.delete(runId);
 	endRestart(runId);
 	forgetColorScheme(runId);
 	(entriesByRun.get(runId) ?? []).slice().forEach(disposeEntry);
@@ -346,6 +374,7 @@ export function rebindRun(fromRunId: string, toRunId: string) {
 
 	endRestart(fromRunId);
 	forgetColorScheme(fromRunId);
+	readRuns.delete(fromRunId);
 
 	if (shownRuns.delete(fromRunId)) markShown(toRunId);
 
@@ -397,6 +426,8 @@ export function acquire(runId: string, shared = true): PooledTerminal {
 
 export function attach(pooled: PooledTerminal, container: HTMLElement) {
 	const entry = pooled as Entry;
+	// Its run was killed while a panel still held on to it.
+	if (entry.disposed) return;
 
 	if (!entry.mounts.includes(container)) entry.mounts.push(container);
 
@@ -577,6 +608,9 @@ export function routineWork(runId: string) {
 }
 
 export function setTerminalTheme(resolvedTheme: string) {
+	// Every terminal that mounts passes the theme in; a report nobody needs is typed into each session.
+	if (resolvedTheme === currentTheme) return;
+
 	currentTheme = resolvedTheme;
 
 	allEntries().forEach((entry) => {

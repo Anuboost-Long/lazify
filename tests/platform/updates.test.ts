@@ -6,6 +6,7 @@ import type { UpdateState } from "@/shared/types/updates";
 const mocks = vi.hoisted(() => ({
 	status: { supported: true, currentVersion: "1.0.0" } as UpdatesStatus,
 	progress: null as ((progress: UpdateProgress) => void) | null,
+	statusFailure: null as unknown,
 	check: vi.fn(),
 	download: vi.fn(),
 	installAndRelaunch: vi.fn(),
@@ -14,7 +15,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@chain/sdk", () => ({
 	desktop: {
 		updates: {
-			status: async () => mocks.status,
+			status: async () => {
+				if (mocks.statusFailure) throw mocks.statusFailure;
+				return mocks.status;
+			},
 			check: mocks.check,
 			download: mocks.download,
 			installAndRelaunch: mocks.installAndRelaunch,
@@ -46,6 +50,7 @@ async function loadUpdater(status: Partial<UpdatesStatus> = {}) {
 const RELEASE = { version: "1.1.0", date: "2026-10-17T00:00:00Z", notes: "Fixes" };
 
 beforeEach(() => {
+	mocks.statusFailure = null;
 	mocks.progress = null;
 });
 
@@ -93,7 +98,9 @@ describe("updater", () => {
 		});
 
 		expect(await updater.downloadUpdate()).toEqual({ status: "downloaded", version: "1.1.0" });
-		expect(updater.published.find((state) => state.status === "downloading" && state.transferred === 425)).toMatchObject({
+		expect(
+			updater.published.find((state) => state.status === "downloading" && state.transferred === 425),
+		).toMatchObject({
 			percent: 42.5,
 			total: 1000,
 		});
@@ -131,17 +138,59 @@ describe("updater", () => {
 		const updater = await loadUpdater();
 		mocks.check.mockRejectedValueOnce(new Error("The update feed couldn't be reached."));
 
-		expect(await updater.checkForUpdates()).toEqual({ status: "error", message: "The update feed couldn't be reached." });
+		expect(await updater.checkForUpdates()).toEqual({
+			status: "error",
+			message: "The update feed couldn't be reached.",
+		});
 
 		mocks.check.mockResolvedValue(RELEASE);
 		await updater.checkForUpdates();
 		mocks.download.mockRejectedValueOnce(new Error("The update's signature doesn't verify."));
-		expect(await updater.downloadUpdate()).toEqual({ status: "error", message: "The update's signature doesn't verify." });
+		expect(await updater.downloadUpdate()).toEqual({
+			status: "error",
+			message: "The update's signature doesn't verify.",
+		});
 	});
 
 	it("finds an update downloaded before the page reloaded still waiting", async () => {
 		const updater = await loadUpdater({ downloaded: "1.1.0" });
 
 		expect(await updater.getUpdateState()).toEqual({ status: "downloaded", version: "1.1.0" });
+	});
+});
+
+describe("updater when things go wrong", () => {
+	it("shows the reason Chain gives, which is a plain object and not an Error", async () => {
+		const updater = await loadUpdater();
+		mocks.check.mockRejectedValueOnce({ code: "UNAVAILABLE", message: "No network connection." });
+
+		expect(await updater.checkForUpdates()).toEqual({ status: "error", message: "No network connection." });
+	});
+
+	it("says so instead of throwing when the updater itself doesn't answer properly", async () => {
+		const updater = await loadUpdater();
+		mocks.statusFailure = { code: "NATIVE_FAILURE", message: "updating failed" };
+
+		expect(await updater.checkForUpdates()).toEqual({ status: "error", message: "updating failed" });
+		expect(await updater.downloadUpdate()).toEqual({ status: "error", message: "updating failed" });
+	});
+
+	it("downloads once when asked twice", async () => {
+		const updater = await loadUpdater();
+		mocks.check.mockResolvedValue(RELEASE);
+		await updater.checkForUpdates();
+		let finish = () => undefined as void;
+		mocks.download.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+
+		const both = [updater.downloadUpdate(), updater.downloadUpdate()];
+		await vi.waitFor(() => expect(mocks.download).toHaveBeenCalled());
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		finish();
+
+		expect(mocks.download).toHaveBeenCalledOnce();
+		expect(await Promise.all(both)).toEqual([
+			{ status: "downloaded", version: "1.1.0" },
+			{ status: "downloaded", version: "1.1.0" },
+		]);
 	});
 });

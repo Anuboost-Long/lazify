@@ -1,5 +1,6 @@
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
+import { errorMessage } from "@/platform/error-message";
 import type { EditorTab } from "@/shared/ui/code/EditorTabBar";
 import { needsAssetBytes } from "@/shared/ui/code/preview/file-preview-kind";
 import type { FileContentState } from "@/shared/ui/project-tree/core/types";
@@ -46,9 +47,7 @@ export function useActiveFileContent({
 		const filePath = activeTab?.filePath ?? activeFilePath;
 		const load: Promise<Omit<FileContentState, "status">> =
 			activeTab?.kind === "diff"
-				? globalThis.lazify
-						.getFileDiff(projectPath, activeTab.filePath, true)
-						.then((content) => ({ content }))
+				? globalThis.lazify.getFileDiff(projectPath, activeTab.filePath, true).then((content) => ({ content }))
 				: needsAssetBytes(filePath)
 					? globalThis.lazify.readProjectAssetFile(filePath).then((asset) => ({
 							content: asset.base64,
@@ -80,7 +79,7 @@ export function useActiveFileContent({
 					...current,
 					[activeFilePath]: {
 						status: "error",
-						content: error instanceof Error ? error.message : "Unable to load file preview.",
+						content: errorMessage(error, "Unable to load file preview."),
 					},
 				}));
 			});

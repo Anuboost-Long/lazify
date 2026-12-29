@@ -29,31 +29,20 @@ interface DiagnosticCardProps {
  * coordinates are the viewport's, and `fixed` only means the viewport while no
  * ancestor carries a transform or a backdrop filter — which every modal does.
  */
-export function DiagnosticCard({
-	state,
-	onPointerEnter,
-	onPointerLeave,
-	onFix,
-}: Readonly<DiagnosticCardProps>) {
+export function DiagnosticCard({ state, onPointerEnter, onPointerLeave, onFix }: Readonly<DiagnosticCardProps>) {
 	const { t } = useTranslation();
 
 	if (!state) return null;
 
 	const { diagnostic, x, y } = state;
-	const left = Math.max(
-		VIEWPORT_MARGIN,
-		Math.min(x, globalThis.innerWidth - CARD_WIDTH - VIEWPORT_MARGIN),
-	);
+	const left = Math.max(VIEWPORT_MARGIN, Math.min(x, globalThis.innerWidth - CARD_WIDTH - VIEWPORT_MARGIN));
 
 	return createPortal(
 		<div
 			role="tooltip"
 			onPointerEnter={onPointerEnter}
 			onPointerLeave={onPointerLeave}
-			className={clsx(
-				"fixed z-60 w-80 -translate-y-full rounded-2xl border border-border",
-				"bg-soft p-3 shadow-panel",
-			)}
+			className={clsx("fixed z-60 w-80 -translate-y-full rounded-xl border border-border", "bg-soft p-3 shadow-lg")}
 			style={{ left, top: Math.max(VIEWPORT_MARGIN, y - POINTER_GAP) }}
 		>
 			<div className="mb-1.5 flex items-center gap-2">

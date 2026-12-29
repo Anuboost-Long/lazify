@@ -32,6 +32,20 @@ const CHILD_OF_TASK: ReadonlySet<ElectronTable> = new Set(["task_agent_runs", "t
 
 const keyOf = (row: Row) => `${row.id}`;
 
+/** Events are only numbered, so the same number means another event once both apps have recorded some. */
+const eventKeyOf = (row: Row) => JSON.stringify([row.task_id, row.status, row.source, row.created_at]);
+const identityOf = (table: ElectronTable) => (table === "task_status_events" ? eventKeyOf : keyOf);
+
+/** The columns to copy: without the number when it is taken, so the events keep their order after what is there. */
+function columnsToCopy(table: ElectronTable, names: string[], rows: Row[], existing: Row[]) {
+	if (table !== "task_status_events") return names;
+
+	const taken = new Map(existing.map((row) => [keyOf(row), eventKeyOf(row)]));
+	const clash = rows.some((row) => taken.has(keyOf(row)) && taken.get(keyOf(row)) !== eventKeyOf(row));
+
+	return clash ? names.filter((name) => name !== "id") : names;
+}
+
 async function upgradeBackup(file: string): Promise<number> {
 	const [{ user_version: version }] = await readSqliteRows<{ user_version: number }>(file, "PRAGMA user_version");
 
@@ -60,8 +74,13 @@ export async function importElectronDatabase(backupFolder: string): Promise<Data
 	const sources = new Map<ElectronTable, Row[]>();
 	const columns = new Map<ElectronTable, string[]>();
 	for (const table of ELECTRON_TABLES) {
-		sources.set(table, await readSqliteRows<Row>(file, `SELECT * FROM ${table} ORDER BY rowid`));
-		columns.set(table, await columnsOf(file, table));
+		const names = await columnsOf(file, table);
+		columns.set(table, names);
+		// A damaged database can lack a table; the backup's report names it.
+		sources.set(
+			table,
+			names.length > 0 ? await readSqliteRows<Row>(file, `SELECT * FROM ${table} ORDER BY rowid`) : [],
+		);
 	}
 
 	const tables = {} as Record<ElectronTable, TableImport>;
@@ -72,13 +91,17 @@ export async function importElectronDatabase(backupFolder: string): Promise<Data
 
 	await storage.transaction(async (tx) => {
 		for (const table of ELECTRON_TABLES) {
-			const names = columns.get(table) ?? [];
-			const statement = `INSERT OR IGNORE INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`;
 			const all = sources.get(table) ?? [];
 			const rows = CHILD_OF_TASK.has(table) ? all.filter((row) => taskIds.has(`${row.task_id as string}`)) : all;
+			const existing = table === "task_status_events" ? await tx.query<Row>(`SELECT * FROM ${table}`) : [];
+			const recorded = new Set(existing.map(eventKeyOf));
+			const names = columnsToCopy(table, columns.get(table) ?? [], rows, existing);
+			const statement = `INSERT OR IGNORE INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`;
 			let inserted = 0;
 
 			for (const row of rows) {
+				if (recorded.has(eventKeyOf(row))) continue;
+
 				const { rowsAffected } = await tx.execute(
 					statement,
 					names.map((name) => row[name] ?? null),
@@ -102,10 +125,11 @@ export async function importElectronDatabase(backupFolder: string): Promise<Data
 
 	const missingAfterImport: string[] = [];
 	for (const table of ELECTRON_TABLES) {
-		const present = new Set((await storage.query<Row>(`SELECT id FROM ${table}`)).map(keyOf));
+		const identity = identityOf(table);
+		const present = new Set((await storage.query<Row>(`SELECT * FROM ${table}`)).map(identity));
 		for (const row of sources.get(table) ?? []) {
 			const orphan = CHILD_OF_TASK.has(table) && !taskIds.has(`${row.task_id as string}`);
-			if (!orphan && !present.has(keyOf(row))) missingAfterImport.push(`${table}:${keyOf(row)}`);
+			if (!orphan && !present.has(identity(row))) missingAfterImport.push(`${table}:${keyOf(row)}`);
 		}
 	}
 

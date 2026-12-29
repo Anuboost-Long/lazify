@@ -7,6 +7,7 @@ import {
 	type BrowserViewNavigationRequest,
 	type BrowserViewNewWindow,
 	type BrowserViewState,
+	type ChainError,
 } from "@chain/sdk";
 
 import {
@@ -50,6 +51,7 @@ export class Guest extends EventTarget {
 	#failedUrl: string | null = null;
 	#spentInputAt = 0;
 	#closed = false;
+	#heardState = false;
 
 	constructor(
 		readonly session: GuestSession,
@@ -70,7 +72,19 @@ export class Guest extends EventTarget {
 	attach(id: string) {
 		guests.set(id, this);
 		if (this.#closed) this.close();
-		else this.#emit("dom-ready");
+		else {
+			this.#emit("dom-ready");
+			if (!this.#state.loading) return;
+
+			this.#emit("did-start-loading");
+			// A page can finish before its view's id arrives here to route its events by.
+			void this.#id
+				.then(() => desktop.browserView.state(id))
+				.then((state) => {
+					if (!this.#heardState) this.receiveState(state);
+				})
+				.catch(() => undefined);
+		}
 	}
 
 	getURL = () => this.#failedUrl ?? this.#state.url;
@@ -113,6 +127,7 @@ export class Guest extends EventTarget {
 
 	receiveState(next: BrowserViewState) {
 		const previous = this.#state;
+		this.#heardState = true;
 		this.#state = next;
 		if (!next.loading) this.#pageUrl = next.url;
 
@@ -320,20 +335,35 @@ export const onBrowserPopupBlocked = (callback: (blocked: BlockedPopup) => void)
 // Electron's `popup-allowlist.json`, carried over by the first-launch import.
 
 const ALLOW_FILE = "popup-allowlist.json";
-let allowedOpeners: Promise<void> | null = null;
+/** Whether the saved sites are known; false leaves the file alone and has the next caller read it again. */
+let allowedOpeners: Promise<boolean> | null = null;
 let allowedSites = new Set<string>();
 
 const allowPath = async () => `${await appDataPath()}/${ALLOW_FILE}`;
 
-function loadAllowedOpeners(): Promise<void> {
+function savedSites(text: string | null): string[] {
+	try {
+		const { sites } = JSON.parse(text ?? "{}") as { sites?: unknown };
+		return Array.isArray(sites) ? sites.filter((site): site is string => typeof site === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+function loadAllowedOpeners(): Promise<boolean> {
 	allowedOpeners ??= allowPath()
 		.then(readTextFile)
-		.then((text) => {
-			const { sites } = JSON.parse(text ?? "{}") as { sites?: unknown };
-			if (Array.isArray(sites))
-				allowedSites = new Set(sites.filter((site): site is string => typeof site === "string"));
-		})
-		.catch(() => undefined);
+		.then(
+			(text) => {
+				allowedSites = new Set([...savedSites(text), ...allowedSites]);
+				return true;
+			},
+			(error: unknown) => {
+				if ((error as Partial<ChainError> | null)?.code === "INVALID_ARGUMENT") return true;
+				allowedOpeners = null;
+				return false;
+			},
+		);
 
 	return allowedOpeners;
 }
@@ -348,9 +378,10 @@ export async function allowPopupsFrom(sourceUrl: string): Promise<void> {
 	const site = siteOf(sourceUrl);
 	if (!site) return;
 
-	await loadAllowedOpeners();
+	const savedSitesKnown = await loadAllowedOpeners();
 	if (allowedSites.has(site)) return;
 	allowedSites.add(site);
+	if (!savedSitesKnown) return;
 
 	try {
 		await writeTextFile(await allowPath(), JSON.stringify({ sites: [...allowedSites] }));

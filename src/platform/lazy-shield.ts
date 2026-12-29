@@ -1,5 +1,13 @@
 import { desktop, type BrowserViewMessage } from "@chain/sdk";
-import { FiltersEngine, Request, fetchLists, fetchResources, fullLists, parseFilters, type Fetch } from "@ghostery/adblocker";
+import {
+	FiltersEngine,
+	Request,
+	fetchLists,
+	fetchResources,
+	fullLists,
+	parseFilters,
+	type Fetch,
+} from "@ghostery/adblocker";
 
 import type { LazyShieldState } from "@/shared/lib/browser/lazy-shield";
 import { BROWSER_SESSION } from "@/shared/lib/browser/preview-guard";
@@ -9,6 +17,7 @@ import { shieldRules } from "@/shared/lib/browser/shield-rules";
 import { logError, logInfo } from "@/shared/lib/diagnostics/logger";
 
 import { appDataPath, readTextFile, writeTextFile } from "./folders";
+import { oneAtATime } from "./one-at-a-time";
 
 /** One rule list and one page script on the browser session, both named this. */
 const SHIELD_ID = "lazy-shield";
@@ -46,7 +55,8 @@ const chainFetch: Fetch = async (url) => {
 async function readCachedLists(): Promise<CachedLists | null> {
 	try {
 		const cached = JSON.parse((await readTextFile(await cachePath())) ?? "") as CachedLists;
-		return Date.now() - cached.savedAt > MAX_CACHE_AGE_MS ? null : cached;
+		const usable = Array.isArray(cached.lists) && cached.lists.length > 0 && typeof cached.resources === "string";
+		return usable && Date.now() - cached.savedAt <= MAX_CACHE_AGE_MS ? cached : null;
 	} catch {
 		return null;
 	}
@@ -83,7 +93,9 @@ async function build(): Promise<Shield> {
 	const engine = FiltersEngine.parse(text, { enableMutationObserver: true });
 	engine.updateResources(resources, `${resources.length}`);
 
-	const { rules, skipped } = shieldRules(parseFilters(text, { debug: true, loadCosmeticFilters: false }).networkFilters);
+	const { rules, skipped } = shieldRules(
+		parseFilters(text, { debug: true, loadCosmeticFilters: false }).networkFilters,
+	);
 	logInfo("lazy-shield", `${rules.length} rules; left out by kind`, skipped);
 
 	built = { engine, rules };
@@ -100,6 +112,8 @@ function shieldReady(): Promise<Shield> {
 
 // ── On and off ───────────────────────────────────────────────────────────────
 
+/** Starting and switching take several steps each, so one finishes before the next begins. */
+const inTurn = oneAtATime();
 let enabled = false;
 let stopAnswering: (() => void) | null = null;
 
@@ -111,14 +125,16 @@ export function getLazyShieldState(): Promise<LazyShieldState> {
  * Turns filtering on or off for the browser session. Enabling the first time
  * builds the shield, so it is awaited; pages use it from their next load.
  */
-export async function setLazyShield(next: boolean): Promise<LazyShieldState> {
-	if (next !== enabled) {
-		if (next) await raise();
-		else await lower();
-		await persistPreference(enabled);
-	}
+export function setLazyShield(next: boolean): Promise<LazyShieldState> {
+	return inTurn(async () => {
+		if (next !== enabled) {
+			if (next) await raise();
+			else await lower();
+			await persistPreference(enabled);
+		}
 
-	return { enabled, ready: built !== null, blocked: 0 };
+		return { enabled, ready: built !== null, blocked: 0 };
+	});
 }
 
 async function raise() {
@@ -126,21 +142,29 @@ async function raise() {
 	const session = BROWSER_SESSION;
 
 	const started = performance.now();
-	await desktop.browserView.setRules({ session, id: SHIELD_ID, rules });
-	logInfo("lazy-shield", `Rules in place after ${Math.round(performance.now() - started)} ms`);
-	await desktop.browserView.setScript({ session, id: SHIELD_ID, source: pageScript });
+	try {
+		await desktop.browserView.setRules({ session, id: SHIELD_ID, rules });
+		logInfo("lazy-shield", `Rules in place after ${Math.round(performance.now() - started)} ms`);
+		await desktop.browserView.setScript({ session, id: SHIELD_ID, source: pageScript });
+	} catch (error) {
+		// Half up would go on blocking while the switch says off.
+		await lower().catch(() => undefined);
+		throw error;
+	}
 	stopAnswering = desktop.browserView.handleMessages(answer);
 	enabled = true;
 }
 
 async function lower() {
 	const session = BROWSER_SESSION;
-	stopAnswering?.();
-	stopAnswering = null;
-	enabled = false;
 
 	await desktop.browserView.removeRules({ session, id: SHIELD_ID });
 	await desktop.browserView.removeScript({ session, id: SHIELD_ID });
+
+	// Only once it is really down, so a failed switch can be tried again.
+	stopAnswering?.();
+	stopAnswering = null;
+	enabled = false;
 }
 
 // ── The page script's questions ──────────────────────────────────────────────
@@ -151,7 +175,9 @@ async function lower() {
 const MAX_NAMES = 4096;
 
 const names = (value: unknown): string[] | undefined =>
-	Array.isArray(value) ? value.filter((name): name is string => typeof name === "string").slice(0, MAX_NAMES) : undefined;
+	Array.isArray(value)
+		? value.filter((name): name is string => typeof name === "string").slice(0, MAX_NAMES)
+		: undefined;
 
 function featuresOf(message: unknown): DomFeatures | undefined {
 	const features = (message as { features?: unknown } | null)?.features;
@@ -209,8 +235,8 @@ let starting: Promise<void> | null = null;
  * the user can retry from the toolbar.
  */
 export function startLazyShield(): Promise<void> {
-	starting ??= readPreference().then(async (wanted) => {
-		if (!wanted) return;
+	starting ??= inTurn(async () => {
+		if (!(await readPreference())) return;
 
 		try {
 			await raise();

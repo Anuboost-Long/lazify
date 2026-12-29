@@ -141,6 +141,7 @@ export const lazify: LazifyApi = {
 	selectDmgDestination: dmg.selectDmgDestination,
 	inspectAppBundle: dmg.inspectAppBundle,
 	defaultDmgPath: dmg.defaultDmgPath,
+	dmgExists: dmg.dmgExists,
 	selectDmgImage: dmg.selectDmgImage,
 	dmgImagePreview: dmg.dmgImagePreview,
 	compileDmg: dmg.compileDmg,
@@ -243,6 +244,7 @@ export const lazify: LazifyApi = {
 	completeAgentTaskRuns: tasks.completeAgentTaskRuns,
 	listTemplates: workflow.listTemplates,
 	listImportedTemplates: workflow.listImportedTemplates,
+	listDamagedTemplates: workflow.listDamagedTemplates,
 	getImportedTemplate: workflow.getImportedTemplate,
 	updateImportedTemplate: workflow.updateImportedTemplate,
 	deleteImportedTemplate: workflow.deleteImportedTemplate,
@@ -254,6 +256,7 @@ export const lazify: LazifyApi = {
 	quitAndInstallUpdate: updates.quitAndInstallUpdate,
 	onUpdateStateChanged: updates.onUpdateStateChanged,
 	createProject: workflow.createProject,
+	projectFolderExists: workflow.projectFolderExists,
 	installPackage: packages.installPackage,
 	onWorkflowProgress: workflow.onWorkflowProgress,
 };

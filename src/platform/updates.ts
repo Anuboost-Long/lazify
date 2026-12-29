@@ -2,6 +2,8 @@ import { desktop, type UpdatesStatus } from "@chain/sdk";
 
 import type { UpdateState } from "@/shared/types/updates";
 
+import { errorMessage } from "./error-message";
+
 /**
  * In-app updates, on `desktop.updates`. Electron's `updater.ts` flow: a check
  * only reports, downloading and installing are each the user's own click.
@@ -11,6 +13,7 @@ let state: UpdateState = { status: "idle" };
 const listeners = new Set<(next: UpdateState) => void>();
 /** The version the last check offered, named once its download is done. */
 let offered: string | null = null;
+let downloading: Promise<UpdateState> | null = null;
 
 function setState(next: UpdateState) {
 	state = next;
@@ -24,18 +27,22 @@ export function onUpdateStateChanged(callback: (next: UpdateState) => void): () 
 	};
 }
 
-const UNSUPPORTED_REASONS: Partial<Record<NonNullable<UpdatesStatus["reason"]>, "development" | "read-only" | "not-configured">> = {
+const UNSUPPORTED_REASONS: Partial<
+	Record<NonNullable<UpdatesStatus["reason"]>, "development" | "read-only" | "not-configured">
+> = {
 	"dev-build": "development",
 	"read-only": "read-only",
 	"not-configured": "not-configured",
 };
 
 function unsupportedState(status: UpdatesStatus): UpdateState | null {
-	return status.supported ? null : { status: "unsupported", reason: status.reason && UNSUPPORTED_REASONS[status.reason] };
+	return status.supported
+		? null
+		: { status: "unsupported", reason: status.reason && UNSUPPORTED_REASONS[status.reason] };
 }
 
 function failed(error: unknown, fallback: string): UpdateState {
-	return { status: "error", message: error instanceof Error ? error.message : fallback };
+	return { status: "error", message: errorMessage(error, fallback) };
 }
 
 /**
@@ -46,7 +53,9 @@ export async function getUpdateState(): Promise<UpdateState> {
 	if (state.status !== "idle") return state;
 
 	const status = await desktop.updates.status();
-	const settled = unsupportedState(status) ?? (status.downloaded ? { status: "downloaded" as const, version: status.downloaded } : null);
+	const settled =
+		unsupportedState(status) ??
+		(status.downloaded ? { status: "downloaded" as const, version: status.downloaded } : null);
 	if (settled) setState(settled);
 
 	return state;
@@ -54,20 +63,25 @@ export async function getUpdateState(): Promise<UpdateState> {
 
 /** Asks the feed what is out there. Never throws: the state says. */
 export async function checkForUpdates(): Promise<UpdateState> {
-	const status = await desktop.updates.status();
-	const unsupported = unsupportedState(status);
-	if (unsupported) {
-		setState(unsupported);
-		return state;
-	}
-
-	setState({ status: "checking" });
 	try {
+		const status = await desktop.updates.status();
+		const unsupported = unsupportedState(status);
+		if (unsupported) {
+			setState(unsupported);
+			return state;
+		}
+
+		setState({ status: "checking" });
 		const found = await desktop.updates.check();
 		offered = found?.version ?? null;
 		setState(
 			found
-				? { status: "available", version: found.version, releaseDate: found.date ?? null, releaseNotes: found.notes ?? null }
+				? {
+						status: "available",
+						version: found.version,
+						releaseDate: found.date ?? null,
+						releaseNotes: found.notes ?? null,
+					}
 				: { status: "current", version: status.currentVersion },
 		);
 	} catch (error) {
@@ -78,10 +92,23 @@ export async function checkForUpdates(): Promise<UpdateState> {
 }
 
 /** Pulls and verifies the update the last check found. Progress arrives as state changes. */
-export async function downloadUpdate(): Promise<UpdateState> {
-	const unsupported = unsupportedState(await desktop.updates.status());
-	if (unsupported) {
-		setState(unsupported);
+export function downloadUpdate(): Promise<UpdateState> {
+	downloading ??= download().finally(() => {
+		downloading = null;
+	});
+
+	return downloading;
+}
+
+async function download(): Promise<UpdateState> {
+	try {
+		const unsupported = unsupportedState(await desktop.updates.status());
+		if (unsupported) {
+			setState(unsupported);
+			return state;
+		}
+	} catch (error) {
+		setState(failed(error, "Update download failed."));
 		return state;
 	}
 

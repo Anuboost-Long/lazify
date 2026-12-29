@@ -180,6 +180,24 @@ describe("CommandRunner.runCommand", () => {
 		await result;
 	});
 
+	it("asks again when the program repeats a question after it was answered", async () => {
+		const result = runner.runCommand({ command: "npx", args: ["create-thing"] });
+		await tick();
+		processes[0].output("stdout", "Overwrite? (y/N) ");
+		await tick(60);
+		runner.chooseCommandOption(prompts[0].id, "yes");
+		processes[0].output("stdout", "\nOverwrite? (y/N) ");
+		await tick(60);
+
+		expect(prompts.map(({ message }) => message)).toEqual(["Overwrite?", "Overwrite?"]);
+		expect(runner.chooseCommandOption(prompts[1].id, "no")).toBe(true);
+		await tick();
+		expect(processes[0].stdin).toEqual(["y\n", "n\n"]);
+
+		processes[0].exit(0);
+		await result;
+	});
+
 	it("still offers a prompt printed before the process handle arrived", async () => {
 		outputBeforeHandle = "Continue? [Y/n]";
 		const result = runner.runCommand({ command: "npx", args: ["expo", "install"] });
@@ -220,7 +238,11 @@ describe("CommandRunner.startScript", () => {
 		expect(done).toEqual([[runId, 0]]);
 		expect(runner.stopScript(runId)).toBe(false);
 
-		const second = await runner.startScript({ command: "npm", args: ["run", "dev"] }, () => undefined, () => undefined);
+		const second = await runner.startScript(
+			{ command: "npm", args: ["run", "dev"] },
+			() => undefined,
+			() => undefined,
+		);
 		expect(runner.stopScript(second)).toBe(true);
 		expect(processes[1].killed).toBe(true);
 	});

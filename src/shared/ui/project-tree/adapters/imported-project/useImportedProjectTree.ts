@@ -1,354 +1,331 @@
-import type { ImportedProjectIndexNode } from "@/shared/types/lazify";
-import {
-  collectDescendantFilePaths,
-  countFiles,
-  findNodeById,
-  hasIncludedFiles,
-} from "@/shared/ui/project-tree/indexed-tree-utils";
-import type {
-  FileContentState,
-  ProjectTreeContextMenuState,
-} from "@/shared/ui/project-tree/core/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  buildPath,
-  renameNodeWithPaths,
-  updateNodeTree
-} from "@/shared/ui/project-tree/tree-edits";
+
+import { errorMessage } from "@/platform/error-message";
+import type { ImportedProjectIndexNode } from "@/shared/types/lazify";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
+import type { FileContentState, ProjectTreeContextMenuState } from "@/shared/ui/project-tree/core/types";
+import { collectDescendantFilePaths, countFiles, findNodeById } from "@/shared/ui/project-tree/indexed-tree-utils";
+import { buildPath, renameNodeWithPaths, updateNodeTree } from "@/shared/ui/project-tree/tree-edits";
+
 import type { ImportedProjectTreePanelProps } from "./types";
 
 export function useImportedProjectTree({
-  initialConfirmedStack,
-  onSaveTemplate,
-  projectPath,
-  tree,
-}: Pick<
-  ImportedProjectTreePanelProps,
-  "initialConfirmedStack" | "onSaveTemplate" | "projectPath" | "tree"
->) {
-  const [editableTree, setEditableTree] =
-    useState<ImportedProjectIndexNode[]>(tree);
-  const [expandedIds, setExpandedIds] = useState<string[]>(() => []);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
-  const [includedFilePaths, setIncludedFilePaths] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [confirmedStack, setConfirmedStack] = useState(initialConfirmedStack);
-  const [templateName, setTemplateName] = useState("");
-  const [fileCache, setFileCache] = useState<Record<string, FileContentState>>(
-    {},
-  );
-  const [contextMenu, setContextMenu] = useState<
-    ProjectTreeContextMenuState<ImportedProjectIndexNode> | null
-  >(null);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-  const [saveBusy, setSaveBusy] = useState(false);
-  const activeRequestIdRef = useRef(0);
+	initialConfirmedStack,
+	onSaveTemplate,
+	projectPath,
+	tree,
+}: Pick<ImportedProjectTreePanelProps, "initialConfirmedStack" | "onSaveTemplate" | "projectPath" | "tree">) {
+	const [editableTree, setEditableTree] = useState<ImportedProjectIndexNode[]>(tree);
+	const [expandedIds, setExpandedIds] = useState<string[]>(() => []);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
+	const [includedFilePaths, setIncludedFilePaths] = useState<Set<string>>(() => new Set());
+	const [confirmedStack, setConfirmedStack] = useState(initialConfirmedStack);
+	const [templateName, setTemplateName] = useState("");
+	const [fileCache, setFileCache] = useState<Record<string, FileContentState>>({});
+	const [contextMenu, setContextMenu] = useState<ProjectTreeContextMenuState<ImportedProjectIndexNode> | null>(null);
+	const [renamingId, setRenamingId] = useState<string | null>(null);
+	const [renameValue, setRenameValue] = useState("");
+	const [saveBusy, setSaveBusy] = useState(false);
+	const activeRequestIdRef = useRef(0);
+	useEscapeLayer(contextMenu !== null, () => setContextMenu(null));
 
-  useEffect(() => {
-    setEditableTree(tree);
-    setExpandedIds([]);
-    setSelectedId(null);
-    setActiveFilePath(null);
-    setIncludedFilePaths(
-      new Set(tree.flatMap((node) => collectDescendantFilePaths(node))),
-    );
-    setConfirmedStack(initialConfirmedStack);
-    setTemplateName("");
-    setFileCache({});
-    setContextMenu(null);
-    setRenamingId(null);
-    setRenameValue("");
-  }, [initialConfirmedStack, tree]);
+	// Files are ticked and saved by where they are on disk, which a rename here doesn't change.
+	const pathsOnDisk = useMemo(() => {
+		const paths = new Map<string, string>();
+		const visit = (nodes: ImportedProjectIndexNode[]) => {
+			for (const node of nodes) {
+				paths.set(node.id, node.relativePath);
+				visit(node.children);
+			}
+		};
+		visit(tree);
+		return paths;
+	}, [tree]);
 
-  useEffect(() => {
-    const closeMenu = () => setContextMenu(null);
-    globalThis.addEventListener("click", closeMenu);
-    return () => globalThis.removeEventListener("click", closeMenu);
-  }, []);
+	const filesOnDisk = useCallback(
+		(node: ImportedProjectIndexNode): string[] =>
+			node.type === "file"
+				? [pathsOnDisk.get(node.id) ?? node.relativePath]
+				: node.children.flatMap((child) => filesOnDisk(child)),
+		[pathsOnDisk],
+	);
 
-  const totalFileCount = useMemo(
-    () => countFiles(editableTree),
-    [editableTree],
-  );
-  const selectedNode = useMemo(
-    () => (selectedId ? findNodeById(editableTree, selectedId) : null),
-    [selectedId, editableTree],
-  );
-  const selectedFileState = activeFilePath
-    ? (fileCache[activeFilePath] ?? { status: "idle", content: "" })
-    : null;
+	useEffect(() => {
+		setEditableTree(tree);
+		setExpandedIds([]);
+		setSelectedId(null);
+		setActiveFilePath(null);
+		setIncludedFilePaths(new Set(tree.flatMap((node) => collectDescendantFilePaths(node))));
+		setConfirmedStack(initialConfirmedStack);
+		setTemplateName("");
+		setFileCache({});
+		setContextMenu(null);
+		setRenamingId(null);
+		setRenameValue("");
+	}, [initialConfirmedStack, tree]);
 
-  useEffect(() => {
-    if (!activeFilePath) {
-      return;
-    }
+	useEffect(() => {
+		const closeMenu = () => setContextMenu(null);
+		globalThis.addEventListener("click", closeMenu);
+		return () => globalThis.removeEventListener("click", closeMenu);
+	}, []);
 
-    const currentEntry = fileCache[activeFilePath];
+	const totalFileCount = useMemo(() => countFiles(editableTree), [editableTree]);
+	const selectedNode = useMemo(
+		() => (selectedId ? findNodeById(editableTree, selectedId) : null),
+		[selectedId, editableTree],
+	);
+	const selectedFileState = activeFilePath ? (fileCache[activeFilePath] ?? { status: "idle", content: "" }) : null;
 
-    if (currentEntry?.status === "loaded") {
-      return;
-    }
+	useEffect(() => {
+		if (!activeFilePath) {
+			return;
+		}
 
-    const requestId = activeRequestIdRef.current + 1;
-    activeRequestIdRef.current = requestId;
+		const currentEntry = fileCache[activeFilePath];
 
-    setFileCache((current) => ({
-      ...current,
-      [activeFilePath]: {
-        status: "loading",
-        content: current[activeFilePath]?.content ?? "",
-      },
-    }));
+		if (currentEntry?.status === "loaded") {
+			return;
+		}
 
-    void globalThis.lazify
-      .readImportedProjectFile(activeFilePath)
-      .then((content) => {
-        if (activeRequestIdRef.current !== requestId) {
-          return;
-        }
+		const requestId = activeRequestIdRef.current + 1;
+		activeRequestIdRef.current = requestId;
 
-        setFileCache((current) => ({
-          ...current,
-          [activeFilePath]: {
-            status: "loaded",
-            content,
-          },
-        }));
-      })
-      .catch((error) => {
-        if (activeRequestIdRef.current !== requestId) {
-          return;
-        }
+		setFileCache((current) => ({
+			...current,
+			[activeFilePath]: {
+				status: "loading",
+				content: current[activeFilePath]?.content ?? "",
+			},
+		}));
 
-        setFileCache((current) => ({
-          ...current,
-          [activeFilePath]: {
-            status: "error",
-            content:
-              error instanceof Error
-                ? error.message
-                : "Unable to load file preview.",
-          },
-        }));
-      });
-  }, [activeFilePath]);
+		void globalThis.lazify
+			.readImportedProjectFile(activeFilePath)
+			.then((content) => {
+				if (activeRequestIdRef.current !== requestId) {
+					return;
+				}
 
-  const handleSelectNode = (node: ImportedProjectIndexNode) => {
-    setSelectedId(node.id);
+				setFileCache((current) => ({
+					...current,
+					[activeFilePath]: {
+						status: "loaded",
+						content,
+					},
+				}));
+			})
+			.catch((error) => {
+				if (activeRequestIdRef.current !== requestId) {
+					return;
+				}
 
-    if (node.type === "file") {
-      setActiveFilePath(node.absolutePath);
-    } else {
-      setActiveFilePath(null);
-    }
-  };
+				setFileCache((current) => ({
+					...current,
+					[activeFilePath]: {
+						status: "error",
+						content: errorMessage(error, "Unable to load file preview."),
+					},
+				}));
+			});
+	}, [activeFilePath]);
 
-  const handleToggleExpand = (nodeId: string) => {
-    setExpandedIds((current) =>
-      current.includes(nodeId)
-        ? current.filter((id) => id !== nodeId)
-        : [...current, nodeId],
-    );
-  };
+	const handleSelectNode = (node: ImportedProjectIndexNode) => {
+		setSelectedId(node.id);
 
-  const handleToggleIncluded = (node: ImportedProjectIndexNode) => {
-    const targetPaths = collectDescendantFilePaths(node);
+		if (node.type === "file") {
+			setActiveFilePath(node.absolutePath);
+		} else {
+			setActiveFilePath(null);
+		}
+	};
 
-    setIncludedFilePaths((current) => {
-      const next = new Set(current);
-      const shouldInclude = targetPaths.some((filePath) => !next.has(filePath));
+	const handleToggleExpand = (nodeId: string) => {
+		setExpandedIds((current) =>
+			current.includes(nodeId) ? current.filter((id) => id !== nodeId) : [...current, nodeId],
+		);
+	};
 
-      for (const filePath of targetPaths) {
-        if (shouldInclude) {
-          next.add(filePath);
-        } else {
-          next.delete(filePath);
-        }
-      }
+	const handleToggleIncluded = (node: ImportedProjectIndexNode) => {
+		const targetPaths = filesOnDisk(node);
 
-      return next;
-    });
-  };
+		setIncludedFilePaths((current) => {
+			const next = new Set(current);
+			const shouldInclude = targetPaths.some((filePath) => !next.has(filePath));
 
-  const handleIsChecked = useCallback(
-    (nodeId: string) => {
-      const node = findNodeById(editableTree, nodeId);
-      return node ? hasIncludedFiles(node, includedFilePaths) : false;
-    },
-    [editableTree, includedFilePaths],
-  );
+			for (const filePath of targetPaths) {
+				if (shouldInclude) {
+					next.add(filePath);
+				} else {
+					next.delete(filePath);
+				}
+			}
 
-  const handleToggleChecked = useCallback(
-    (nodeId: string) => {
-      const node = findNodeById(editableTree, nodeId);
+			return next;
+		});
+	};
 
-      if (node) {
-        handleToggleIncluded(node);
-      }
-    },
-    [editableTree],
-  );
+	const handleIsChecked = useCallback(
+		(nodeId: string) => {
+			const node = findNodeById(editableTree, nodeId);
+			return node ? filesOnDisk(node).some((filePath) => includedFilePaths.has(filePath)) : false;
+		},
+		[editableTree, filesOnDisk, includedFilePaths],
+	);
 
-  const handleCreateEntry = (type: "file" | "folder") => {
-    const parentNode =
-      contextMenu?.node?.type === "folder" ? contextMenu.node : null;
-    const seed = Date.now();
-    const nextName =
-      type === "file" ? `untitled-${seed}.ts` : `new-folder-${seed}`;
-    const nextNode: ImportedProjectIndexNode = {
-      id: `virtual-${seed}-${Math.random().toString(16).slice(2, 8)}`,
-      name: nextName,
-      type,
-      relativePath: buildPath(parentNode?.relativePath ?? "", nextName),
-      absolutePath: buildPath(
-        parentNode?.absolutePath ?? projectPath,
-        nextName,
-      ),
-      children: [],
-    };
+	const handleToggleChecked = useCallback(
+		(nodeId: string) => {
+			const node = findNodeById(editableTree, nodeId);
 
-    setEditableTree((current) => {
-      if (!parentNode) {
-        return [...current, nextNode];
-      }
+			if (node) {
+				handleToggleIncluded(node);
+			}
+		},
+		[editableTree, filesOnDisk],
+	);
 
-      return updateNodeTree(current, parentNode.id, (node) => ({
-        ...node,
-        children: [...node.children, nextNode],
-      }));
-    });
+	const handleCreateEntry = (type: "file" | "folder") => {
+		const parentNode = contextMenu?.node?.type === "folder" ? contextMenu.node : null;
+		const seed = Date.now();
+		const nextName = type === "file" ? `untitled-${seed}.ts` : `new-folder-${seed}`;
+		const nextNode: ImportedProjectIndexNode = {
+			id: `virtual-${seed}-${Math.random().toString(16).slice(2, 8)}`,
+			name: nextName,
+			type,
+			relativePath: buildPath(parentNode?.relativePath ?? "", nextName),
+			absolutePath: buildPath(parentNode?.absolutePath ?? projectPath, nextName),
+			children: [],
+		};
 
-    if (parentNode) {
-      setExpandedIds((current) =>
-        current.includes(parentNode.id) ? current : [...current, parentNode.id],
-      );
-    }
+		setEditableTree((current) => {
+			if (!parentNode) {
+				return [...current, nextNode];
+			}
 
-    if (type === "file") {
-      setFileCache((current) => ({
-        ...current,
-        [nextNode.absolutePath]: {
-          status: "loaded",
-          content: "",
-        },
-      }));
-      setActiveFilePath(nextNode.absolutePath);
-    } else {
-      setActiveFilePath(null);
-    }
+			return updateNodeTree(current, parentNode.id, (node) => ({
+				...node,
+				children: [...node.children, nextNode],
+			}));
+		});
 
-    setSelectedId(nextNode.id);
-    setRenamingId(nextNode.id);
-    setRenameValue(nextName);
-    setContextMenu(null);
-  };
+		if (parentNode) {
+			setExpandedIds((current) => (current.includes(parentNode.id) ? current : [...current, parentNode.id]));
+		}
 
-  const handleDeleteNode = () => {
-    const targetNode = contextMenu?.node;
+		if (type === "file") {
+			setFileCache((current) => ({
+				...current,
+				[nextNode.absolutePath]: {
+					status: "loaded",
+					content: "",
+				},
+			}));
+			setActiveFilePath(nextNode.absolutePath);
+		} else {
+			setActiveFilePath(null);
+		}
 
-    if (!targetNode) {
-      return;
-    }
+		setSelectedId(nextNode.id);
+		setRenamingId(nextNode.id);
+		setRenameValue(nextName);
+		setContextMenu(null);
+	};
 
-    setEditableTree((current) =>
-      updateNodeTree(current, targetNode.id, () => null),
-    );
-    setIncludedFilePaths((current) => {
-      const next = new Set(current);
-      collectDescendantFilePaths(targetNode).forEach((filePath) =>
-        next.delete(filePath),
-      );
-      return next;
-    });
+	const handleDeleteNode = () => {
+		const targetNode = contextMenu?.node;
 
-    if (selectedId === targetNode.id) {
-      setSelectedId(null);
-      setActiveFilePath(null);
-    }
+		if (!targetNode) {
+			return;
+		}
 
-    setContextMenu(null);
-  };
+		setEditableTree((current) => updateNodeTree(current, targetNode.id, () => null));
+		setIncludedFilePaths((current) => {
+			const next = new Set(current);
+			filesOnDisk(targetNode).forEach((filePath) => next.delete(filePath));
+			return next;
+		});
 
-  const handleStartRename = () => {
-    const targetNode = contextMenu?.node;
+		if (selectedId === targetNode.id) {
+			setSelectedId(null);
+			setActiveFilePath(null);
+		}
 
-    if (!targetNode) {
-      return;
-    }
+		setContextMenu(null);
+	};
 
-    setSelectedId(targetNode.id);
-    setRenamingId(targetNode.id);
-    setRenameValue(targetNode.name);
-    setContextMenu(null);
-  };
+	const handleStartRename = () => {
+		const targetNode = contextMenu?.node;
 
-  const handleCommitRename = () => {
-    if (!renamingId) {
-      return;
-    }
+		if (!targetNode) {
+			return;
+		}
 
-    const nextName = renameValue.trim();
+		setSelectedId(targetNode.id);
+		setRenamingId(targetNode.id);
+		setRenameValue(targetNode.name);
+		setContextMenu(null);
+	};
 
-    if (!nextName) {
-      setRenamingId(null);
-      setRenameValue("");
-      return;
-    }
+	const handleCommitRename = () => {
+		if (!renamingId) {
+			return;
+		}
 
-    setEditableTree((current) =>
-      updateNodeTree(current, renamingId, (node) =>
-        renameNodeWithPaths(node, nextName),
-      ),
-    );
-    setRenamingId(null);
-    setRenameValue("");
-  };
+		const nextName = renameValue.trim();
 
-  const handleSaveTemplate = async () => {
-    setSaveBusy(true);
+		if (!nextName) {
+			setRenamingId(null);
+			setRenameValue("");
+			return;
+		}
 
-    try {
-      await onSaveTemplate(
-        Array.from(includedFilePaths).sort((a, b) => a.localeCompare(b)),
-        templateName,
-        confirmedStack ?? "",
-      );
-    } finally {
-      setSaveBusy(false);
-    }
-  };
+		setEditableTree((current) => updateNodeTree(current, renamingId, (node) => renameNodeWithPaths(node, nextName)));
+		setRenamingId(null);
+		setRenameValue("");
+	};
 
-  return {
-    confirmedStack,
-    contextMenu,
-    editableTree,
-    expandedIds,
-    handleCommitRename,
-    handleCreateEntry,
-    handleDeleteNode,
-    handleIsChecked,
-    handleSaveTemplate,
-    handleSelectNode,
-    handleStartRename,
-    handleToggleChecked,
-    handleToggleExpand,
-    includedFilePaths,
-    renameValue,
-    renamingId,
-    saveBusy,
-    selectedFileState,
-    selectedId,
-    selectedNode,
-    setConfirmedStack,
-    setContextMenu,
-    setExpandedIds,
-    setRenameValue,
-    setRenamingId,
-    setTemplateName,
-    templateName,
-    totalFileCount,
-  };
+	const handleSaveTemplate = async () => {
+		setSaveBusy(true);
+
+		try {
+			await onSaveTemplate(
+				Array.from(includedFilePaths).sort((a, b) => a.localeCompare(b)),
+				templateName,
+				confirmedStack ?? "",
+			);
+		} finally {
+			setSaveBusy(false);
+		}
+	};
+
+	return {
+		confirmedStack,
+		contextMenu,
+		editableTree,
+		expandedIds,
+		handleCommitRename,
+		handleCreateEntry,
+		handleDeleteNode,
+		handleIsChecked,
+		handleSaveTemplate,
+		handleSelectNode,
+		handleStartRename,
+		handleToggleChecked,
+		handleToggleExpand,
+		includedFilePaths,
+		renameValue,
+		renamingId,
+		saveBusy,
+		selectedFileState,
+		selectedId,
+		selectedNode,
+		setConfirmedStack,
+		setContextMenu,
+		setExpandedIds,
+		setRenameValue,
+		setRenamingId,
+		setTemplateName,
+		templateName,
+		totalFileCount,
+	};
 }

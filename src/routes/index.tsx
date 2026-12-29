@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import { appRoute, defaultAppRoute } from "@/app/app-routes";
 import { AppShell } from "@/app/AppShell";
+import { codeAtlasEnabled } from "@/shared/lib/features";
 
 import { HomeRoute } from "./HomeRoute";
 
@@ -88,9 +89,13 @@ export function AppRoutes() {
 				<Route path={appRoute.toolsPromptBuilder.slice(1)} element={<PromptBuilderRoute />} />
 				<Route path={appRoute.toolsApiStudio.slice(1)} element={<ApiStudioRoute />} />
 				<Route path={appRoute.toolsDmgCompiler.slice(1)} element={<DmgCompilerRoute />} />
-				<Route path={appRoute.atlas.slice(1)} element={<CodeAtlasRoute />} />
-				{/* Code Atlas began as a tool; its first address still works. */}
-				<Route path={appRoute.toolsCodeAtlas.slice(1)} element={<Navigate to={appRoute.atlas} replace />} />
+				{codeAtlasEnabled && (
+					<>
+						<Route path={appRoute.atlas.slice(1)} element={<CodeAtlasRoute />} />
+						{/* Code Atlas began as a tool; its first address still works. */}
+						<Route path={appRoute.toolsCodeAtlas.slice(1)} element={<Navigate to={appRoute.atlas} replace />} />
+					</>
+				)}
 				{/* The tool moved under Tools; the old address still works. */}
 				<Route path={appRoute.dmgCompiler.slice(1)} element={<Navigate to={appRoute.toolsDmgCompiler} replace />} />
 				<Route path={appRoute.legal.slice(1)} element={<LegalRoute />} />

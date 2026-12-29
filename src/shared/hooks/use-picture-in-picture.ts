@@ -10,36 +10,42 @@ import { useCallback, useEffect, useState } from "react";
  * has to be heard too.
  */
 export function usePictureInPicture(source: "preview" | "browser") {
-  const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(false);
 
-  // "On" means this surface owns the window — the preview's button must not
-  // light up for a page the browser floated. Read once on mount so whichever
-  // surface mounts second is still right, then followed live: a close from the
-  // window's own chrome, or another surface taking it over, both land here.
-  useEffect(() => {
-    void globalThis.lazify
-      .getPictureInPictureState()
-      .then((state) => setOpen(state.open && state.source === source));
+	// "On" means this surface owns the window — the preview's button must not
+	// light up for a page the browser floated. Read once on mount so whichever
+	// surface mounts second is still right, then followed live: a close from the
+	// window's own chrome, or another surface taking it over, both land here.
+	useEffect(() => {
+		let heardChange = false;
 
-    return globalThis.lazify.onPictureInPictureChanged((state) =>
-      setOpen(state.open && state.source === source)
-    );
-  }, [source]);
+		void globalThis.lazify
+			.getPictureInPictureState()
+			.then((state) => {
+				if (!heardChange) setOpen(state.open && state.source === source);
+			})
+			.catch(() => undefined);
 
-  /** Opens the floater on `url`, or closes it when it is already showing. */
-  const toggle = useCallback(
-    async (url: string | null) => {
-      if (open || !url) {
-        const state = await globalThis.lazify.closePictureInPicture();
-        setOpen(state.open && state.source === source);
-        return;
-      }
+		return globalThis.lazify.onPictureInPictureChanged((state) => {
+			heardChange = true;
+			setOpen(state.open && state.source === source);
+		});
+	}, [source]);
 
-      const state = await globalThis.lazify.openPictureInPicture(url, source);
-      setOpen(state.open && state.source === source);
-    },
-    [open, source]
-  );
+	/** Opens the floater on `url`, or closes it when it is already showing. */
+	const toggle = useCallback(
+		async (url: string | null) => {
+			if (open || !url) {
+				const state = await globalThis.lazify.closePictureInPicture();
+				setOpen(state.open && state.source === source);
+				return;
+			}
 
-  return { open, toggle };
+			const state = await globalThis.lazify.openPictureInPicture(url, source);
+			setOpen(state.open && state.source === source);
+		},
+		[open, source],
+	);
+
+	return { open, toggle };
 }

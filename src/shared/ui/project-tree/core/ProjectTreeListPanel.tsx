@@ -74,6 +74,7 @@ export function ProjectTreeListPanel({
 						<Tooltip content={t(translation.ProjectTree.CollapseAll)} side="bottom">
 							<button
 								type="button"
+								aria-label={t(translation.ProjectTree.CollapseAll)}
 								onClick={(event) => {
 									event.stopPropagation();
 									onCollapseAll();

@@ -43,7 +43,7 @@ export function SegmentedTabs<TId extends string>({
 	return (
 		<div
 			className={clsx(
-				"flex items-center rounded-full border border-border bg-soft",
+				"flex min-w-0 items-center rounded-full border border-border bg-soft",
 				size === "compact" ? "gap-0.5 p-0.5" : "gap-1 p-1",
 			)}
 		>
@@ -60,22 +60,22 @@ export function SegmentedTabs<TId extends string>({
 						aria-pressed={selected}
 						aria-disabled={tab.disabled || undefined}
 						className={clsx(
-							"flex min-w-0 items-center rounded-full transition-colors",
+							"flex min-w-0 items-center rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus-visible:outline-2 focus-visible:outline-accent motion-safe:transition-colors",
 							size === "compact" ? "gap-1.5 px-3 py-0.5" : "gap-2 px-4 py-1.5",
-							selected ? "bg-accent/[0.14] text-accent shadow-xs" : "text-muted hover:bg-text/4 hover:text-text",
+							selected ? "bg-accent/14 font-semibold text-text" : "text-muted hover:bg-text/4 hover:text-text",
 							tab.disabled && "cursor-not-allowed opacity-50 hover:bg-transparent! hover:text-muted!",
 						)}
 					>
 						{tab.icon ? <UiIcon name={tab.icon} filled={selected} className="h-3.5 w-3.5 shrink-0" /> : null}
-						<SmallText className={clsx("truncate", selected ? "text-accent!" : "text-inherit!")}>
+						<SmallText as="span" title={tab.hint ? undefined : t(tab.label)} className="truncate text-inherit!">
 							{t(tab.label)}
 						</SmallText>
 
 						{tab.badge ? (
 							<span
 								className={clsx(
-									"shrink-0 rounded-full px-1.5 text-[10px] font-semibold leading-4",
-									selected ? "bg-accent/20 text-accent" : "bg-text/8 text-muted",
+									"shrink-0 rounded-full px-1.5 text-[11px] font-semibold leading-4",
+									"bg-text/8 text-muted tabular-nums",
 								)}
 							>
 								{tab.badge}

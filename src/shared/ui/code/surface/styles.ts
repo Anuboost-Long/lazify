@@ -5,7 +5,7 @@
  */
 export const STYLES = {
 	panel: {
-		frame: "rounded-2xl border border-accent/15 bg-bg/60",
+		frame: "rounded-lg border border-border bg-bg",
 		gutter: "w-14 px-3 py-4 text-xs leading-[25px]",
 		code: "px-5 py-4 text-sm leading-[25px]",
 	},
@@ -31,11 +31,9 @@ export const CODE_WRAP = "relative h-full min-w-0 flex-1";
 export const CODE_BASE = "absolute inset-0 font-mono";
 
 /** Whether long lines fold or scroll sideways, as the two columns spell it. */
-export const wrapping = (wrap: boolean) =>
-	wrap ? "whitespace-pre-wrap wrap-break-word" : "whitespace-pre";
+export const wrapping = (wrap: boolean) => (wrap ? "whitespace-pre-wrap wrap-break-word" : "whitespace-pre");
 
-export const scrolling = (wrap: boolean) =>
-	wrap ? "overflow-y-auto overflow-x-hidden" : "overflow-auto";
+export const scrolling = (wrap: boolean) => (wrap ? "overflow-y-auto overflow-x-hidden" : "overflow-auto");
 
 /** The colours a code theme brings with it, when one is loaded. */
 export interface ThemedCode {

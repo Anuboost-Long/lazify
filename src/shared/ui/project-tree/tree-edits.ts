@@ -7,69 +7,58 @@ import type { ImportedProjectIndexNode } from "@/shared/types/lazify";
 
 /** Joins a child name onto its parent's path, tolerating a root-level parent. */
 export function buildPath(parentPath: string, name: string) {
-  return parentPath ? `${parentPath}/${name}` : name;
+	return parentPath ? `${parentPath}/${name}` : name;
 }
 
 /** Replaces or removes one node by id, rebuilding only the branch it sits on. */
 export function updateNodeTree(
-  nodes: ImportedProjectIndexNode[],
-  targetId: string,
-  updater: (node: ImportedProjectIndexNode) => ImportedProjectIndexNode | null,
+	nodes: ImportedProjectIndexNode[],
+	targetId: string,
+	updater: (node: ImportedProjectIndexNode) => ImportedProjectIndexNode | null,
 ): ImportedProjectIndexNode[] {
-  return nodes.flatMap((node) => {
-    if (node.id === targetId) {
-      const updated = updater(node);
-      return updated ? [updated] : [];
-    }
+	return nodes.flatMap((node) => {
+		if (node.id === targetId) {
+			const updated = updater(node);
+			return updated ? [updated] : [];
+		}
 
-    if (node.children.length === 0) {
-      return [node];
-    }
+		if (node.children.length === 0) {
+			return [node];
+		}
 
-    return [
-      {
-        ...node,
-        children: updateNodeTree(node.children, targetId, updater),
-      },
-    ];
-  });
+		return [
+			{
+				...node,
+				children: updateNodeTree(node.children, targetId, updater),
+			},
+		];
+	});
 }
 
 /** Renames a node and rewrites the stored paths of everything beneath it. */
-export function renameNodeWithPaths(
-  node: ImportedProjectIndexNode,
-  nextName: string,
-): ImportedProjectIndexNode {
-  const previousRelativePath = node.relativePath;
-  const previousAbsolutePath = node.absolutePath;
-  const relativeSegments = previousRelativePath.split("/");
-  const absoluteSegments = previousAbsolutePath.split("/");
-  relativeSegments[relativeSegments.length - 1] = nextName;
-  absoluteSegments[absoluteSegments.length - 1] = nextName;
-  const nextRelativePath = relativeSegments.join("/");
-  const nextAbsolutePath = absoluteSegments.join("/");
+export function renameNodeWithPaths(node: ImportedProjectIndexNode, nextName: string): ImportedProjectIndexNode {
+	const previousRelativePath = node.relativePath;
+	const previousAbsolutePath = node.absolutePath;
+	const relativeSegments = previousRelativePath.split("/");
+	const absoluteSegments = previousAbsolutePath.split("/");
+	relativeSegments[relativeSegments.length - 1] = nextName;
+	absoluteSegments[absoluteSegments.length - 1] = nextName;
+	const nextRelativePath = relativeSegments.join("/");
+	const nextAbsolutePath = absoluteSegments.join("/");
 
-  const rewriteChildren = (
-    children: ImportedProjectIndexNode[],
-  ): ImportedProjectIndexNode[] =>
-    children.map((child) => ({
-      ...child,
-      relativePath: child.relativePath.replace(
-        previousRelativePath,
-        nextRelativePath,
-      ),
-      absolutePath: child.absolutePath.replace(
-        previousAbsolutePath,
-        nextAbsolutePath,
-      ),
-      children: rewriteChildren(child.children),
-    }));
+	const rewriteChildren = (children: ImportedProjectIndexNode[]): ImportedProjectIndexNode[] =>
+		children.map((child) => ({
+			...child,
+			relativePath: nextRelativePath + child.relativePath.slice(previousRelativePath.length),
+			absolutePath: nextAbsolutePath + child.absolutePath.slice(previousAbsolutePath.length),
+			children: rewriteChildren(child.children),
+		}));
 
-  return {
-    ...node,
-    name: nextName,
-    relativePath: nextRelativePath,
-    absolutePath: nextAbsolutePath,
-    children: rewriteChildren(node.children),
-  };
+	return {
+		...node,
+		name: nextName,
+		relativePath: nextRelativePath,
+		absolutePath: nextAbsolutePath,
+		children: rewriteChildren(node.children),
+	};
 }

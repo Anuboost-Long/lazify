@@ -299,3 +299,33 @@ it("propagates SDK kill timeout without claiming removal or starting a replaceme
 		unsubscribe();
 	}
 });
+
+describe("scripts when things go wrong", () => {
+	it("reads a package.json saved with a byte order mark, as npm does", async () => {
+		const scripts = await loadScripts();
+		projects["/work/bom"] = { "package.json": `\uFEFF${JSON.stringify({ scripts: { dev: "vite" } })}` };
+
+		await expect(scripts.listScripts("/work/bom")).resolves.toEqual({ dev: "vite" });
+	});
+
+	it("restarts a script that has already crashed", async () => {
+		const scripts = await loadScripts();
+		const { runId } = await scripts.runScript("/work/web", "dev");
+		fake.exit("t1", { code: 1, killed: false });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await expect(scripts.restartScript(runId, "/work/web", "dev")).resolves.toEqual({
+			runId: "pty-t2",
+			ptyAvailable: true,
+		});
+	});
+
+	it("keeps odd script names and folders as single arguments", async () => {
+		const scripts = await loadScripts();
+		projects['/work/it\'s "ខ្មែរ" $HOME'] = { "package.json": JSON.stringify({ scripts: { "a b;$(x)": "vite" } }) };
+
+		await scripts.runScript('/work/it\'s "ខ្មែរ" $HOME', "a b;$(x)");
+
+		expect(fake.sessions.get("t1")).toMatchObject({ args: ["run", "a b;$(x)"], cwd: '/work/it\'s "ខ្មែរ" $HOME' });
+	});
+});

@@ -125,7 +125,8 @@ export async function readFile(path: string, encoding?: "utf8"): Promise<FileByt
 }
 
 export async function readdir(path: string, _options: { withFileTypes: true }): Promise<Dirent[]> {
-	const entries = snapshotFor(path)?.children.get(path) ?? (await chain("scandir", path, () => desktop.folders.list(path)));
+	const entries =
+		snapshotFor(path)?.children.get(path) ?? (await chain("scandir", path, () => desktop.folders.list(path)));
 	return entries.map((entry) => ({ name: entry.name, ...kindChecks(entry) }));
 }
 
@@ -150,7 +151,7 @@ export async function writeFile(path: string, text: string, options: WriteOption
 	try {
 		await desktop.folders.move(staging, path);
 	} catch (error) {
-		await desktop.folders.delete(staging);
+		await desktop.folders.delete(staging).catch(() => undefined);
 		if (await desktop.folders.exists(path)) {
 			throw new FsError(`EEXIST: file already exists, open '${path}'`, "EEXIST", path);
 		}

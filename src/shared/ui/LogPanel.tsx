@@ -34,15 +34,15 @@ export function LogPanel({ logs }: LogPanelProps) {
 			<CodeField
 				revision={logs}
 				className={clsx(
-					"h-120 overflow-y-auto rounded-2xl",
-					"bg-soft",
+					"h-120 overflow-y-auto rounded-xl",
+					"bg-soft/50",
 					"border border-border",
 					"font-mono text-sm",
 					"px-4 py-3",
 				)}
 			>
 				{logs.length === 0 ? (
-					<div className="flex h-full items-center justify-center text-muted">
+					<div className="text-left text-muted">
 						<Typography as="span" variant="body" tone="inherit">
 							{t(translation.LogPanel.Empty)}
 						</Typography>
@@ -57,7 +57,7 @@ export function LogPanel({ logs }: LogPanelProps) {
 								streamStyles[entry.stream],
 							)}
 						>
-							<Typography as="span" variant="pill" data-code-ignore="" className="mr-3 text-muted">
+							<Typography as="span" variant="pill" data-code-ignore="" className="mr-3 tabular-nums text-muted">
 								{formatTime(new Date(entry.timestamp), timeFormat)}
 							</Typography>
 							{entry.message}

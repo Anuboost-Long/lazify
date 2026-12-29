@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { errorMessage } from "@/platform/error-message";
 import type { ExtensionState, InstallJob } from "@/shared/lib/extensions";
 
 export type ExtensionAction = "install" | "update" | "remove" | "toggle";
@@ -19,8 +20,7 @@ export interface ExtensionsState {
 
 const RUNNING_STAGES = new Set(["queued", "downloading", "unpacking"]);
 
-export const isInstalling = (job: InstallJob | undefined): boolean =>
-	Boolean(job && RUNNING_STAGES.has(job.stage));
+export const isInstalling = (job: InstallJob | undefined): boolean => Boolean(job && RUNNING_STAGES.has(job.stage));
 
 /**
  * The extensions, and what is being downloaded for them.
@@ -38,22 +38,37 @@ export function useExtensions(active: boolean): ExtensionsState {
 	const [jobs, setJobs] = useState<Record<string, InstallJob>>({});
 	const [error, setError] = useState<string | null>(null);
 
+	const newestLoad = useRef(0);
+	const changes = useRef(0);
+
 	const load = useCallback((refresh: boolean) => {
+		const id = ++newestLoad.current;
+		const changesSeen = changes.current;
+		// A list read before a newer read or a change says how things were, not how they are.
+		const show = (list: ExtensionState[]) => {
+			if (id === newestLoad.current && changesSeen === changes.current) setExtensions(list);
+		};
+
 		setLoading(true);
 		void globalThis.lazify
 			.listExtensions(refresh)
-			.then(setExtensions)
-			.catch(() => setExtensions([]))
-			.finally(() => setLoading(false));
+			.then(show)
+			.catch(() => show([]))
+			.finally(() => {
+				if (id === newestLoad.current) setLoading(false);
+			});
 	}, []);
 
 	useEffect(() => {
 		if (!active) return;
 
 		load(false);
-		void globalThis.lazify.extensionInstallJobs().then((running) => {
-			setJobs(Object.fromEntries(running.map((job) => [job.id, job])));
-		});
+		void globalThis.lazify
+			.extensionInstallJobs()
+			.then((running) =>
+				setJobs((current) => ({ ...Object.fromEntries(running.map((job) => [job.id, job])), ...current })),
+			)
+			.catch(() => undefined);
 	}, [active, load]);
 
 	// A finished install changes what the card offers to do next, so the list is
@@ -72,9 +87,12 @@ export function useExtensions(active: boolean): ExtensionsState {
 		setBusyId(id);
 		setError(null);
 		void work()
-			.then(setExtensions)
-			.catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
-			.finally(() => setBusyId(null));
+			.then((list) => {
+				changes.current += 1;
+				setExtensions(list);
+			})
+			.catch((cause: unknown) => setError(errorMessage(cause)))
+			.finally(() => setBusyId((busy) => (busy === id ? null : busy)));
 	}, []);
 
 	return {
@@ -89,7 +107,7 @@ export function useExtensions(active: boolean): ExtensionsState {
 			void globalThis.lazify
 				.installExtension(id)
 				.then((job) => setJobs((current) => ({ ...current, [id]: job })))
-				.catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
+				.catch((cause: unknown) => setError(errorMessage(cause)));
 		}, []),
 		remove: useCallback(
 			(id: string) => {
@@ -100,8 +118,7 @@ export function useExtensions(active: boolean): ExtensionsState {
 			[perform],
 		),
 		setEnabled: useCallback(
-			(id: string, enabled: boolean) =>
-				perform(id, () => globalThis.lazify.toggleExtension(id, enabled)),
+			(id: string, enabled: boolean) => perform(id, () => globalThis.lazify.toggleExtension(id, enabled)),
 			[perform],
 		),
 	};

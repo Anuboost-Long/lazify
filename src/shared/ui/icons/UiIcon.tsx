@@ -13,6 +13,7 @@ import {
 	Code,
 	Collapse,
 	Computer,
+	Copy,
 	Css3,
 	Database,
 	Download,
@@ -100,6 +101,7 @@ export type UiIconName =
 	| "check-circle"
 	| "code"
 	| "computer"
+	| "copy"
 	| "css"
 	| "database"
 	| "download"
@@ -230,6 +232,7 @@ const iconMap: Record<UiIconName, ComponentType<SVGProps<SVGSVGElement>>> = {
 	plus: Plus,
 	collapse: Collapse,
 	computer: Computer,
+	copy: Copy,
 	trash: Trash,
 	"stop-circle": Pause,
 	pause: Pause,

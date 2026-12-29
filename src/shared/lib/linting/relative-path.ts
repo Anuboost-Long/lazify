@@ -11,7 +11,7 @@ import path from "@/shared/lib/path";
 export function projectRelative(projectPath: string, filePath: string): string {
 	const relative = path.relative(projectPath, filePath);
 
-	if (!relative || relative.startsWith("..")) return filePath;
+	if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`)) return filePath;
 
 	return relative.split(path.sep).join("/");
 }

@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { BodyText } from "@/shared/typography";
-import { SelectInput, TextInput } from "@/shared/ui/form/FormInput";
+import { TextInput } from "@/shared/ui/form/FormInput";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { ProjectTreeEditor } from "@/shared/ui/project-tree/core/ProjectTreeEditor";
 import { ProjectTreeEditorPanel } from "@/shared/ui/project-tree/core/ProjectTreeEditorPanel";
 import { findNodeById } from "@/shared/ui/project-tree/indexed-tree-utils";
@@ -11,6 +12,18 @@ import { Tooltip } from "@/shared/ui/Tooltip";
 
 import type { ImportedProjectTreePanelProps } from "./types";
 import { useImportedProjectTree } from "./useImportedProjectTree";
+
+const STACK_OPTIONS = [
+	{ value: "react-vite", label: "React Vite" },
+	{ value: "react-next", label: "React Next.js" },
+	{ value: "react-cra", label: "React CRA" },
+	{ value: "react-unknown", label: "React Other" },
+	{ value: "react-native-expo", label: "React Native Expo" },
+	{ value: "react-native-cli", label: "React Native CLI" },
+	{ value: "node-api", label: "Node API" },
+	{ value: "electron", label: "Electron" },
+	{ value: "unknown", label: "Unknown / Other" },
+];
 
 export function ImportedProjectTreePanel({
 	editable = false,
@@ -27,9 +40,7 @@ export function ImportedProjectTreePanel({
 		projectPath,
 		tree,
 	});
-	const saveDisabledReason = adapter.confirmedStack
-		? null
-		: t(translation.ProjectTree.SelectStackWarning);
+	const saveDisabledReason = adapter.confirmedStack ? null : t(translation.ProjectTree.SelectStackWarning);
 
 	return (
 		<ProjectTreeEditorPanel
@@ -70,62 +81,42 @@ export function ImportedProjectTreePanel({
 				adapter.setRenameValue("");
 			}}
 			headerAccessory={
-				<>
-					<div className="rounded-full border border-emerald-300/30 bg-emerald-100/70 px-3 py-1 text-xs font-semibold text-emerald-900">
+				<div className="flex w-full flex-wrap items-center gap-2">
+					<TextInput
+						value={adapter.templateName}
+						onChange={(event) => adapter.setTemplateName(event.target.value)}
+						placeholder={t(translation.ProjectTree.TemplateNamePlaceholder)}
+						size="md"
+						className="min-w-0 flex-[1_1_16rem]"
+					/>
+					<SelectInput
+						value={adapter.confirmedStack ?? ""}
+						onChange={adapter.setConfirmedStack}
+						aria-label={t(translation.ProjectTree.SelectStackFirst)}
+						icon="code"
+						size="md"
+						className="w-auto! flex-[0_1_15rem]"
+						options={[{ value: "", label: t(translation.ProjectTree.SelectStackFirst) }, ...STACK_OPTIONS]}
+					/>
+					<div className="px-1 text-xs font-medium tabular-nums text-muted">
 						{t(translation.ProjectTree.FilesSelected, {
 							selected: adapter.includedFilePaths.size,
 							total: adapter.totalFileCount,
 						})}
 					</div>
-					<SelectInput
-						value={adapter.confirmedStack}
-						onChange={(event) => adapter.setConfirmedStack(event.target.value)}
-						icon="code"
-						className="w-full max-w-88 min-w-0"
-					>
-						<option value="">{t(translation.ProjectTree.SelectStackFirst)}</option>
-						<option value="react-vite">React Vite</option>
-						<option value="react-next">React Next.js</option>
-						<option value="react-cra">React CRA</option>
-						<option value="react-unknown">React Other</option>
-						<option value="react-native-expo">React Native Expo</option>
-						<option value="react-native-cli">React Native CLI</option>
-						<option value="node-api">Node API</option>
-						<option value="electron">Electron</option>
-						<option value="unknown">Unknown / Other</option>
-					</SelectInput>
-					<TextInput
-						value={adapter.templateName}
-						onChange={(event) => adapter.setTemplateName(event.target.value)}
-						placeholder={t(translation.ProjectTree.TemplateNamePlaceholder)}
-						icon="package"
-						className="w-full max-w-88 min-w-0"
-					/>
 					<Tooltip content={saveDisabledReason ?? undefined} side="top">
-						<button
-							type="button"
-							disabled={
-								adapter.saveBusy || adapter.includedFilePaths.size === 0 || !adapter.confirmedStack
-							}
+						<LabelButton
+							label={translation.ProjectTree.SaveAsTemplate}
+							variant="accent"
+							loading={adapter.saveBusy}
+							disabled={adapter.includedFilePaths.size === 0 || !adapter.confirmedStack}
 							onClick={() => void adapter.handleSaveTemplate()}
-							className="inline-flex items-center justify-center rounded-2xl border border-transparent bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accentHover disabled:cursor-not-allowed disabled:opacity-60"
-						>
-							{adapter.saveBusy
-								? t(translation.ProjectTree.SavingTemplate)
-								: t(translation.ProjectTree.SaveAsTemplate)}
-						</button>
+							className="min-h-10 pointer-coarse:min-h-11"
+						/>
 					</Tooltip>
-					{saveDisabledReason ? (
-						<BodyText className="max-w-88 text-xs text-amber-800">{saveDisabledReason}</BodyText>
-					) : null}
-				</>
+				</div>
 			}
-			editor={
-				<ProjectTreeEditor
-					selectedNode={adapter.selectedNode}
-					selectedFileState={adapter.selectedFileState}
-				/>
-			}
+			editor={<ProjectTreeEditor selectedNode={adapter.selectedNode} selectedFileState={adapter.selectedFileState} />}
 			contextMenu={
 				editable ? (
 					<TreeContextMenu

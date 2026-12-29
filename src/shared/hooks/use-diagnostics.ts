@@ -24,16 +24,14 @@ export interface DiagnosticsState {
 
 const IDLE: DiagnosticsState = { diagnostics: [], scanning: false };
 
-export function useDiagnostics(
-	filePath: string | null | undefined,
-	content: string,
-	enabled = true,
-): DiagnosticsState {
-	const [state, setState] = useState<DiagnosticsState>(IDLE);
+export function useDiagnostics(filePath: string | null | undefined, content: string, enabled = true): DiagnosticsState {
+	const [{ scannedPath, state }, setScan] = useState<{ scannedPath?: string | null; state: DiagnosticsState }>({
+		state: IDLE,
+	});
 
 	useEffect(() => {
 		if (!enabled || !filePath) {
-			setState(IDLE);
+			setScan({ state: IDLE });
 			return;
 		}
 
@@ -41,14 +39,20 @@ export function useDiagnostics(
 		// a round trip, and its answer belongs to the buffer that asked for it.
 		let live = true;
 
-		setState((current) => ({ ...current, scanning: true }));
+		// An edit keeps the last findings up until the next answer; another file starts without any.
+		setScan((current) => ({
+			scannedPath: filePath,
+			state: { diagnostics: current.scannedPath === filePath ? current.state.diagnostics : [], scanning: true },
+		}));
 
 		const timer = globalThis.setTimeout(() => {
-			void globalThis.lazify.lintFile(filePath, content).then((result) => {
-				if (!live) return;
-
-				setState({ diagnostics: result.diagnostics, scanning: false });
-			});
+			void globalThis.lazify
+				.lintFile(filePath, content)
+				.then(({ diagnostics }) => diagnostics)
+				.catch(() => [])
+				.then((diagnostics) => {
+					if (live) setScan({ scannedPath: filePath, state: { diagnostics, scanning: false } });
+				});
 		}, SETTLE_MS);
 
 		return () => {
@@ -57,5 +61,5 @@ export function useDiagnostics(
 		};
 	}, [filePath, content, enabled]);
 
-	return state;
+	return scannedPath === filePath ? state : IDLE;
 }

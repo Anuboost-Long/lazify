@@ -1,8 +1,9 @@
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { useLazifyStore } from "@/shared/hooks/use-lazify-store";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
@@ -31,17 +32,26 @@ export function ProjectPickerPanel({
 	const [syncing, setSyncing] = useState(false);
 	const [syncError, setSyncError] = useState<string | null>(null);
 
+	const shown = useRef(true);
+
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
+
 	const syncProject = async () => {
 		try {
 			setSyncError(null);
 			setSyncing(true);
 			const project = await syncWorkspaceProject();
-			if (project) {
+			if (project && shown.current) {
 				setActiveProjectPath(project.projectPath);
 				onSelect(project);
 			}
 		} catch (error) {
-			setSyncError(error instanceof Error ? error.message : t(translation.Workspace.SyncError));
+			setSyncError(errorMessage(error, t(translation.Workspace.SyncError)));
 		} finally {
 			setSyncing(false);
 		}

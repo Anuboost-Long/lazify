@@ -30,7 +30,6 @@ export class ExecFileError extends Error {
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
 
-
 export async function execFile(
 	command: string,
 	args: string[],
@@ -39,9 +38,9 @@ export async function execFile(
 	let stdout = "";
 	let stderr = "";
 	let overflowed = false;
-	let handle: ProcessHandle | undefined;
+	let stop: (() => void) | undefined;
 
-	handle = await desktop.processRunner.run(
+	const running: ProcessHandle = await desktop.processRunner.run(
 		command,
 		args,
 		({ stream, data }) => {
@@ -50,17 +49,20 @@ export async function execFile(
 
 			if (!overflowed && stdout.length + stderr.length > maxBuffer) {
 				overflowed = true;
-				void handle?.kill().catch(() => undefined);
+				stop?.();
 			}
 		},
 		{ cwd, env: withSessionPath(env) },
 	);
 
-	const running = handle;
-	if (overflowed) void running.kill().catch(() => undefined);
+	// A program that outlives being killed never reports an exit, so its caller is answered without one.
+	const unstoppable = new Promise<ProcessExit>((resolve) => {
+		stop = () => void running.kill().catch(() => resolve({ code: null, killed: true }));
+	});
+	if (overflowed) stop?.();
 
-	const timer = timeout ? setTimeout(() => void running.kill().catch(() => undefined), timeout) : undefined;
-	const exit = await running.exited;
+	const timer = timeout ? setTimeout(() => stop?.(), timeout) : undefined;
+	const exit = await Promise.race([running.exited, unstoppable]);
 	clearTimeout(timer);
 
 	if (exit.code === 0 && !exit.killed) return { stdout, stderr };
@@ -83,7 +85,10 @@ function failureOf(exit: ProcessExit, overflowed: boolean) {
 let info: ReturnType<typeof desktop.platform.getInfo> | null = null;
 
 const platformInfo = () => {
-	info ??= desktop.platform.getInfo();
+	info ??= desktop.platform.getInfo().catch((error: unknown) => {
+		info = null;
+		throw error;
+	});
 	return info;
 };
 
@@ -110,7 +115,11 @@ export function environmentVariable(name: string): Promise<string | null> {
 	if (!value) {
 		value = execFile("printenv", [name]).then(
 			({ stdout }) => stdout.trim() || null,
-			() => null,
+			(error: unknown) => {
+				// `printenv` answering "not set" is worth remembering; failing to run it is not.
+				if (!(error instanceof ExecFileError)) variables.delete(name);
+				return null;
+			},
 		);
 		variables.set(name, value);
 	}

@@ -2,13 +2,13 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MIGRATIONS } from "@/shared/lib/db/schema";
 
 import { appFolders, nodeFolders } from "../../../platform/node-folders";
 import { createNodeStorage } from "../../../platform/node-storage";
-
 import { makeHome, makeProfile, profileIn, SAMPLE_ROWS, sqlite } from "./profile-fixture";
 
 const nodeExecFile = promisify(execFile);
@@ -52,11 +52,20 @@ afterEach(() => {
 });
 
 const sourceRows = (table: string) =>
-	JSON.parse(sqlite(path.join(profileIn(home), "lazify.db"), `.mode json\nSELECT * FROM ${table} ORDER BY rowid;`) || "[]");
+	JSON.parse(
+		sqlite(path.join(profileIn(home), "lazify.db"), `.mode json\nSELECT * FROM ${table} ORDER BY rowid;`) || "[]",
+	);
 
 const targetRows = (table: string) => storage.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
 
-const TABLES = ["prompt_presets", "context_entries", "tasks", "task_agent_runs", "task_status_events", "diagnostic_runs"];
+const TABLES = [
+	"prompt_presets",
+	"context_entries",
+	"tasks",
+	"task_agent_runs",
+	"task_status_events",
+	"diagnostic_runs",
+];
 
 describe("importElectronDatabase", () => {
 	it("copies every table with the same ids, values and order", async () => {
@@ -107,7 +116,9 @@ describe("importElectronDatabase", () => {
 		await importElectronDatabase((await backupElectronProfile()).folder);
 
 		storage.db
-			.prepare("INSERT INTO task_status_events (task_id, status, source, created_at) VALUES ('task-1', 'done', 'manual', 'now')")
+			.prepare(
+				"INSERT INTO task_status_events (task_id, status, source, created_at) VALUES ('task-1', 'done', 'manual', 'now')",
+			)
 			.run();
 
 		expect(storage.db.prepare("SELECT id, status FROM task_status_events ORDER BY id").all()).toEqual([
@@ -165,6 +176,40 @@ INSERT INTO context_entries (id, scope, kind, context_key, context_value, create
 			"This backup was written by a newer Lazify (schema 6); this version can import up to schema 5.",
 		);
 		expect(storage.db.prepare("SELECT name FROM sqlite_master WHERE name = 'prompt_presets'").all()).toEqual([]);
+	});
+
+	it("imports every status event when the Chain app already recorded some, in order and once", async () => {
+		makeProfile(home);
+		const { backupElectronProfile, importElectronDatabase } = await load();
+		await storage.migrate((await import("@/platform/database")).APP_MIGRATIONS);
+		storage.db
+			.exec(`INSERT INTO tasks (id, project_path, name, created_at, updated_at) VALUES ('task-chain', '/p', 'Mine', 'x', 'x');
+INSERT INTO task_status_events (task_id, status, source, created_at) VALUES ('task-chain', 'done', 'manual', 'x');`);
+		const { folder } = await backupElectronProfile();
+
+		const report = await importElectronDatabase(folder);
+		const again = await importElectronDatabase(folder);
+
+		expect(
+			storage.db.prepare("SELECT status FROM task_status_events WHERE task_id = 'task-1' ORDER BY id").all(),
+		).toEqual([{ status: "todo" }, { status: "doing" }]);
+		expect(storage.db.prepare("SELECT status FROM task_status_events WHERE task_id = 'task-chain'").all()).toEqual([
+			{ status: "done" },
+		]);
+		expect(report.tables.task_status_events).toEqual({ source: 2, inserted: 2, alreadyPresent: 0, orphaned: 0 });
+		expect(again.tables.task_status_events).toEqual({ source: 2, inserted: 0, alreadyPresent: 2, orphaned: 0 });
+		expect(report.missingAfterImport).toEqual([]);
+	});
+
+	it("still imports the rest when a table is missing from a damaged database", async () => {
+		const profile = makeProfile(home);
+		sqlite(path.join(profile, "lazify.db"), "DROP TABLE diagnostic_runs;");
+		const { backupElectronProfile, importElectronDatabase } = await load();
+
+		const report = await importElectronDatabase((await backupElectronProfile()).folder);
+
+		expect(report.tables.tasks.inserted).toBe(1);
+		expect(report.tables.diagnostic_runs).toEqual({ source: 0, inserted: 0, alreadyPresent: 0, orphaned: 0 });
 	});
 
 	it("rolls the whole import back when one row fails", async () => {

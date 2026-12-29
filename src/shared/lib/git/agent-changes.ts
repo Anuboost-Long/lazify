@@ -4,13 +4,12 @@ import {
 	createFolder,
 	deletePath,
 	listFolderNames,
-	pathExists,
 	readSmallText,
 	writeTextFile,
 } from "@/platform/folders";
 import type { AgentFileChange } from "@/shared/types/git";
 
-import { getStatusLabel } from "./project-git-status";
+import { getStatusLabel, GIT_LIST_BUFFER, parseStatus, STATUS_ARGS } from "./project-git-status";
 
 /** Untracked files are line-counted by hand; skip anything unreasonably large. */
 const MAX_UNTRACKED_BYTES = 2_000_000;
@@ -45,8 +44,11 @@ const SHADOW_EXCLUDES = [
 	"*.log",
 ];
 
-/** Shadow repos already prepared this run, so the poll doesn't re-check them. */
-const shadowReady = new Set<string>();
+/**
+ * Shadow repos prepared this run, or being prepared: everyone asking about a
+ * folder waits for the one baseline rather than reading a half-made one.
+ */
+const shadows = new Map<string, Promise<string[] | null>>();
 
 const RUN_ID_KEY = "lazify:shadow-run";
 
@@ -104,17 +106,38 @@ async function shadowGitDir(projectPath: string): Promise<string> {
  * so everything the agent does afterwards shows up as a change against it.
  * Returns the git arguments that address it, or null when git is unusable.
  */
-async function prepareShadow(projectPath: string): Promise<string[] | null> {
+function prepareShadow(projectPath: string): Promise<string[] | null> {
+	let shadow = shadows.get(projectPath);
+
+	if (!shadow) {
+		shadow = createShadow(projectPath).then((args) => {
+			if (!args) shadows.delete(projectPath);
+
+			return args;
+		});
+		shadows.set(projectPath, shadow);
+	}
+
+	return shadow;
+}
+
+const hasBaseline = (args: string[], projectPath: string) =>
+	execFileAsync("git", [...args, "rev-parse", "--verify", "--quiet", "HEAD"], { cwd: projectPath }).then(
+		() => true,
+		() => false,
+	);
+
+async function createShadow(projectPath: string): Promise<string[] | null> {
 	try {
 		await cleanupShadowRepos();
 
 		const gitDir = await shadowGitDir(projectPath);
 		const args = ["--git-dir", gitDir, "--work-tree", projectPath];
 
-		if (shadowReady.has(projectPath)) return args;
+		if (!(await hasBaseline(args, projectPath))) {
+			// What an interrupted baseline left behind, a stale index lock included.
+			await deletePath(gitDir).catch(() => undefined);
 
-		// A HEAD file means we already set this one up on an earlier poll.
-		if (!(await pathExists(`${gitDir}/HEAD`))) {
 			// `git init` creates the git dir itself but not the folders above it.
 			await createFolder(gitDir);
 
@@ -142,6 +165,7 @@ async function prepareShadow(projectPath: string): Promise<string[] | null> {
 					"commit.gpgsign=false",
 					"commit",
 					"--quiet",
+					"--allow-empty",
 					"--no-verify",
 					"-m",
 					"lazify baseline",
@@ -149,8 +173,6 @@ async function prepareShadow(projectPath: string): Promise<string[] | null> {
 				{ cwd: projectPath },
 			);
 		}
-
-		shadowReady.add(projectPath);
 
 		return args;
 	} catch {
@@ -162,9 +184,7 @@ async function prepareShadow(projectPath: string): Promise<string[] | null> {
  * A real repo is always preferred — the project's own history is the honest
  * answer. The shadow repo is only for folders git knows nothing about.
  */
-async function resolveBackend(
-	projectPath: string,
-): Promise<{ args: string[]; root: string } | null> {
+async function resolveBackend(projectPath: string): Promise<{ args: string[]; root: string } | null> {
 	try {
 		const { stdout } = await execFileAsync("git", ["rev-parse", "--show-toplevel"], {
 			cwd: projectPath,
@@ -178,13 +198,29 @@ async function resolveBackend(
 	}
 }
 
-function parseStatusPath(rawPath: string) {
-	const renameMarker = " -> ";
-	const renameIndex = rawPath.indexOf(renameMarker);
+/** `git diff --numstat -z`: a rename leaves its path empty and adds the old and new names after it. */
+function parseNumstat(stdout: string) {
+	const counts = new Map<string, { additions: number; deletions: number }>();
+	const fields = stdout.split("\0");
 
-	return renameIndex === -1
-		? rawPath.trim()
-		: rawPath.slice(renameIndex + renameMarker.length).trim();
+	for (let index = 0; index < fields.length; index += 1) {
+		if (!fields[index]) continue;
+
+		const [additions, deletions, ...rest] = fields[index].split("\t");
+		let filePath = rest.join("\t");
+		if (!filePath) {
+			index += 2;
+			filePath = fields[index] ?? "";
+		}
+
+		counts.set(filePath, {
+			// Binary files report "-" instead of a number.
+			additions: Number.parseInt(additions, 10) || 0,
+			deletions: Number.parseInt(deletions, 10) || 0,
+		});
+	}
+
+	return counts;
 }
 
 async function countUntrackedLines(absolutePath: string) {
@@ -214,44 +250,25 @@ export async function getWorkingChanges(projectPath: string): Promise<AgentFileC
 		const { args, root: repoRoot } = backend;
 
 		const [statusResult, numstatResult] = await Promise.all([
-			// -uall so new folders are listed file by file rather than as one entry.
-			execFileAsync("git", [...args, "status", "--porcelain=v1", "-uall"], {
+			execFileAsync("git", [...args, ...STATUS_ARGS], {
 				cwd: projectPath,
+				maxBuffer: GIT_LIST_BUFFER,
 			}),
-			execFileAsync("git", [...args, "diff", "HEAD", "--numstat"], {
+			execFileAsync("git", [...args, "diff", "HEAD", "--numstat", "-z"], {
 				cwd: projectPath,
+				maxBuffer: GIT_LIST_BUFFER,
 			}).catch(() =>
-				execFileAsync("git", [...args, "diff", "--numstat"], {
+				execFileAsync("git", [...args, "diff", "--numstat", "-z"], {
 					cwd: projectPath,
+					maxBuffer: GIT_LIST_BUFFER,
 				}),
 			),
 		]);
 
-		const counts = new Map<string, { additions: number; deletions: number }>();
-
-		for (const line of numstatResult.stdout.split("\n")) {
-			if (!line.trim()) continue;
-
-			const [additions, deletions, ...rest] = line.split("\t");
-			const filePath = parseStatusPath(rest.join("\t"));
-
-			counts.set(filePath, {
-				// Binary files report "-" instead of a number.
-				additions: Number.parseInt(additions, 10) || 0,
-				deletions: Number.parseInt(deletions, 10) || 0,
-			});
-		}
-
-		const lines = statusResult.stdout
-			.split("\n")
-			.map((line) => line.trimEnd())
-			.filter(Boolean);
+		const counts = parseNumstat(numstatResult.stdout);
 
 		return await Promise.all(
-			lines.map(async (line) => {
-				const stagedStatus = line[0] ?? " ";
-				const unstagedStatus = line[1] ?? " ";
-				const filePath = parseStatusPath(line.slice(3));
+			parseStatus(statusResult.stdout).map(async ({ path: filePath, stagedStatus, unstagedStatus }) => {
 				const isUntracked = stagedStatus === "?" || unstagedStatus === "?";
 				const counted = counts.get(filePath);
 
@@ -260,9 +277,7 @@ export async function getWorkingChanges(projectPath: string): Promise<AgentFileC
 					absolutePath: `${repoRoot}/${filePath}`,
 					statusLabel: getStatusLabel(stagedStatus, unstagedStatus),
 					untracked: isUntracked,
-					additions: isUntracked
-						? await countUntrackedLines(`${repoRoot}/${filePath}`)
-						: (counted?.additions ?? 0),
+					additions: isUntracked ? await countUntrackedLines(`${repoRoot}/${filePath}`) : (counted?.additions ?? 0),
 					deletions: isUntracked ? 0 : (counted?.deletions ?? 0),
 				};
 			}),
@@ -279,16 +294,17 @@ export async function getWorkingChanges(projectPath: string): Promise<AgentFileC
  * @param fullFile asks git for enough context to cover the whole file, so the
  * viewer can show the changes in place in the complete source rather than as
  * detached hunks. The result is still an ordinary unified diff.
+ * @param filePath absolute, or relative to the repository as the status lists it.
  */
-export async function getFileDiff(
-	projectPath: string,
-	filePath: string,
-	fullFile = false,
-): Promise<string> {
+export async function getFileDiff(projectPath: string, filePath: string, fullFile = false): Promise<string> {
+	const backend = await resolveBackend(projectPath);
+
+	if (!backend) return "";
+
 	const run = async (args: string[]) => {
 		try {
 			const { stdout } = await execFileAsync("git", args, {
-				cwd: projectPath,
+				cwd: backend.root,
 				maxBuffer: 16 * 1024 * 1024,
 			});
 			return stdout;
@@ -300,17 +316,16 @@ export async function getFileDiff(
 		}
 	};
 
-	const backend = await resolveBackend(projectPath);
-
-	if (!backend) return "";
-
 	const emptyDevice = (await currentOs()) === "windows" ? "NUL" : "/dev/null";
 	// No file is longer than this, so one hunk ends up covering all of it.
 	const context = fullFile ? [`-U${FULL_FILE_CONTEXT}`] : [];
-	const tracked = await run([...backend.args, "diff", ...context, "HEAD", "--", filePath]);
+	const tracked = await run([...backend.args, "--literal-pathspecs", "diff", ...context, "HEAD", "--", filePath]);
+	// Committed and unchanged. Without git the whole file is shown instead, as Electron does.
+	const inRepository = backend.args.length === 0;
+	if (!tracked && inRepository && (await run(["ls-tree", "HEAD", "--", filePath]))) return "";
+
 	// The no-index form compares two paths directly, so it needs no repo at all.
-	const diff =
-		tracked || (await run(["diff", ...context, "--no-index", "--", emptyDevice, filePath]));
+	const diff = tracked || (await run(["diff", ...context, "--no-index", "--", emptyDevice, filePath]));
 
 	return diff.length > MAX_DIFF_CHARS ? `${diff.slice(0, MAX_DIFF_CHARS)}\n…` : diff;
 }

@@ -14,20 +14,14 @@ interface FindingsGroupProps {
 	onReveal: (line: number) => void;
 }
 
-export function FindingsGroup({
-	group,
-	labelled,
-	ticked,
-	onToggle,
-	onReveal,
-}: Readonly<FindingsGroupProps>) {
+export function FindingsGroup({ group, labelled, ticked, onToggle, onReveal }: Readonly<FindingsGroupProps>) {
 	const { t } = useTranslation();
 
 	return (
 		<div>
 			{labelled ? (
 				<div className="flex items-center gap-2 bg-soft/60 px-3 py-1">
-					<CaptionText tone="muted" className="uppercase tracking-wide">
+					<CaptionText tone="muted" className="font-semibold">
 						{t(group.label)}
 					</CaptionText>
 					<CaptionText tone="muted" className="ml-auto tabular-nums">

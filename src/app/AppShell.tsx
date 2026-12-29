@@ -20,6 +20,7 @@ import { sortByRecentlyOpened, useRecentProjects } from "@/shared/hooks/use-rece
 import { useRouteMemory } from "@/shared/hooks/use-route-memory";
 import { useShortcut } from "@/shared/hooks/use-shortcuts";
 import { useSetResolvedTheme, useTheme } from "@/shared/hooks/use-theme";
+import { codeAtlasEnabled } from "@/shared/lib/features";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { FailureToastHost } from "@/shared/ui/toast/FailureToastHost";
 import { Tooltip } from "@/shared/ui/Tooltip";
@@ -75,7 +76,7 @@ export function AppShell() {
 	useShortcut("go-browser", () => goTo(appRoute.browser));
 	useShortcut("go-templates", () => goTo(appRoute.templates));
 	useShortcut("go-tools", () => goTo(appRoute.tools));
-	useShortcut("go-atlas", () => goTo(appRoute.atlas));
+	useShortcut("go-atlas", () => goTo(appRoute.atlas), codeAtlasEnabled);
 	useShortcut("zoom-in", zoomIn);
 	useShortcut("zoom-out", zoomOut);
 	useShortcut("reset-zoom", resetZoom);

@@ -50,6 +50,7 @@ interface DetectedChoicePrompt {
 interface ActiveChoicePrompt {
 	child: ProcessHandle;
 	inputs: Map<string, string>;
+	onAnswered: () => void;
 }
 
 const ANSI_SEQUENCE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g; // NOSONAR: ESC and BEL are the sequence being stripped
@@ -191,6 +192,7 @@ export class CommandRunner {
 
 		void prompt.child.write(input).catch(() => undefined);
 		this.activeChoicePrompts.delete(promptId);
+		prompt.onAnswered();
 		return true;
 	}
 
@@ -239,6 +241,11 @@ export class CommandRunner {
 				this.activeChoicePrompts.set(promptId, {
 					child,
 					inputs: new Map(detected.options.map((option) => [option.id, option.input])),
+					// The same question printed after this is a new one.
+					onAnswered: () => {
+						promptBuffer = "";
+						emittedPromptSignatures.clear();
+					},
 				});
 				this.emitChoicePrompt({
 					id: promptId,
@@ -272,9 +279,7 @@ export class CommandRunner {
 					id: commandId,
 					timestamp: new Date().toISOString(),
 					stream: success ? "system" : "stderr",
-					message: success
-						? "Command finished successfully."
-						: `Command exited with code ${String(exitCode)}.`,
+					message: success ? "Command finished successfully." : `Command exited with code ${String(exitCode)}.`,
 				});
 
 				resolve({

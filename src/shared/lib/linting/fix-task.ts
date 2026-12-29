@@ -1,7 +1,7 @@
 import path from "@/shared/lib/path";
-
 import { createTask } from "@/shared/lib/tasks/task-store";
 import type { Task, TaskInput } from "@/shared/lib/tasks/types";
+
 import { projectRelative } from "./relative-path";
 import type { FindingReference } from "./types";
 
@@ -37,9 +37,7 @@ function fenceLanguage(filePath: string): string {
 }
 
 function spanOf({ diagnostic }: FindingReference): string {
-	return diagnostic.line === diagnostic.endLine
-		? `${diagnostic.line}`
-		: `${diagnostic.line}-${diagnostic.endLine}`;
+	return diagnostic.line === diagnostic.endLine ? `${diagnostic.line}` : `${diagnostic.line}-${diagnostic.endLine}`;
 }
 
 const ruleOf = ({ diagnostic }: FindingReference) => diagnostic.code ?? diagnostic.rule;
@@ -48,9 +46,7 @@ const ruleOf = ({ diagnostic }: FindingReference) => diagnostic.code ?? diagnost
 function nameFor(findings: FindingReference[], projectPath: string): string {
 	const files = new Set(findings.map((finding) => finding.filePath));
 	const where =
-		files.size === 1
-			? `in ${projectRelative(projectPath, findings[0].filePath)}`
-			: `across ${files.size} files`;
+		files.size === 1 ? `in ${projectRelative(projectPath, findings[0].filePath)}` : `across ${files.size} files`;
 
 	return findings.length === 1
 		? `Fix ${ruleOf(findings[0])} ${where}`
@@ -68,14 +64,9 @@ function engineOf(findings: FindingReference[]): string {
 	return sources.size === 1 ? (ENGINE_NAME[[...sources][0]] ?? "Code quality") : "Code quality";
 }
 
-function descriptionFor(
-	findings: FindingReference[],
-	projectPath: string,
-	label: string | null,
-): string {
+function descriptionFor(findings: FindingReference[], projectPath: string, label: string | null): string {
 	const files = new Set(findings.map((finding) => finding.filePath));
-	const where =
-		files.size === 1 ? projectRelative(projectPath, findings[0].filePath) : `${files.size} files`;
+	const where = files.size === 1 ? projectRelative(projectPath, findings[0].filePath) : `${files.size} files`;
 
 	return [
 		`${engineOf(findings)} reported ${findings.length} ${findings.length === 1 ? "finding" : "findings"} in ${where}.`,
@@ -119,7 +110,8 @@ function snippetsSection(findings: FindingReference[], projectPath: string): str
 	let dropped = 0;
 
 	for (const finding of findings) {
-		const fence = "```";
+		const longestInside = Math.max(0, ...(finding.snippet.match(/`{3,}/g) ?? []).map((ticks) => ticks.length));
+		const fence = "`".repeat(Math.max(3, longestInside + 1));
 		const block = [
 			`${projectRelative(projectPath, finding.filePath)}:${spanOf(finding)} (${ruleOf(finding)}), shown from line ${finding.snippetStartLine}:`,
 			`${fence}${fenceLanguage(finding.filePath)}`,
@@ -171,9 +163,7 @@ export function describeFixTask({
 		name: label ? `${label} · ${nameFor(findings, projectPath)}` : nameFor(findings, projectPath),
 		description: descriptionFor(findings, projectPath, label),
 		requirements: requirementsFor(findings, projectPath),
-		notes: [...rulesSection(findings), ...snippetsSection(findings, projectPath)]
-			.join("\n")
-			.trimEnd(),
+		notes: [...rulesSection(findings), ...snippetsSection(findings, projectPath)].join("\n").trimEnd(),
 		presetId,
 		priority: "normal",
 		deadline: null,

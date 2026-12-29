@@ -1,9 +1,4 @@
-import {
-	activeExtensionRoot,
-	type ExtensionProvider,
-	onExtensionChanged,
-	providerFor,
-} from "@/shared/lib/extensions";
+import { activeExtensionRoot, type ExtensionProvider, onExtensionChanged, providerFor } from "@/shared/lib/extensions";
 
 import type { Diagnostic, DiagnosticSource } from "../../types";
 import type { LintEngine, LintEngineRequest, LintEngineResult } from "../types";
@@ -20,7 +15,13 @@ export function lspEngine(options: LspEngineOptions): LintEngine {
 	const sessions = new Map<string, Promise<LanguageServerSession | null>>();
 
 	const dropSessions = () => {
-		sessions.forEach((session) => void session.then((started) => started?.dispose()));
+		sessions.forEach(
+			(session) =>
+				void session.then(
+					(started) => started?.dispose(),
+					() => undefined,
+				),
+		);
 		sessions.clear();
 	};
 
@@ -62,6 +63,9 @@ export function lspEngine(options: LspEngineOptions): LintEngine {
 		const session = startSession(provider, root, projectPath);
 
 		sessions.set(projectPath, session);
+		session.catch(() => {
+			if (sessions.get(projectPath) === session) sessions.delete(projectPath);
+		});
 
 		return session;
 	}
@@ -83,11 +87,7 @@ export function lspEngine(options: LspEngineOptions): LintEngine {
 		};
 	}
 
-	async function run({
-		filePath,
-		content,
-		projectPath,
-	}: LintEngineRequest): Promise<LintEngineResult | null> {
+	async function run({ filePath, content, projectPath }: LintEngineRequest): Promise<LintEngineResult | null> {
 		if (!projectPath) return null;
 
 		const session = await sessionFor(projectPath);

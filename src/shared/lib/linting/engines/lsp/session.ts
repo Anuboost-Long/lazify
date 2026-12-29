@@ -28,7 +28,7 @@ export class LanguageServerSession {
 	private rpc: RpcConnection | null = null;
 	private ready: Promise<void> | null = null;
 	private readonly openDocuments = new Map<string, number>();
-	private readonly waiting = new Map<string, (found: LspDiagnostic[]) => void>();
+	private readonly waiting = new Map<string, Set<(found: LspDiagnostic[]) => void>>();
 	private idleTimer: ReturnType<typeof setTimeout> | null = null;
 	private served = false;
 
@@ -89,10 +89,10 @@ export class LanguageServerSession {
 
 			if (!payload.uri) return;
 
-			this.waiting.get(payload.uri)?.(payload.diagnostics ?? []);
+			this.answer(payload.uri, payload.diagnostics ?? []);
 		});
 
-		await rpc.request("initialize", {
+		const initialized = rpc.request("initialize", {
 			processId: null,
 			rootUri: folderUri,
 			workspaceFolders: [{ uri: folderUri, name: path.basename(this.projectPath) }],
@@ -110,6 +110,7 @@ export class LanguageServerSession {
 			},
 			initializationOptions: await this.provider.initializationOptions(this.projectPath),
 		});
+		await this.whileStarting(child, initialized);
 
 		rpc.notify("initialized", {});
 		rpc.notify("workspace/didChangeConfiguration", {
@@ -117,13 +118,37 @@ export class LanguageServerSession {
 		});
 	}
 
+	/** A server that quits or hangs before it is ready would otherwise be waited on forever. */
+	private async whileStarting(child: LanguageServerProcess, initialized: Promise<unknown>) {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		try {
+			await Promise.race([
+				initialized,
+				child.exited.then(() => {
+					throw new Error("The language server stopped while it was starting.");
+				}),
+				new Promise((_resolve, reject) => {
+					timer = setTimeout(() => reject(new Error("The language server didn't answer.")), this.firstResultTimeoutMs);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	private answer(uri: string, found: LspDiagnostic[]) {
+		const waiting = this.waiting.get(uri);
+		this.waiting.delete(uri);
+		waiting?.forEach((resolve) => resolve(found));
+	}
+
 	private reset() {
 		this.child = null;
 		this.rpc = null;
 		this.ready = null;
 		this.openDocuments.clear();
-		this.waiting.forEach((resolve) => resolve([]));
-		this.waiting.clear();
+		for (const uri of [...this.waiting.keys()]) this.answer(uri, []);
 	}
 
 	private touch() {
@@ -137,10 +162,13 @@ export class LanguageServerSession {
 
 		if (!languageId) return null;
 
-		this.ready ??= this.start().catch((error: unknown) => {
-			this.dispose();
-			throw error;
-		});
+		if (!this.ready) {
+			const ready: Promise<void> = this.start().catch((error: unknown) => {
+				if (this.ready === ready) this.dispose();
+				throw error;
+			});
+			this.ready = ready;
+		}
 		await this.ready;
 		this.touch();
 
@@ -153,16 +181,17 @@ export class LanguageServerSession {
 		const timeout = this.served ? this.resultTimeoutMs : this.firstResultTimeoutMs;
 
 		const settled = new Promise<LspDiagnostic[] | null>((resolve) => {
+			const waiting = this.waiting.get(uri) ?? new Set();
+			const settle = (found: LspDiagnostic[]) => {
+				clearTimeout(timer);
+				resolve(found);
+			};
 			const timer = setTimeout(() => {
-				this.waiting.delete(uri);
+				waiting.delete(settle);
 				resolve(null);
 			}, timeout);
 
-			this.waiting.set(uri, (found) => {
-				clearTimeout(timer);
-				this.waiting.delete(uri);
-				resolve(found);
-			});
+			this.waiting.set(uri, waiting.add(settle));
 		});
 
 		if (this.openDocuments.has(uri)) {

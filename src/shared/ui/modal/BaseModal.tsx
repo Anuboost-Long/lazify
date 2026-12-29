@@ -1,9 +1,15 @@
 import clsx from "clsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
+
+import { useDialogFocus } from "./use-dialog-focus";
+import { useEscapeLayer } from "./use-escape-layer";
+
+let openDialogs = 0;
+let overflowBefore = "";
 
 interface BaseModalProps {
 	open: boolean;
@@ -29,6 +35,9 @@ export function BaseModal({
 	const { t } = useTranslation();
 	const [mounted, setMounted] = useState(false);
 	const [shown, setShown] = useState(false);
+	const dialog = useRef<HTMLDivElement>(null);
+	useDialogFocus(open, dialog, mounted);
+	useEscapeLayer(open, cancellable ? onClose : undefined);
 
 	useEffect(() => {
 		setMounted(true);
@@ -46,35 +55,21 @@ export function BaseModal({
 	}, [mounted, open]);
 
 	useEffect(() => {
-		if (!mounted) {
+		if (!open) {
 			return;
 		}
 
-		const previousOverflow = document.body.style.overflow;
-		document.body.style.overflow = open ? "hidden" : previousOverflow || "auto";
-
-		return () => {
-			document.body.style.overflow = previousOverflow;
-		};
-	}, [mounted, open]);
-
-	useEffect(() => {
-		if (!open || !onClose || !cancellable) {
-			return;
+		if (openDialogs === 0) {
+			overflowBefore = document.body.style.overflow;
+			document.body.style.overflow = "hidden";
 		}
-
-		const handleKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") {
-				onClose();
-			}
-		};
-
-		globalThis.addEventListener("keydown", handleKeyDown);
+		openDialogs += 1;
 
 		return () => {
-			globalThis.removeEventListener("keydown", handleKeyDown);
+			openDialogs -= 1;
+			if (openDialogs === 0) document.body.style.overflow = overflowBefore;
 		};
-	}, [cancellable, onClose, open]);
+	}, [open]);
 
 	if (!mounted) {
 		return null;
@@ -82,7 +77,13 @@ export function BaseModal({
 
 	return createPortal(
 		<div
-			className={clsx("fixed inset-0 z-50", open ? "pointer-events-auto" : "pointer-events-none", overlayClassName)}
+			ref={dialog}
+			tabIndex={-1}
+			className={clsx(
+				"fixed inset-0 z-50 outline-hidden",
+				open ? "pointer-events-auto" : "pointer-events-none",
+				overlayClassName,
+			)}
 			aria-hidden={!open}
 			{...(!open && { inert: true })}
 		>
@@ -92,14 +93,14 @@ export function BaseModal({
 					aria-label={t(translation.GlobalTerm.CloseModal)}
 					onClick={onClose}
 					className={clsx(
-						"absolute inset-0 h-full w-full bg-[#04111a]/68 backdrop-blur-[2px] transition-opacity duration-300 ease-out",
+						"absolute inset-0 h-full w-full bg-black/45 motion-safe:transition-opacity motion-safe:duration-150 ease-out",
 						shown ? "opacity-100" : "opacity-0",
 					)}
 				/>
 			) : (
 				<div
 					className={clsx(
-						"absolute inset-0 bg-[#04111a]/68 backdrop-blur-[2px] transition-opacity duration-300 ease-out",
+						"absolute inset-0 bg-black/45 motion-safe:transition-opacity motion-safe:duration-150 ease-out",
 						shown ? "opacity-100" : "opacity-0",
 					)}
 				/>
@@ -111,8 +112,8 @@ export function BaseModal({
 			>
 				<div
 					className={clsx(
-						"transition-[opacity,transform] duration-300 ease-out",
-						shown ? "translate-y-0 opacity-100 delay-150" : "translate-y-3 opacity-0 delay-0",
+						"min-w-0 max-w-full motion-safe:transition-opacity motion-safe:duration-150 ease-out",
+						shown ? "opacity-100" : "opacity-0",
 					)}
 				>
 					{children}

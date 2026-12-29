@@ -1,4 +1,5 @@
 import { translation } from "@/i18n/translation";
+import { codeAtlasEnabled } from "@/shared/lib/features";
 import type { ShortcutId } from "@/shared/lib/shortcuts";
 import type { UiIconName } from "@/shared/ui/icons/UiIcon";
 
@@ -18,7 +19,7 @@ export interface AppPageLink {
 	macOnly?: boolean;
 }
 
-export const appSidebarPages: AppPageLink[] = [
+const pages: AppPageLink[] = [
 	{
 		id: "home",
 		path: appRoute.home,
@@ -92,3 +93,5 @@ export const appSidebarPages: AppPageLink[] = [
 		shortcut: "go-tools",
 	},
 ];
+
+export const appSidebarPages = pages.filter((page) => page.id !== "atlas" || codeAtlasEnabled);

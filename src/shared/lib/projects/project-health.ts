@@ -1,3 +1,4 @@
+import { errorMessage } from "@/platform/error-message";
 import { execFile } from "@/platform/exec";
 import type { NpmAuditResult, NpmOutdatedResult } from "@/shared/types/packages";
 
@@ -41,7 +42,7 @@ export async function getNpmOutdated(projectPath: string): Promise<NpmOutdatedRe
 
 		return { packages: parsed as NpmOutdatedResult["packages"] };
 	} catch (err) {
-		return { packages: {}, error: err instanceof Error ? err.message : String(err) };
+		return { packages: {}, error: errorMessage(err) };
 	}
 }
 
@@ -68,7 +69,7 @@ export async function getNpmAudit(projectPath: string): Promise<NpmAuditResult> 
 				vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 },
 				dependencies: { prod: 0, dev: 0, optional: 0, peer: 0, peerOptional: 0, total: 0 },
 			},
-			error: err instanceof Error ? err.message : String(err),
+			error: errorMessage(err),
 		};
 	}
 }

@@ -13,6 +13,8 @@ export interface SessionPort {
 
 export interface PtySession {
 	runId: string;
+	/** The agent's own conversation, once known. */
+	sessionId?: string;
 	scriptName: string;
 	projectPath: string;
 	projectName: string;

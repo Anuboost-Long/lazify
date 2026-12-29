@@ -4,6 +4,8 @@ let files: Record<string, string> = {};
 let pageZoom = 1;
 let assertion: string | null = null;
 let assertionCalls: string[] = [];
+let refuseAssertion = false;
+let refuseSave = false;
 
 vi.mock("@chain/sdk", () => ({
 	desktop: {
@@ -15,6 +17,7 @@ vi.mock("@chain/sdk", () => ({
 		},
 		keepAwake: {
 			start: async (reason: string) => {
+				if (refuseAssertion) throw { code: "NATIVE_FAILURE", message: "refused" };
 				assertion = reason;
 				assertionCalls.push("start");
 			},
@@ -30,6 +33,7 @@ vi.mock("@/platform/folders", () => ({
 	appDataPath: async () => "/app",
 	readTextFile: async (path: string) => files[path] ?? null,
 	writeTextFile: async (path: string, text: string) => {
+		if (refuseSave) throw { code: "PERMISSION_DENIED", message: "refused" };
 		files[path] = text;
 	},
 }));
@@ -41,6 +45,8 @@ beforeEach(() => {
 	pageZoom = 1;
 	assertion = null;
 	assertionCalls = [];
+	refuseAssertion = false;
+	refuseSave = false;
 	vi.resetModules();
 });
 
@@ -142,5 +148,48 @@ describe("keep awake", () => {
 		await keepAwake.setKeepAwake(true);
 		expect(assertion).not.toBeNull();
 		expect(JSON.parse(files["/app/keep-awake.json"])).toEqual({ enabled: true });
+	});
+});
+
+describe("when things go wrong", () => {
+	it("counts every quick zoom press", async () => {
+		const zoom = await import("@/platform/zoom");
+
+		await Promise.all([zoom.stepZoom(1), zoom.stepZoom(1), zoom.stepZoom(1)]);
+
+		expect(pageZoom).toBe(1.5);
+	});
+
+	it("keeps stepping when the zoom can't be saved", async () => {
+		const zoom = await import("@/platform/zoom");
+		refuseSave = true;
+
+		expect(await zoom.stepZoom(1)).toBe(1.1);
+		expect(await zoom.stepZoom(1)).toBe(1.25);
+	});
+
+	it("tries to hold the Mac awake again after macOS refused once", async () => {
+		const keepAwake = await import("@/platform/keep-awake");
+		refuseAssertion = true;
+		keepAwake.setAgentBusy("run-1", true);
+		await settle();
+
+		refuseAssertion = false;
+		keepAwake.setAgentBusy("run-2", true);
+		await settle();
+
+		expect(assertion).toBe("Lazify: an agent is working");
+	});
+
+	it("obeys the switch when it is turned off while the saved setting is still being read", async () => {
+		const keepAwake = await import("@/platform/keep-awake");
+
+		keepAwake.setAgentBusy("run-1", true);
+		await keepAwake.setKeepAwake(false);
+		await settle();
+		keepAwake.setAgentBusy("run-2", true);
+		await settle();
+
+		expect(assertion).toBeNull();
 	});
 });

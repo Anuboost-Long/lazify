@@ -2,6 +2,7 @@ import { Provider } from "jotai";
 import React from "react";
 import ReactDOM from "react-dom/client";
 
+import { startResponseCleanup } from "@/platform/api-studio";
 import { lazify } from "@/platform/lazify";
 import { applyStoredZoom } from "@/platform/zoom";
 import { installGlobalErrorLogging } from "@/shared/lib/diagnostics/global-errors";
@@ -42,5 +43,6 @@ requestAnimationFrame(() => {
 		// The first spawn also resolves the login-shell PATH (~1s) — pay it here,
 		// not when the user opens their first agent.
 		void lazify.listAgents().catch(() => undefined);
+		startResponseCleanup();
 	});
 });

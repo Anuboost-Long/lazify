@@ -31,10 +31,7 @@ export interface ProjectSearch {
 	collapsedPaths: ReadonlySet<string>;
 	allCollapsed: boolean;
 	setQuery: (value: string) => void;
-	setOption: <TKey extends keyof ProjectSearchOptions>(
-		key: TKey,
-		value: ProjectSearchOptions[TKey],
-	) => void;
+	setOption: <TKey extends keyof ProjectSearchOptions>(key: TKey, value: ProjectSearchOptions[TKey]) => void;
 	toggleCollapsed: (relativePath: string) => void;
 	toggleAllCollapsed: () => void;
 	clear: () => void;
@@ -57,8 +54,10 @@ export function useProjectSearch(projectPath: string): ProjectSearch {
 	}, [projectPath]);
 
 	useEffect(() => {
+		// Whatever is still being searched for is no longer what was asked.
+		requestIdRef.current += 1;
+
 		if (query.length === 0) {
-			requestIdRef.current += 1;
 			setResult(EMPTY_RESULT);
 			setSearching(false);
 			return;
@@ -117,9 +116,7 @@ export function useProjectSearch(projectPath: string): ProjectSearch {
 	const toggleAllCollapsed = useCallback(
 		() =>
 			setCollapsedPaths((current) =>
-				current.size >= result.files.length
-					? new Set()
-					: new Set(result.files.map((file) => file.relativePath)),
+				current.size >= result.files.length ? new Set() : new Set(result.files.map((file) => file.relativePath)),
 			),
 		[result.files],
 	);

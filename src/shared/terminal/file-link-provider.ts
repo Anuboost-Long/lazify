@@ -1,4 +1,4 @@
-import type { ILink, Terminal } from "@xterm/xterm";
+import type { IBufferLine, ILink, Terminal } from "@xterm/xterm";
 
 export interface FileLinkHandlers {
 	resolve?: (printedPath: string) => Promise<string | null>;
@@ -65,6 +65,27 @@ export function fileCandidates(printed: string): FileCandidate[] {
 }
 
 /**
+ * A line's text, with the first and last cell each character is drawn in. The two
+ * counts differ: a Chinese character fills two cells, and Khmer marks share one.
+ */
+function readCells(line: IBufferLine) {
+	const cells: { first: number; last: number }[] = [];
+	let text = "";
+
+	for (let x = 0; x < line.length; x += 1) {
+		const cell = line.getCell(x);
+		const width = cell?.getWidth() ?? 0;
+		if (!cell || width === 0) continue;
+
+		const chars = cell.getChars() || " ";
+		text += chars;
+		for (let unit = 0; unit < chars.length; unit += 1) cells.push({ first: x, last: x + width - 1 });
+	}
+
+	return { text, cells };
+}
+
+/**
  * Paths in the output are clickable, the way they are in an IDE terminal. Only
  * what resolves is drawn as a link, so prose that happens to look path-shaped
  * stays plain text.
@@ -85,7 +106,8 @@ export function registerFileLinks(term: Terminal, handlers: FileLinkHandlers) {
 				return;
 			}
 
-			const candidates = fileCandidates(bufferLine.translateToString(true));
+			const { text, cells } = readCells(bufferLine);
+			const candidates = fileCandidates(text);
 
 			if (candidates.length === 0) {
 				callback(undefined);
@@ -94,17 +116,15 @@ export function registerFileLinks(term: Terminal, handlers: FileLinkHandlers) {
 
 			void Promise.all(
 				candidates.map(async (candidate): Promise<ILink | null> => {
-					const absolutePath = await resolve(candidate.filePath);
+					const absolutePath = await resolve(candidate.filePath).catch(() => null);
 
 					if (!absolutePath) return null;
 
 					// xterm ranges are 1-based and inclusive on both ends.
-					const startX = candidate.index + 1;
-
 					return {
 						range: {
-							start: { x: startX, y: bufferLineNumber },
-							end: { x: startX + candidate.text.length - 1, y: bufferLineNumber },
+							start: { x: cells[candidate.index].first + 1, y: bufferLineNumber },
+							end: { x: cells[candidate.index + candidate.text.length - 1].last + 1, y: bufferLineNumber },
 						},
 						text: candidate.text,
 						activate: () => handlers.open?.(absolutePath, candidate.line),

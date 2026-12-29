@@ -1,3 +1,5 @@
+import { errorMessage } from "@/platform/error-message";
+
 import { installExtension } from "./manager";
 import { refreshWrittenManifests } from "./project-manifest";
 import { providerFor } from "./providers";
@@ -18,8 +20,7 @@ import type { InstallJob, InstallStage } from "./types";
 
 const RUNNING = new Set<InstallStage>(["queued", "downloading", "unpacking"]);
 
-export const isInstalling = (job: InstallJob | null | undefined): boolean =>
-	Boolean(job && RUNNING.has(job.stage));
+export const isInstalling = (job: InstallJob | null | undefined): boolean => Boolean(job && RUNNING.has(job.stage));
 
 const jobs = new Map<string, InstallJob>();
 const listeners = new Set<(job: InstallJob) => void>();
@@ -117,7 +118,7 @@ async function startInstall(id: string): Promise<InstallJob> {
 			publish({
 				...(jobs.get(id) as InstallJob),
 				stage: "failed",
-				error: cause instanceof Error ? cause.message : String(cause),
+				error: errorMessage(cause),
 			});
 		});
 

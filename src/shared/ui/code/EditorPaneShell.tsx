@@ -18,7 +18,7 @@ interface EditorPaneShellProps {
 	 */
 	tabs?: ReactNode;
 	/**
-	 * "card" is the standalone pane: own border, radius, shadow, fixed height.
+	 * "card" is the standalone pane: own border, radius, fixed height.
 	 * "flush" fills a frame that already provides those — the split workbench —
 	 * and drops the inset padding so the code itself gets the room.
 	 */
@@ -49,7 +49,7 @@ export function EditorPaneShell({
 		<div
 			className={clsx(
 				"flex flex-col overflow-hidden bg-bg",
-				flush ? "h-full" : "h-176 rounded-3xl border border-border shadow-panel",
+				flush ? "h-full" : "h-176 rounded-xl border border-border",
 			)}
 		>
 			<div
@@ -63,55 +63,37 @@ export function EditorPaneShell({
 				{tabs ? (
 					<>
 						{tabs}
-						{/* Alongside tabs the badge drops its pill chrome — the width it
-                was spending on a border belongs to the actions instead. */}
 						<div className="flex shrink-0 items-center gap-1.5 pl-2 pr-2">
 							{headerAction}
-							<PillText className="text-muted/70">{badge}</PillText>
+							<PillText title={badge}>{badge}</PillText>
 						</div>
 					</>
 				) : (
 					<>
-						<UiIcon name={icon} className="h-4 w-4 text-warning" />
+						<UiIcon name={icon} className="h-4 w-4 shrink-0 text-muted" />
 						<div className="min-w-0 flex-1">
-							<CardTitle className="truncate text-sm">{title}</CardTitle>
-							<OverlineText className="truncate text-muted">{subtitle}</OverlineText>
+							<CardTitle title={title} className="truncate text-sm!">
+								{title}
+							</CardTitle>
+							<OverlineText title={subtitle} className="truncate">
+								{subtitle}
+							</OverlineText>
 						</div>
 						{headerAction}
-						<PillText className="rounded-full border border-border bg-bg px-3 py-1 text-muted">
+						<PillText title={badge} className="max-w-1/3 truncate">
 							{badge}
 						</PillText>
 					</>
 				)}
 			</div>
 
-			<div
-				className={clsx("min-h-0 flex-1", flush ? "" : "p-5")}
-				style={
-					flush
-						? undefined
-						: {
-								background:
-									"radial-gradient(circle at top right, rgb(var(--lz-accent) / 0.06), transparent 30%), rgb(var(--lz-bg))",
-							}
-				}
-			>
-				{children}
-			</div>
+			<div className={clsx("min-h-0 flex-1", flush ? "" : "p-5")}>{children}</div>
 
 			{footer}
 		</div>
 	);
 }
 
-/**
- * The placeholder the panes show when there is nothing to display.
- *
- * In "card" chrome it is a dashed inset card, which reads correctly inside the
- * pane's own padding. In "flush" chrome the body is already full-bleed, so the
- * frame would just be a second border inside the pane — the message sits
- * directly on the surface instead.
- */
 export function EditorPaneNotice({
 	title,
 	description,
@@ -127,19 +109,13 @@ export function EditorPaneNotice({
 	const flush = chrome === "flush";
 
 	return (
-		<div
-			className={clsx(
-				"flex h-full items-center justify-center p-8 text-center",
-				!flush && "rounded-2xl border border-dashed",
-				isError
-					? clsx("bg-error/5", !flush && "border-error/25")
-					: clsx(!flush && "border-border bg-soft/30"),
-			)}
-		>
+		<div className={clsx("h-full overflow-auto text-left wrap-anywhere", flush && "p-5")}>
 			<div className="max-w-md">
-				<CardTitle className={isError ? "text-lg text-error" : "text-lg"}>{title}</CardTitle>
+				<CardTitle tone={isError ? "error" : "text"} className="text-base!">
+					{title}
+				</CardTitle>
 				{description ? (
-					<BodyText className={isError ? "mt-3 whitespace-pre-wrap text-text/70" : "mt-3 text-muted"}>
+					<BodyText tone="muted" className={clsx("mt-1", isError && "whitespace-pre-wrap")}>
 						{description}
 					</BodyText>
 				) : null}

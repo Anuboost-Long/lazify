@@ -24,15 +24,25 @@ let enabled: boolean | null = null;
 let holding = false;
 
 async function sync() {
-	enabled ??= await keepAwake();
+	if (enabled === null) {
+		const saved = await keepAwake();
+		// The switch may have been used while that was read.
+		enabled ??= saved;
+	}
 	const shouldHold = enabled && busyRuns.size > 0;
 
 	if (shouldHold && !holding) {
 		holding = true;
-		await desktop.keepAwake.start(REASON);
+		await desktop.keepAwake.start(REASON).catch((error: unknown) => {
+			holding = false;
+			throw error;
+		});
 	} else if (!shouldHold && holding) {
 		holding = false;
-		await desktop.keepAwake.stop();
+		await desktop.keepAwake.stop().catch((error: unknown) => {
+			holding = true;
+			throw error;
+		});
 	}
 }
 

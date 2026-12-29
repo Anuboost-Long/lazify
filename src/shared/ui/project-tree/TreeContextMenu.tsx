@@ -100,16 +100,13 @@ export function TreeContextMenu({
 	 * these viewport coordinates against the panel instead of the window.
 	 */
 	return createPortal(
-		<div
-			className="fixed z-60 min-w-42 rounded-2xl border border-border bg-soft p-2 shadow-panel"
-			style={{ left, top }}
-		>
+		<div className="fixed z-60 min-w-42 rounded-xl border border-border bg-soft p-2 shadow-lg" style={{ left, top }}>
 			{menuItems.map((item) => (
 				<button
 					key={item.key}
 					type="button"
 					onClick={item.onClick}
-					className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm text-text transition-colors hover:bg-accent/10 hover:text-accent"
+					className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent text-sm text-text transition-colors hover:bg-accent/10 hover:text-accent"
 				>
 					{t(item.label)}
 					{item.hint ? (

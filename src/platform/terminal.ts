@@ -55,6 +55,33 @@ const emitStatus = (event: ScriptStatusEvent) => {
 
 const scriptNameOf = (session: TerminalSession) => session.metadata.scriptName ?? session.label;
 
+/** Sessions a "running" status has been sent for, or that were already there when the page loaded. */
+const announced = new Set<string>();
+/** Exits that arrived before their session's start was answered, held until it is. */
+const earlyExits = new Map<string, number | null>();
+let unansweredStarts = 0;
+
+function handleExit(sessionId: string, code: number | null) {
+	if (unansweredStarts > 0 && !announced.has(sessionId)) {
+		earlyExits.set(sessionId, code);
+		return;
+	}
+
+	announced.delete(sessionId);
+	void forgetExited(sessionId, code);
+}
+
+function announceStart(sessionId: string, scriptName: string) {
+	announced.add(sessionId);
+	emitStatus({ runId: runIdOf(sessionId), scriptName, status: "running", exitCode: null });
+
+	const code = earlyExits.get(sessionId);
+	if (code === undefined) return;
+
+	earlyExits.delete(sessionId);
+	handleExit(sessionId, code);
+}
+
 async function forgetExited(sessionId: string, code: number | null) {
 	const session = (await desktop.terminal.list()).find((candidate) => candidate.id === sessionId);
 
@@ -71,14 +98,22 @@ async function forgetExited(sessionId: string, code: number | null) {
 }
 
 let tracking: Promise<void> | null = null;
+let listeningForExits = false;
 
 function trackExits() {
 	tracking ??= (async () => {
-		desktop.terminal.onExit((sessionId, exit) => void forgetExited(sessionId, exit.code));
+		if (!listeningForExits) {
+			desktop.terminal.onExit((sessionId, exit) => handleExit(sessionId, exit.code));
+			listeningForExits = true;
+		}
 
 		const sessions = await desktop.terminal.list();
+		for (const session of sessions) if (!session.exit) announced.add(session.id);
 		await Promise.all(sessions.filter((session) => session.exit).map((session) => desktop.terminal.remove(session.id)));
-	})();
+	})().catch((error: unknown) => {
+		tracking = null;
+		throw error;
+	});
 
 	return tracking;
 }
@@ -99,7 +134,8 @@ export async function startPty({
 
 	// Redeem session-only options after asynchronous setup, immediately before dispatch.
 	const extra = beforeStart?.();
-	const session = await desktop.terminal.start({
+	unansweredStarts += 1;
+	const starting = desktop.terminal.start({
 		command,
 		args: extra ? [...args, ...extra.args] : args,
 		cwd,
@@ -109,10 +145,12 @@ export async function startPty({
 		label: scriptName,
 		metadata: { ...tags, scriptName, projectPath },
 	});
-	const runId = runIdOf(session.id);
+	const session = await starting.finally(() => {
+		unansweredStarts -= 1;
+	});
 
-	emitStatus({ runId, scriptName, status: "running", exitCode: null });
-	return runId;
+	announceStart(session.id, scriptName);
+	return runIdOf(session.id);
 }
 
 export async function listPtySessions(): Promise<PtySessionInfo[]> {
@@ -154,8 +192,16 @@ export async function ptyBacklog(runId: string): Promise<PtyBacklog> {
 	}
 }
 
+const unfinishedWrites = new Map<string, Promise<void>>();
+
+/** One write at a time per terminal: Chain runs them on separate threads, which could swap two keystrokes. */
 export function ptyWrite(runId: string, data: string): void {
-	desktop.terminal.write(sessionIdOf(runId), data).catch(() => undefined);
+	const write = () => desktop.terminal.write(sessionIdOf(runId), data).catch(() => undefined);
+	const writing = (unfinishedWrites.get(runId)?.then(write) ?? write()).then(() => {
+		if (unfinishedWrites.get(runId) === writing) unfinishedWrites.delete(runId);
+	});
+
+	unfinishedWrites.set(runId, writing);
 }
 
 export function ptyResize(runId: string, cols: number, rows: number): void {
@@ -164,7 +210,12 @@ export function ptyResize(runId: string, cols: number, rows: number): void {
 
 export async function killPty(runId: string): Promise<void> {
 	// stopScript announces removal only after the SDK confirms termination.
-	await desktop.terminal.kill(sessionIdOf(runId));
+	try {
+		await desktop.terminal.kill(sessionIdOf(runId));
+	} catch (error) {
+		// Forgotten once it exits, so a run that ended on its own is already stopped.
+		if (!isNotFound(error)) throw error;
+	}
 }
 
 export function onPtyData(callback: (event: PtyDataEvent) => void): () => void {
@@ -172,7 +223,7 @@ export function onPtyData(callback: (event: PtyDataEvent) => void): () => void {
 }
 
 export function onScriptStatus(callback: (event: ScriptStatusEvent) => void): () => void {
-	void trackExits();
+	trackExits().catch(() => undefined);
 	statusListeners.add(callback);
 
 	return () => {

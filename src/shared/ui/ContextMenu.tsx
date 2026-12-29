@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 
 import { useCoverGuests } from "@/shared/ui/GuestView";
 import UiIcon, { type UiIconName } from "@/shared/ui/icons/UiIcon";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
 
 export interface ContextMenuItem {
 	key: string;
@@ -30,22 +31,15 @@ const EDGE_GAP = 12;
 export function ContextMenu({ position, items, onClose, container }: Readonly<ContextMenuProps>) {
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	useCoverGuests(position !== null, menuRef);
+	useEscapeLayer(position !== null && items.length > 0, onClose);
 
 	useEffect(() => {
 		if (!position) return;
 
-		const dismiss = (event: KeyboardEvent) => {
-			if (event.key === "Escape") onClose();
-		};
-
-		globalThis.addEventListener("keydown", dismiss);
 		// A click in a page beside the menu never reaches the backdrop, only takes this window's focus.
 		globalThis.addEventListener("blur", onClose);
 
-		return () => {
-			globalThis.removeEventListener("keydown", dismiss);
-			globalThis.removeEventListener("blur", onClose);
-		};
+		return () => globalThis.removeEventListener("blur", onClose);
 	}, [position, onClose]);
 
 	if (!position || items.length === 0) return null;

@@ -245,6 +245,7 @@ export interface LazifyApi {
 	selectDmgDestination: (suggestedPath: string) => Promise<string | null>;
 	inspectAppBundle: (appPath: string) => Promise<AppBundleInfo>;
 	defaultDmgPath: (appPath: string, suggestedFileName: string) => Promise<string>;
+	dmgExists: (outputPath: string) => Promise<boolean>;
 	selectDmgImage: (kind: "background" | "icon") => Promise<string | null>;
 	dmgImagePreview: (imagePath: string, maxPixels?: number) => Promise<string | null>;
 	compileDmg: (
@@ -424,6 +425,7 @@ export interface LazifyApi {
 	completeAgentTaskRuns: (agentRunId: string) => Promise<number>;
 	listTemplates: () => Promise<TemplateDefinition[]>;
 	listImportedTemplates: () => Promise<ImportedTemplateOption[]>;
+	listDamagedTemplates: () => Promise<string[]>;
 	getImportedTemplate: (templateId: string) => Promise<ImportedTemplateSnapshot>;
 	updateImportedTemplate: (
 		templateId: string,
@@ -443,6 +445,7 @@ export interface LazifyApi {
 	quitAndInstallUpdate: () => Promise<void>;
 	onUpdateStateChanged: (callback: (state: UpdateState) => void) => () => void;
 	createProject: (payload: CreateProjectPayload) => Promise<WorkflowResult>;
+	projectFolderExists: (baseDirectory: string, name: string) => Promise<boolean>;
 	installPackage: (payload: InstallPackagePayload) => Promise<WorkflowResult>;
 	onWorkflowProgress: (callback: (event: WorkflowProgressEvent) => void) => () => void;
 }

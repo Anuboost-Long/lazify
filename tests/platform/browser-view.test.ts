@@ -13,6 +13,7 @@ vi.mock("@chain/sdk", () => ({
 	desktop: {
 		browserView: {
 			create,
+			state: async () => state({}),
 			close: vi.fn(async () => undefined),
 			answer,
 			onState: (listener: never) => (listeners.state = listener),
@@ -72,7 +73,15 @@ const request = (url: string, patch: Partial<BrowserViewNavigationRequest> = {})
 async function opened(session: "browser" | "preview", url = "https://example.com/") {
 	const guest = openGuest(session, url, BOUNDS, true);
 	const events: string[] = [];
-	for (const type of ["dom-ready", "did-start-loading", "did-stop-loading", "did-navigate", "page-title-updated", "did-fail-load", "crashed"]) {
+	for (const type of [
+		"dom-ready",
+		"did-start-loading",
+		"did-stop-loading",
+		"did-navigate",
+		"page-title-updated",
+		"did-fail-load",
+		"crashed",
+	]) {
 		guest.addEventListener(type, () => events.push(type));
 	}
 	await vi.waitFor(() => expect(events).toContain("dom-ready"));
@@ -94,11 +103,23 @@ describe("a guest's events", () => {
 
 		listeners.state(state({ url: "https://example.com/next", loading: true }) as never);
 		listeners.state(state({ url: "https://example.com/next", loading: true, title: "Next" }) as never);
-		listeners.state(state({ url: "https://example.com/next", loading: false, title: "Next", canGoBack: true }) as never);
+		listeners.state(
+			state({ url: "https://example.com/next", loading: false, title: "Next", canGoBack: true }) as never,
+		);
 
 		expect(events).toEqual(["did-start-loading", "page-title-updated", "did-navigate", "did-stop-loading"]);
 		expect(guest.getURL()).toBe("https://example.com/next");
 		expect(guest.canGoBack()).toBe(true);
+	});
+
+	it("says the first load has started, and ends one that finished before the view was known", async () => {
+		const guest = openGuest("browser", "https://example.com/", BOUNDS, true);
+		const events: string[] = [];
+		for (const type of ["dom-ready", "did-start-loading", "did-stop-loading"]) {
+			guest.addEventListener(type, () => events.push(type));
+		}
+
+		await vi.waitFor(() => expect(events).toEqual(["dom-ready", "did-start-loading", "did-stop-loading"]));
 	});
 
 	it("reports an in-page navigation, which never loads", async () => {
@@ -114,9 +135,21 @@ describe("a guest's events", () => {
 		const failures: Event[] = [];
 		guest.addEventListener("did-fail-load", (event) => failures.push(event));
 
-		listeners.failed({ id: "view-1", url: "https://nope.invalid/", reason: "host-not-found", description: "not found", nativeCode: -1003, nativeDomain: "NSURLErrorDomain" } as never);
+		listeners.failed({
+			id: "view-1",
+			url: "https://nope.invalid/",
+			reason: "host-not-found",
+			description: "not found",
+			nativeCode: -1003,
+			nativeDomain: "NSURLErrorDomain",
+		} as never);
 
-		expect(failures[0]).toMatchObject({ reason: "host-not-found", errorCode: -1003, validatedURL: "https://nope.invalid/", isMainFrame: true });
+		expect(failures[0]).toMatchObject({
+			reason: "host-not-found",
+			errorCode: -1003,
+			validatedURL: "https://nope.invalid/",
+			isMainFrame: true,
+		});
 	});
 
 	it("stays on a failed address, as Chromium's error page did, and retries it", async () => {
@@ -126,7 +159,14 @@ describe("a guest's events", () => {
 		const { guest, events } = await opened("browser");
 
 		listeners.state(state({ url: "https://nope.invalid/", loading: true }) as never);
-		listeners.failed({ id: "view-1", url: "https://nope.invalid/", reason: "host-not-found", description: "", nativeCode: -1003, nativeDomain: "" } as never);
+		listeners.failed({
+			id: "view-1",
+			url: "https://nope.invalid/",
+			reason: "host-not-found",
+			description: "",
+			nativeCode: -1003,
+			nativeDomain: "",
+		} as never);
 		listeners.state(state({ url: "https://example.com/", loading: false }) as never);
 
 		expect(guest.getURL()).toBe("https://nope.invalid/");
@@ -152,7 +192,11 @@ describe("the browser page's policy, carried out", () => {
 
 		listeners.navigation(request("https://ads.example.net/") as never);
 		expect(answer).toHaveBeenLastCalledWith("request-1", false);
-		expect(blocked).toHaveBeenCalledWith({ url: "https://ads.example.net/", sourceUrl: "https://example.com/", kind: "redirect" });
+		expect(blocked).toHaveBeenCalledWith({
+			url: "https://ads.example.net/",
+			sourceUrl: "https://example.com/",
+			kind: "redirect",
+		});
 		stop();
 	});
 
@@ -161,7 +205,12 @@ describe("the browser page's policy, carried out", () => {
 		const opens = vi.fn();
 		const stop = onBrowserOpenTab(opens);
 
-		listeners.navigation(request("https://example.com/b", { kind: "link", modifiers: { shift: false, control: false, alt: false, meta: true } }) as never);
+		listeners.navigation(
+			request("https://example.com/b", {
+				kind: "link",
+				modifiers: { shift: false, control: false, alt: false, meta: true },
+			}) as never,
+		);
 
 		expect(answer).toHaveBeenLastCalledWith("request-1", false);
 		expect(opens).toHaveBeenCalledWith({ url: "https://example.com/b", background: true });

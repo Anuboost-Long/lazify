@@ -8,19 +8,10 @@ import type {
 } from "@/shared/types/lazify";
 import type { EditorTab } from "@/shared/ui/code/EditorTabBar";
 import type { SymbolPosition } from "@/shared/ui/code/symbol-at-point";
-import type {
-	FileContentState,
-	ProjectTreeContextMenuState,
-} from "@/shared/ui/project-tree/core/types";
-import {
-	collectDescendantFilePaths,
-	findNodeById,
-} from "@/shared/ui/project-tree/indexed-tree-utils";
-import {
-	buildPath,
-	renameNodeWithPaths,
-	updateNodeTree,
-} from "@/shared/ui/project-tree/tree-edits";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
+import type { FileContentState, ProjectTreeContextMenuState } from "@/shared/ui/project-tree/core/types";
+import { collectDescendantFilePaths, findNodeById } from "@/shared/ui/project-tree/indexed-tree-utils";
+import { buildPath, renameNodeWithPaths, updateNodeTree } from "@/shared/ui/project-tree/tree-edits";
 
 import { persistEditorTabs, readStoredEditorTabs } from "./synced-tree/editor-tabs-storage";
 import {
@@ -56,8 +47,7 @@ export function useSyncedProjectTree({
 	const [openFiles, setOpenFiles] = useState<EditorTab[]>([]);
 	const [, setIncludedFilePaths] = useState<Set<string>>(() => new Set());
 	const [fileCache, setFileCache] = useState<Record<string, FileContentState>>({});
-	const [contextMenu, setContextMenu] =
-		useState<ProjectTreeContextMenuState<ImportedProjectIndexNode> | null>(null);
+	const [contextMenu, setContextMenu] = useState<ProjectTreeContextMenuState<ImportedProjectIndexNode> | null>(null);
 	const [renamingId, setRenamingId] = useState<string | null>(null);
 	const [renameValue, setRenameValue] = useState("");
 	const [gitStatus, setGitStatus] = useState<ProjectGitStatusResult | null>(null);
@@ -69,6 +59,8 @@ export function useSyncedProjectTree({
 		line: number;
 	} | null>(null);
 	const activeRequestIdRef = useRef(0);
+	const symbolRequestRef = useRef(0);
+	useEscapeLayer(contextMenu !== null, () => setContextMenu(null));
 
 	useEffect(() => {
 		setActivePanel("explorer");
@@ -78,9 +70,7 @@ export function useSyncedProjectTree({
 		setSelectedId(null);
 
 		const stored = readStoredEditorTabs(project.projectPath);
-		const restoredTabs = (stored?.openFiles ?? []).filter((tab) =>
-			findNodeByAbsolutePath(project.tree, tab.filePath),
-		);
+		const restoredTabs = (stored?.openFiles ?? []).filter((tab) => findNodeByAbsolutePath(project.tree, tab.filePath));
 		const restoredActive =
 			stored?.activeFilePath && restoredTabs.some((tab) => tab.path === stored.activeFilePath)
 				? stored.activeFilePath
@@ -97,6 +87,7 @@ export function useSyncedProjectTree({
 		setGitStatus(null);
 		setGitStatusLoading(false);
 		setSymbolTarget(null);
+		symbolRequestRef.current += 1;
 	}, [project]);
 
 	useEffect(() => {
@@ -136,6 +127,8 @@ export function useSyncedProjectTree({
 				if (!cancelled) {
 					setGitStatus(result);
 				}
+			} catch {
+				// The panes show what they last knew, or that there is nothing.
 			} finally {
 				if (!cancelled) {
 					setGitStatusLoading(false);
@@ -148,7 +141,7 @@ export function useSyncedProjectTree({
 		return () => {
 			cancelled = true;
 		};
-	}, [allowGitStatus, project.projectPath, gitStatusNonce]);
+	}, [allowGitStatus, project, gitStatusNonce]);
 
 	const selectedNode = useMemo(
 		() => (selectedId ? findNodeById(editableTree, selectedId) : null),
@@ -175,9 +168,7 @@ export function useSyncedProjectTree({
 		);
 	}, [editableTree, activeTab]);
 
-	const selectedFileState = activeFilePath
-		? (fileCache[activeFilePath] ?? { status: "idle", content: "" })
-		: null;
+	const selectedFileState = activeFilePath ? (fileCache[activeFilePath] ?? { status: "idle", content: "" }) : null;
 
 	useActiveFileContent({
 		activeFilePath,
@@ -266,6 +257,8 @@ export function useSyncedProjectTree({
 	};
 
 	const handleCloseOpenFile = (path: string) => {
+		// Read again when it is next opened: agents change files behind a closed tab.
+		setFileCache(({ [path]: closed, ...rest }) => rest);
 		setOpenFiles((current) => {
 			const index = current.findIndex((tab) => tab.path === path);
 			if (index === -1) return current;
@@ -288,6 +281,7 @@ export function useSyncedProjectTree({
 	const handleCloseAllOpenFiles = () => {
 		setOpenFiles([]);
 		setActiveFilePath(null);
+		setFileCache({});
 	};
 
 	const handleReorderOpenFiles = (fromPath: string, toPath: string) => {
@@ -324,16 +318,12 @@ export function useSyncedProjectTree({
 	};
 
 	const handleOpenSymbol = async (symbol: string, position?: SymbolPosition) => {
+		const request = ++symbolRequestRef.current;
 		const hit = await globalThis.lazify
-			.findSymbolDefinition(
-				project.projectPath,
-				symbol,
-				activeFileNode?.absolutePath ?? null,
-				position,
-			)
+			.findSymbolDefinition(project.projectPath, symbol, activeFileNode?.absolutePath ?? null, position)
 			.catch(() => null);
 
-		if (!hit) return;
+		if (!hit || request !== symbolRequestRef.current) return;
 
 		const node = findNodeByAbsolutePath(editableTree, hit.absolutePath);
 		if (!node) return;
@@ -374,9 +364,7 @@ export function useSyncedProjectTree({
 		});
 
 		if (parentNode) {
-			setExpandedIds((current) =>
-				current.includes(parentNode.id) ? current : [...current, parentNode.id],
-			);
+			setExpandedIds((current) => (current.includes(parentNode.id) ? current : [...current, parentNode.id]));
 		}
 
 		if (type === "file") {
@@ -457,9 +445,7 @@ export function useSyncedProjectTree({
 			return;
 		}
 
-		setEditableTree((current) =>
-			updateNodeTree(current, renamingId, (node) => renameNodeWithPaths(node, nextName)),
-		);
+		setEditableTree((current) => updateNodeTree(current, renamingId, (node) => renameNodeWithPaths(node, nextName)));
 		setRenamingId(null);
 		setRenameValue("");
 	};

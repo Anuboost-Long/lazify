@@ -159,3 +159,106 @@ describe("platform terminal", () => {
 		expect(fake.sessions.get("t2")?.exit).toBeNull();
 	});
 });
+
+describe("a terminal when things go wrong", () => {
+	it("ends as failed when the program exits before its start is answered", async () => {
+		const start = fake.api.start;
+		fake.api.start = async (options) => {
+			const session = await start(options);
+			fake.exit(session.id, { code: 127, killed: false });
+			await settle();
+			return session;
+		};
+		const terminal = await loadPage();
+		const statuses: ScriptStatusEvent[] = [];
+		terminal.onScriptStatus((event) => statuses.push(event));
+
+		const runId = await terminal.startPty(project);
+		await settle();
+
+		expect(statuses).toEqual([
+			{ runId, scriptName: "dev", status: "running", exitCode: null },
+			{ runId, scriptName: "dev", status: "error", exitCode: 127 },
+		]);
+		expect(fake.sessions.size).toBe(0);
+	});
+
+	it("still reports other exits while a start is never answered", async () => {
+		const terminal = await loadPage();
+		const statuses: ScriptStatusEvent[] = [];
+		terminal.onScriptStatus((event) => statuses.push(event));
+		const runId = await terminal.startPty(project);
+		fake.api.start = () => new Promise(() => undefined);
+		void terminal.startPty({ ...project, scriptName: "stuck" });
+		await settle();
+
+		fake.exit("t1", { code: 0, killed: false });
+		await settle();
+
+		expect(statuses.at(-1)).toEqual({ runId, scriptName: "dev", status: "done", exitCode: 0 });
+	});
+
+	it("can start a terminal after the first list of sessions failed, and reports each exit once", async () => {
+		const list = fake.api.list;
+		fake.api.list = async () => {
+			fake.api.list = list;
+			throw Object.assign(new Error("not ready"), { code: "NATIVE_FAILURE" });
+		};
+		const terminal = await loadPage();
+		const statuses: ScriptStatusEvent[] = [];
+
+		await expect(terminal.listPtySessions()).rejects.toThrow("not ready");
+		terminal.onScriptStatus((event) => statuses.push(event));
+		await terminal.startPty(project);
+		fake.exit("t1", { code: 0, killed: false });
+		await settle();
+
+		expect(statuses.map(({ status }) => status)).toEqual(["running", "done"]);
+	});
+
+	it("sends typing in the order it was typed, even when the first write is slow", async () => {
+		const terminal = await loadPage();
+		const runId = await terminal.startPty(project);
+		const write = fake.api.write;
+		let slow = true;
+		fake.api.write = async (id, data) => {
+			if (slow) {
+				slow = false;
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+			await write(id, data);
+		};
+
+		for (const key of ["l", "s", "\r"]) terminal.ptyWrite(runId, key);
+
+		await vi.waitFor(() => expect(fake.sessions.get("t1")?.input).toHaveLength(3));
+		expect(fake.sessions.get("t1")?.input).toEqual(["l", "s", "\r"]);
+	});
+
+	it("keeps sending after a write fails, and one stuck terminal doesn't hold up another", async () => {
+		const terminal = await loadPage();
+		const first = await terminal.startPty(project);
+		const second = await terminal.startPty(project);
+		const write = fake.api.write;
+		fake.api.write = (id, data) => {
+			if (data === "refused") return Promise.reject(new Error("refused"));
+			return id === "t2" ? new Promise(() => undefined) : write(id, data);
+		};
+
+		terminal.ptyWrite(second, "stuck");
+		terminal.ptyWrite(first, "refused");
+		terminal.ptyWrite(first, "ok");
+		await settle();
+
+		expect(fake.sessions.get("t1")?.input).toEqual(["ok"]);
+	});
+
+	it("treats a session that has already gone as stopped", async () => {
+		const terminal = await loadPage();
+		const runId = await terminal.startPty(project);
+		fake.exit("t1", { code: 1, killed: false });
+		await settle();
+
+		await expect(terminal.killPty(runId)).resolves.toBeUndefined();
+	});
+});

@@ -15,17 +15,12 @@ export function attachClipboardPaste(container: HTMLElement, term: Terminal) {
 	// when the clipboard has no text. Saved to disk and pasted as a path, the
 	// agent can open it with its own file-reading tools the same way it would a
 	// path the user typed.
-	const pasteFromClipboard = () => {
-		void readClipboardText().then((text) => {
-			if (text) {
-				term.paste(text);
-				return;
-			}
+	const pasteFromClipboard = async () => {
+		const text = await readClipboardText().catch(() => null);
+		const imagePath = text ? null : await saveClipboardImage().catch(() => null);
 
-			void saveClipboardImage().then((imagePath) => {
-				if (imagePath) term.paste(`"${imagePath}"`);
-			});
-		});
+		if (text) term.paste(text);
+		else if (imagePath) term.paste(`"${imagePath}"`);
 	};
 
 	const handlePasteShortcut = (event: KeyboardEvent) => {
@@ -40,7 +35,7 @@ export function attachClipboardPaste(container: HTMLElement, term: Terminal) {
 		// see them, so this has to run in the capture phase to get there first —
 		// and stop it here too, so xterm doesn't also process the key.
 		event.stopPropagation();
-		pasteFromClipboard();
+		void pasteFromClipboard();
 	};
 
 	// On macOS the app menu's Paste item takes Cmd+V before any keydown reaches
@@ -49,12 +44,12 @@ export function attachClipboardPaste(container: HTMLElement, term: Terminal) {
 	const handleNativePaste = (event: ClipboardEvent) => {
 		event.preventDefault();
 		event.stopPropagation();
-		pasteFromClipboard();
+		void pasteFromClipboard();
 	};
 
 	const handleContextMenu = (event: MouseEvent) => {
 		event.preventDefault();
-		pasteFromClipboard();
+		void pasteFromClipboard();
 	};
 
 	container.addEventListener("keydown", handlePasteShortcut, true);

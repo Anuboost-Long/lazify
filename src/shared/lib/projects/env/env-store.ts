@@ -1,12 +1,9 @@
-import fs from "@/platform/fs";
+import fs, { FsError } from "@/platform/fs";
+import { inTurn } from "@/shared/lib/in-turn";
 import path from "@/shared/lib/path";
+import type { EnvFileSummary, EnvVariablePatch, ProjectEnvFile } from "@/shared/types/env";
 
-import type {
-	EnvFileSummary,
-	EnvVariablePatch,
-	ProjectEnvFile,
-} from "@/shared/types/env";
-import { parseEnvFile, parseEnvLine, renderEnvVariable, splitLines } from "./parse-env";
+import { parseEnvFile, parseEnvLines, renderEnvVariable, splitLines } from "./parse-env";
 
 /**
  * The .env files of one project, as something a panel can list and edit.
@@ -48,14 +45,16 @@ export async function listProjectEnvFiles(projectPath: string): Promise<EnvFileS
 		entries = (await fs.readdir(projectPath, { withFileTypes: true }))
 			.filter((entry) => entry.isFile() && ENV_FILE.test(entry.name))
 			.map((entry) => entry.name);
-	} catch {
-		return [];
+	} catch (error) {
+		if (error instanceof FsError && error.code === "ENOENT") return [];
+		throw error;
 	}
 
 	const summaries = await Promise.all(
 		entries.map(async (name): Promise<EnvFileSummary> => {
 			const filePath = resolveEnvPath(projectPath, name);
-			const variables = parseEnvFile(await readText(filePath));
+			// One unreadable file stays listed; opening it says what is wrong.
+			const variables = parseEnvFile(await readText(filePath).catch(() => ""));
 
 			return {
 				name,
@@ -75,15 +74,14 @@ export async function listProjectEnvFiles(projectPath: string): Promise<EnvFileS
 	});
 }
 
-export async function readProjectEnvFile(
-	projectPath: string,
-	fileName: string,
-): Promise<ProjectEnvFile> {
+export async function readProjectEnvFile(projectPath: string, fileName: string): Promise<ProjectEnvFile> {
 	const filePath = resolveEnvPath(projectPath, fileName);
 	const text = await readText(filePath);
 
 	return { name: fileName, path: filePath, variables: parseEnvFile(text) };
 }
+
+const oneEditAtATime = inTurn();
 
 /**
  * Rewrites one line, having first confirmed it is still the line the caller
@@ -91,24 +89,24 @@ export async function readProjectEnvFile(
  * underneath produces a conflict the user can refresh past instead of a silent
  * write to whatever now occupies that line number.
  */
-async function mutate(
-	projectPath: string,
-	fileName: string,
-	apply: (lines: string[]) => void,
-): Promise<ProjectEnvFile> {
-	const filePath = resolveEnvPath(projectPath, fileName);
-	const text = await readText(filePath);
-	const lines = splitLines(text);
+function mutate(projectPath: string, fileName: string, apply: (lines: string[]) => void): Promise<ProjectEnvFile> {
+	return oneEditAtATime(async () => {
+		const filePath = resolveEnvPath(projectPath, fileName);
+		const text = await readText(filePath);
+		const lines = splitLines(text);
 
-	apply(lines);
+		apply(lines);
 
-	await fs.writeFile(filePath, lines.join("\n"), "utf8");
+		await fs.writeFile(filePath, lines.join("\n"), "utf8");
 
-	return { name: fileName, path: filePath, variables: parseEnvFile(lines.join("\n")) };
+		return { name: fileName, path: filePath, variables: parseEnvLines(lines) };
+	});
 }
 
+const lineEnding = (line: string | undefined) => (line?.endsWith("\r") ? "\r" : "");
+
 function expectVariable(lines: string[], line: number, expectedKey: string) {
-	const current = line >= 0 && line < lines.length ? parseEnvLine(lines[line], line) : null;
+	const current = parseEnvLines(lines).find((variable) => variable.line === line);
 	if (current?.key !== expectedKey) {
 		throw new Error(`${expectedKey} is no longer on line ${line + 1} — the file changed on disk.`);
 	}
@@ -125,7 +123,7 @@ export async function updateEnvVariable(
 ): Promise<ProjectEnvFile> {
 	return mutate(projectPath, fileName, (lines) => {
 		const current = expectVariable(lines, line, expectedKey);
-		lines[line] = renderEnvVariable({ ...current, ...patch });
+		lines[line] = renderEnvVariable({ ...current, ...patch }) + lineEnding(lines[line]);
 	});
 }
 
@@ -153,23 +151,21 @@ export async function addEnvVariable(
 	value: string,
 ): Promise<ProjectEnvFile> {
 	return mutate(projectPath, fileName, (lines) => {
-		const rendered = renderEnvVariable({
-			line: 0,
-			key,
-			value,
-			enabled: true,
-			quote: "",
-			exported: false,
-			comment: null,
-			indent: "",
-		});
+		const rendered =
+			renderEnvVariable({
+				line: 0,
+				key,
+				value,
+				enabled: true,
+				quote: "",
+				exported: false,
+				comment: null,
+				indent: "",
+			}) + lineEnding(lines[0]);
 
-		let last = -1;
-		for (const [index, raw] of lines.entries()) {
-			if (parseEnvLine(raw, index)) last = index;
-		}
+		const last = parseEnvLines(lines).at(-1)?.line;
 
-		if (last === -1) {
+		if (last === undefined) {
 			// An empty or comment-only file: keep the prose, drop a trailing blank.
 			const tail = lines.at(-1)?.trim() === "" ? lines.length - 1 : lines.length;
 			lines.splice(tail, 0, rendered);
@@ -181,10 +177,7 @@ export async function addEnvVariable(
 }
 
 /** Creates an empty env file so the panel has somewhere to add the first key. */
-export async function createProjectEnvFile(
-	projectPath: string,
-	fileName: string,
-): Promise<ProjectEnvFile> {
+export async function createProjectEnvFile(projectPath: string, fileName: string): Promise<ProjectEnvFile> {
 	const filePath = resolveEnvPath(projectPath, fileName);
 
 	// Never truncate an existing file: "create" from a panel that listed none is

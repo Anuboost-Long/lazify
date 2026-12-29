@@ -15,7 +15,9 @@ function decodeChromiumString(bytes: Uint8Array): string | null {
 }
 
 /** Chromium stores each item under `_<origin>\0<encoded key>`, its value encoded the same way. */
-export function decodeLocalStorage(entries: Array<{ key: Uint8Array; value: Uint8Array }>): Map<string, Map<string, string>> {
+export function decodeLocalStorage(
+	entries: Array<{ key: Uint8Array; value: Uint8Array }>,
+): Map<string, Map<string, string>> {
 	const origins = new Map<string, Map<string, string>>();
 
 	for (const { key, value } of entries) {
@@ -38,7 +40,9 @@ export function decodeLocalStorage(entries: Array<{ key: Uint8Array; value: Uint
 export function lazifyItems(origins: Map<string, Map<string, string>>): Record<string, string> {
 	const candidates = [...origins].filter(([, items]) => items.has(PROJECT_LIST_KEY));
 	const chosen =
-		candidates.find(([origin]) => origin === PREFERRED_ORIGIN) ?? candidates[0] ?? [...origins].find(([origin]) => origin === PREFERRED_ORIGIN);
+		candidates.find(([origin]) => origin === PREFERRED_ORIGIN) ??
+		candidates[0] ??
+		[...origins].find(([origin]) => origin === PREFERRED_ORIGIN);
 	if (!chosen) return {};
 
 	return Object.fromEntries([...chosen[1]].filter(([name]) => name.startsWith(APP_KEY_PREFIX)));
@@ -66,12 +70,13 @@ export function storedProjects(items: Record<string, string>): StoredProject[] {
 
 		return parsed
 			.filter(
-				(project): project is { id: string; projectPath?: string; projectName?: string } =>
+				(project): project is { id: string; projectPath?: unknown; projectName?: unknown } =>
 					typeof project?.id === "string",
 			)
-			.map((project) => {
-				const path = project.projectPath ?? project.id;
-				return { path, name: project.projectName ?? path.slice(path.lastIndexOf("/") + 1) };
+			.map(({ id, projectPath, projectName }) => {
+				const path = typeof projectPath === "string" ? projectPath : id;
+				const name = typeof projectName === "string" ? projectName : path.slice(path.lastIndexOf("/") + 1);
+				return { path, name };
 			});
 	} catch {
 		return [];

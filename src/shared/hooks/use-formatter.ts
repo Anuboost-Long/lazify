@@ -1,12 +1,7 @@
 import { atom, useAtom } from "jotai";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import type {
-	FormatMode,
-	FormatOutcome,
-	FormatterDefaults,
-	FormatterSettings,
-} from "@/shared/lib/formatting";
+import type { FormatMode, FormatOutcome, FormatterDefaults, FormatterSettings } from "@/shared/lib/formatting";
 
 /**
  * The formatter's settings, shared by everything that reads them.
@@ -26,7 +21,12 @@ export function useFormatterSettings() {
 		if (requested) return;
 		requested = true;
 
-		void globalThis.lazify.formatterSettings().then(setSettings);
+		void globalThis.lazify
+			.formatterSettings()
+			.then(setSettings)
+			.catch(() => {
+				requested = false;
+			});
 	}, [setSettings]);
 
 	return {
@@ -64,15 +64,22 @@ export function useProjectFormatter(projectPath: string) {
 	const [outcome, setOutcome] = useState<FormatOutcome | null>(null);
 	const [configFile, setConfigFile] = useState<string | null>(null);
 
+	const shownProject = useRef(projectPath);
+
 	useEffect(() => {
+		shownProject.current = projectPath;
 		setOutcome(null);
+		setConfigFile(null);
+		setBusy(false);
 
 		if (!projectPath) return;
 
 		void globalThis.lazify
 			.projectFormatter(projectPath)
-			.then((formatter) => setConfigFile(formatter.configFile))
-			.catch(() => setConfigFile(null));
+			.then((formatter) => {
+				if (shownProject.current === projectPath) setConfigFile(formatter.configFile);
+			})
+			.catch(() => undefined);
 	}, [projectPath]);
 
 	useEffect(() => {
@@ -89,6 +96,8 @@ export function useProjectFormatter(projectPath: string) {
 			try {
 				const result = await globalThis.lazify.formatChangedFiles(projectPath, undefined, mode);
 
+				if (shownProject.current !== projectPath) return result;
+
 				setConfigFile(result.configFile);
 				// A preview is a question, not an answer — leaving the last outcome
 				// standing keeps the panel reporting the run that actually happened.
@@ -96,7 +105,7 @@ export function useProjectFormatter(projectPath: string) {
 
 				return result;
 			} finally {
-				setBusy(false);
+				if (shownProject.current === projectPath) setBusy(false);
 			}
 		},
 		[projectPath],

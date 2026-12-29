@@ -1,10 +1,5 @@
 import clsx from "clsx";
-import {
-	createElement,
-	type ComponentPropsWithoutRef,
-	type ElementType,
-	type ReactNode,
-} from "react";
+import { createElement, type ComponentPropsWithoutRef, type ElementType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { normalizeLanguage } from "@/i18n/i18n";
@@ -37,15 +32,15 @@ type TypographyProps<TElement extends ElementType> = TypographyOwnProps<TElement
 type TypographyShortcutProps = Omit<TypographyProps<ElementType>, "variant">;
 
 const variantClassNames: Record<TypographyVariant, string> = {
-	pageTitle: "font-display text-4xl text-text md:text-5xl",
+	pageTitle: "font-display text-4xl md:text-5xl text-text",
 	pageDescription: "text-sm text-muted",
 	sectionTitle: "font-display text-2xl font-semibold text-text",
 	cardTitle: "font-display text-lg font-semibold text-text",
 	body: "text-sm text-text",
 	bodySmall: "text-xs text-muted",
 	caption: "text-[11px] text-muted",
-	overline: "font-display text-xs font-semibold uppercase tracking-[0.24em] text-accent",
-	pill: "font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-muted",
+	overline: "text-xs font-semibold text-muted",
+	pill: "text-[11px] font-medium text-muted",
 	mono: "font-mono text-xs text-muted",
 };
 
@@ -64,11 +59,12 @@ const khmerOverriddenPrefixes = ["tracking-", "leading-"];
 function removeKhmerOverriddenClassNames(value?: string) {
 	return value
 		?.split(/\s+/)
-		.filter(
-			(className) =>
-				className && !khmerOverriddenPrefixes.some((prefix) => className.startsWith(prefix)),
-		)
+		.filter((className) => className && !khmerOverriddenPrefixes.some((prefix) => className.startsWith(prefix)))
 		.join(" ");
+}
+
+function removeColour(value: string) {
+	return value.replace(/\btext-(text|muted)$/, "");
 }
 
 export function Typography<TElement extends ElementType = "p">({
@@ -82,10 +78,9 @@ export function Typography<TElement extends ElementType = "p">({
 	const { i18n } = useTranslation();
 	const isKhmer = normalizeLanguage(i18n.resolvedLanguage ?? i18n.language) === "kh";
 	const Component = as ?? "p";
+	const variantClassName = tone ? removeColour(variantClassNames[variant]) : variantClassNames[variant];
 	const resolvedClassName = clsx(
-		isKhmer
-			? removeKhmerOverriddenClassNames(variantClassNames[variant])
-			: variantClassNames[variant],
+		isKhmer ? removeKhmerOverriddenClassNames(variantClassName) : variantClassName,
 		tone ? toneClassNames[tone] : null,
 		isKhmer ? removeKhmerOverriddenClassNames(className) : className,
 		isKhmer ? "leading-khmer" : null,

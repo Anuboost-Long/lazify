@@ -16,16 +16,7 @@ import path from "@/shared/lib/path";
  * the thing that proves the fix.
  */
 
-const SKIP = new Set([
-	"node_modules",
-	"dist",
-	"build",
-	"out",
-	"release",
-	"coverage",
-	"vendor",
-	"__snapshots__",
-]);
+const SKIP = new Set(["node_modules", "dist", "build", "out", "release", "coverage", "vendor", "__snapshots__"]);
 
 /** Both conventions: tests kept in their own folder, and tests kept beside the
     code they cover. */
@@ -66,18 +57,16 @@ function test(relativePath: string): boolean {
 	const segments = relativePath.split(/[\\/]/);
 	const name = segments.pop() ?? "";
 
-	return (
-		TEST_FILE.test(name) || segments.some((segment) => TEST_DIRECTORIES.has(segment.toLowerCase()))
-	);
+	return TEST_FILE.test(name) || segments.some((segment) => TEST_DIRECTORIES.has(segment.toLowerCase()));
 }
 
 const gitList = async (projectPath: string, args: string[]) =>
 	(
-		await execFile(
-			"git",
-			["ls-files", ...args, "-z"],
-			{ cwd: projectPath, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER },
-		)
+		await execFile("git", ["ls-files", ...args, "-z"], {
+			cwd: projectPath,
+			timeout: GIT_TIMEOUT_MS,
+			maxBuffer: GIT_MAX_BUFFER,
+		})
 	).stdout
 		.split("\0")
 		.filter(Boolean);
@@ -98,7 +87,8 @@ async function gitFiles(projectPath: string): Promise<string[] | null> {
 		]);
 		const gone = new Set(deleted);
 
-		return listed.filter((relativePath) => !gone.has(relativePath));
+		// A file in conflict is listed once for each of its versions.
+		return [...new Set(listed)].filter((relativePath) => !gone.has(relativePath));
 	} catch {
 		return null;
 	}
@@ -143,10 +133,7 @@ function startIndex(found: string[], cursor: string | null): number {
 	return index === -1 ? 0 : index;
 }
 
-export async function collectScanFiles(
-	projectPath: string,
-	cursor: string | null = null,
-): Promise<ScanFileSet> {
+export async function collectScanFiles(projectPath: string, cursor: string | null = null): Promise<ScanFileSet> {
 	const resolved = path.resolve(projectPath);
 	const walked: string[] = [];
 	const tracked = await gitFiles(resolved);

@@ -18,7 +18,7 @@ const wrapperVariantClassName: Record<FieldVariant, string> = {
 		"border border-border bg-bg text-text focus-within:border-accent focus-within:ring-2 focus-within:ring-accentSoft",
 	inverse:
 		"border border-cyan-300/30 bg-black/30 text-slate-50 focus-within:border-cyan-200/60 focus-within:ring-2 focus-within:ring-cyan-400/20",
-	bare: "bg-transparent text-text",
+	bare: "bg-transparent text-text focus-within:ring-2 focus-within:ring-accent",
 };
 
 const iconVariantClassName: Record<FieldVariant, string> = {
@@ -28,9 +28,9 @@ const iconVariantClassName: Record<FieldVariant, string> = {
 };
 
 const sizeClassName: Record<FieldSize, string> = {
-	sm: "min-h-[34px] rounded-lg px-2 py-1 text-sm",
-	md: "min-h-10 rounded-xl px-3 py-2 text-sm",
-	lg: "min-h-[52px] rounded-2xl px-4 py-3 text-sm",
+	sm: "min-h-[34px] rounded-md pointer-coarse:min-h-11 px-2 py-1 text-sm",
+	md: "min-h-10 rounded-lg pointer-coarse:min-h-11 px-3 py-2 text-sm",
+	lg: "min-h-[52px] rounded-lg px-4 py-3 text-sm",
 };
 
 const iconSizeClassName: Record<FieldSize, string> = {
@@ -66,7 +66,7 @@ function FieldShell({
 	return (
 		<div
 			className={clsx(
-				"flex w-full items-center gap-3 transition-[border-color,box-shadow] duration-200",
+				"flex w-full items-center gap-3 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150",
 				fieldChromeClassName(variant, size),
 				wrapperClassName,
 			)}
@@ -110,54 +110,12 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
 				type={type}
 				disabled={disabled}
 				className={clsx(
-					"w-full border-0 bg-transparent p-0 outline-hidden placeholder:text-muted disabled:cursor-not-allowed",
+					"min-w-0 w-full border-0 bg-transparent p-0 outline-hidden placeholder:text-muted disabled:cursor-not-allowed",
 					variant === "inverse" ? "text-slate-50 placeholder:text-slate-400" : "text-text",
 					props.readOnly ? "cursor-default" : "",
 					inputClassName,
 				)}
 			/>
-		</FieldShell>
-	);
-});
-
-export interface SelectInputProps
-	extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "size">, SharedFieldProps {
-	selectClassName?: string;
-}
-
-export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(function SelectInput(
-	{
-		children,
-		className,
-		disabled,
-		icon,
-		selectClassName,
-		size = "lg",
-		variant = "default",
-		wrapperClassName,
-		...props
-	},
-	ref,
-) {
-	return (
-		<FieldShell
-			icon={icon}
-			variant={variant}
-			size={size}
-			wrapperClassName={clsx(disabled ? "cursor-not-allowed opacity-60" : "", className, wrapperClassName)}
-		>
-			<select
-				{...props}
-				ref={ref}
-				disabled={disabled}
-				className={clsx(
-					"w-full border-0 bg-transparent p-0 outline-hidden disabled:cursor-not-allowed",
-					variant === "inverse" ? "text-slate-50" : "text-text",
-					selectClassName,
-				)}
-			>
-				{children}
-			</select>
 		</FieldShell>
 	);
 });

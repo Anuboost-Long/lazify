@@ -30,6 +30,7 @@ interface ValueParts {
 function readQuote(trimmed: string): EnvVariable["quote"] {
 	if (trimmed.startsWith('"')) return '"';
 	if (trimmed.startsWith("'")) return "'";
+	if (trimmed.startsWith("`")) return "`";
 
 	return "";
 }
@@ -39,7 +40,8 @@ function readQuote(trimmed: string): EnvVariable["quote"] {
  *
  * Returns null for a quote that never closes: that is either a multi-line value
  * or a typo, and in both cases this parser cannot see enough of it to rewrite
- * the line safely, so the caller keeps the line as opaque text.
+ * the line safely, so the caller keeps the line as opaque text. The same goes
+ * for text after the closing quote that isn't a comment.
  */
 function readValue(rest: string): ValueParts | null {
 	const trimmed = rest.trimStart();
@@ -58,13 +60,18 @@ function readValue(rest: string): ValueParts | null {
 	while (index < trimmed.length) {
 		const char = trimmed[index];
 		// Backslash escapes are a double-quote feature; inside single quotes the
-		// backslash is literal, the way every dotenv reader treats it.
+		// backslash is literal, the way every dotenv reader treats it. Only \" is
+		// undone: \n and \\ stay as written, so a rewrite can't change what they mean.
 		if (char === "\\" && quote === '"' && index + 1 < trimmed.length) {
-			value += trimmed[index + 1];
+			const escaped = trimmed[index + 1];
+			value += escaped === '"' ? escaped : char + escaped;
 			index += 2;
 			continue;
 		}
-		if (char === quote) return { value, quote, comment: readComment(trimmed.slice(index + 1)) };
+		if (char === quote) {
+			const after = trimmed.slice(index + 1);
+			return /^\s*(#|$)/.test(after) ? { value, quote, comment: readComment(after) } : null;
+		}
 		value += char;
 		index += 1;
 	}
@@ -83,8 +90,9 @@ function readComment(after: string): string | null {
  * rewriting.
  */
 export function parseEnvLine(raw: string, line: number): EnvVariable | null {
-	const comment = COMMENT.exec(raw);
-	const body = comment ? comment[2] : raw;
+	const text = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+	const comment = COMMENT.exec(text);
+	const body = comment ? comment[2] : text;
 	const assignment = ASSIGNMENT.exec(body);
 	if (!assignment) return null;
 
@@ -103,10 +111,43 @@ export function parseEnvLine(raw: string, line: number): EnvVariable | null {
 	};
 }
 
+/**
+ * The line a value opened on `start` closes on, or `start` itself when it opens
+ * none. A quote is taken for a typo, not a long value, when no line closes it
+ * or a line with a quoted value of its own comes first.
+ */
+function lastLineOfValue(lines: string[], start: number): number {
+	const assignment = ASSIGNMENT.exec(lines[start].replace(/\r$/, ""));
+	const value = assignment?.[4].trimStart() ?? "";
+	const quote = readQuote(value);
+	if (quote === "") return start;
+
+	const closers = { '"': /^(?:[^"\\]|\\.)*"/, "'": /'/, "`": /`/ };
+	const closes = closers[quote];
+	if (closes.test(value.slice(1))) return start;
+
+	for (let index = start + 1; index < lines.length; index += 1) {
+		if (parseEnvLine(lines[index], index)?.quote) return start;
+		if (closes.test(lines[index])) return index;
+	}
+
+	return start;
+}
+
+export function parseEnvLines(lines: string[]): EnvVariable[] {
+	const variables: EnvVariable[] = [];
+
+	for (let index = 0; index < lines.length; index += 1) {
+		const variable = parseEnvLine(lines[index], index);
+		if (variable) variables.push(variable);
+		else index = lastLineOfValue(lines, index);
+	}
+
+	return variables;
+}
+
 export function parseEnvFile(text: string): EnvVariable[] {
-	return splitLines(text)
-		.map((raw, index) => parseEnvLine(raw, index))
-		.filter((variable): variable is EnvVariable => variable !== null);
+	return parseEnvLines(splitLines(text));
 }
 
 /** Keeps CRLF files CRLF — a rewritten line should not flip the whole diff. */
@@ -114,16 +155,22 @@ export function splitLines(text: string): string[] {
 	return text.split("\n");
 }
 
+/** Escapes the quotes in a value already read from double quotes, leaving its other escapes as they are. */
+function closeEscapes(value: string): string {
+	return value.replace(/\\([^"])|\\|"/g, (found, escaped) => (escaped ? found : `\\${found}`));
+}
+
 function quoteValue(value: string, quote: EnvVariable["quote"]): string {
 	// A value that gained a space or a hash has to be quoted now even if it was
-	// written bare before, or the next reader would truncate it.
-	const needsQuote = quote !== "" || value === "" || /\s|#/.test(value);
+	// written bare before, or the next reader would truncate it. One that starts
+	// with a quote would be read as an opening quote that never closes.
+	const needsQuote = quote !== "" || value === "" || /\s|#|^["'`]/.test(value);
 	if (!needsQuote) return value;
 
-	// Single quotes cannot escape their own quote, so a value containing one is
+	// Single quotes and backticks cannot escape their own quote, so a value containing one is
 	// promoted to double quotes rather than silently mangled.
-	const style = quote === "'" && !value.includes("'") ? "'" : '"';
-	if (style === "'") return `'${value}'`;
+	if ((quote === "'" || quote === "`") && !value.includes(quote)) return quote + value + quote;
+	if (quote === '"') return `"${closeEscapes(value)}"`;
 	return `"${value.replace(/\\/g, String.raw`\\`).replace(/"/g, String.raw`\"`)}"`;
 }
 

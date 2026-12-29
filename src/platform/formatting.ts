@@ -1,11 +1,12 @@
 import type { ChainError } from "@chain/sdk";
 
-import { getWorkingChanges } from "@/shared/lib/git/agent-changes";
 import { getFormatterSettings } from "@/shared/lib/formatting/formatter-settings";
 import type { FormatOutcome, FormatterDefaults, ProjectFormatter } from "@/shared/lib/formatting/types";
 import type { FormatterCall } from "@/shared/lib/formatting/worker-protocol";
+import { getWorkingChanges } from "@/shared/lib/git/agent-changes";
 import { sha1Hex } from "@/shared/lib/sha1";
 
+import { errorMessage } from "./error-message";
 import { execFile } from "./exec";
 import { appDataPath, createFolder, deletePath, listFolderNames, pathExists, writeTextFile } from "./folders";
 
@@ -96,7 +97,7 @@ export async function formatChangedFiles(
 			request: { projectPath, paths, mode, organizeImports: settings.organizeImports, defaults: settings.defaults },
 		});
 	} catch (error) {
-		const message = error instanceof Error ? error.message : "Could not format";
+		const message = errorMessage(error, "Could not format");
 		return { formatted: [], unchanged: [], failed: paths.map((path) => ({ path, message })), configFile: null };
 	}
 }

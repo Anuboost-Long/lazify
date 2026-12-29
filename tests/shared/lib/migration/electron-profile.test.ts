@@ -2,10 +2,10 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { appFolders, nodeFolders } from "../../../platform/node-folders";
-
 import { fingerprint, makeHome, makeProfile, profileIn, sqlite } from "./profile-fixture";
 
 const nodeExecFile = promisify(execFile);
@@ -80,9 +80,7 @@ describe("inspectElectronProfile", () => {
 		const report = await inspectElectronProfile();
 
 		expect(report.database.missingTables).toEqual(["diagnostic_runs"]);
-		expect(report.warnings).toContain(
-			"The database was written by a newer Lazify (schema 6; this importer knows 5).",
-		);
+		expect(report.warnings).toContain("The database was written by a newer Lazify (schema 6; this importer knows 5).");
 	});
 
 	it("reports a database it can't read instead of failing", async () => {
@@ -145,7 +143,9 @@ describe("backupElectronProfile", () => {
 		electron.stdin.end();
 		await new Promise((resolve) => electron.once("exit", resolve));
 
-		expect(sqlite(path.join(folder, "lazify.db"), "SELECT name FROM tasks ORDER BY id;")).toBe("Add login\nIn the WAL\n");
+		expect(sqlite(path.join(folder, "lazify.db"), "SELECT name FROM tasks ORDER BY id;")).toBe(
+			"Add login\nIn the WAL\n",
+		);
 	});
 
 	it("never changes the Electron profile", async () => {
@@ -199,6 +199,19 @@ describe("backupElectronProfile", () => {
 
 		const { folder } = await backupElectronProfile();
 
-		expect(sqlite(path.join(folder, "lazify.db"), "SELECT name FROM tasks ORDER BY id;")).toBe("Add login\nBefore the crash\n");
+		expect(sqlite(path.join(folder, "lazify.db"), "SELECT name FROM tasks ORDER BY id;")).toBe(
+			"Add login\nBefore the crash\n",
+		);
+	});
+
+	it("leaves no copy of the database in the temp folder after reading a WAL without its shared-memory file", async () => {
+		const profile = makeProfile(home, { wal: true });
+		fs.rmSync(path.join(profile, "lazify.db-shm"), { force: true });
+		fs.writeFileSync(path.join(profile, "lazify.db-wal"), "");
+
+		const { manifest } = await backupElectronProfile();
+
+		expect(manifest.report.database.rowCounts.tasks).toBe(1);
+		expect(fs.readdirSync(appFolders.temp)).toEqual([]);
 	});
 });

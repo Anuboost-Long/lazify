@@ -1,8 +1,10 @@
+import { errorMessage } from "@/platform/error-message";
 import { environmentVariable, execFile } from "@/platform/exec";
 import {
 	appDataPath,
 	appTempPath,
 	createFolder,
+	deletePath,
 	listFolderTree,
 	pathExists,
 	readFileBytes,
@@ -96,21 +98,27 @@ const uriOf = (file: string, query: string) =>
  * nothing is pending, so it is opened as immutable. A `-wal` left without its
  * `-shm` is read from a copy, so its frames aren't lost.
  */
-async function readableSource(file: string): Promise<string> {
-	if (await pathExists(`${file}-shm`)) return uriOf(file, "mode=ro");
-	if (!(await pathExists(`${file}-wal`))) return uriOf(file, "mode=ro&immutable=1");
+async function withReadableSource<T>(file: string, read: (source: string) => Promise<T>): Promise<T> {
+	if (await pathExists(`${file}-shm`)) return read(uriOf(file, "mode=ro"));
+	if (!(await pathExists(`${file}-wal`))) return read(uriOf(file, "mode=ro&immutable=1"));
 
-	const copy = `${await appTempPath()}/electron-import-${crypto.randomUUID()}.db`;
-	await writeFileBytes(copy, await readFileBytes(file));
-	await writeFileBytes(`${copy}-wal`, await readFileBytes(`${file}-wal`));
+	const folder = `${await appTempPath()}/electron-import-${crypto.randomUUID()}`;
+	const copy = `${folder}/lazify.db`;
+	try {
+		await createFolder(folder);
+		await writeFileBytes(copy, await readFileBytes(file));
+		await writeFileBytes(`${copy}-wal`, await readFileBytes(`${file}-wal`));
 
-	return copy;
+		return await read(copy);
+	} finally {
+		await deletePath(folder).catch(() => undefined);
+	}
 }
 
 async function sqliteJson<T>(file: string, statement: string): Promise<T[]> {
-	const { stdout } = await execFile("sqlite3", ["-json", await readableSource(file), statement], {
-		maxBuffer: 64 * 1024 * 1024,
-	});
+	const { stdout } = await withReadableSource(file, (source) =>
+		execFile("sqlite3", ["-json", source, statement], { maxBuffer: 64 * 1024 * 1024 }),
+	);
 
 	return stdout.trim() ? (JSON.parse(stdout) as T[]) : [];
 }
@@ -154,7 +162,7 @@ async function inspectDatabase(profile: string): Promise<DatabaseReport> {
 			report.rowCounts[table] = count;
 		}
 	} catch (error) {
-		report.error = error instanceof Error ? error.message : String(error);
+		report.error = errorMessage(error);
 	}
 
 	return report;
@@ -233,7 +241,11 @@ export interface BackupResult {
 	manifest: BackupManifest;
 }
 
-const timestampFolderName = (date: Date) => date.toISOString().replaceAll(":", "-").replace(/\.\d+Z$/, "Z");
+const timestampFolderName = (date: Date) =>
+	date
+		.toISOString()
+		.replaceAll(":", "-")
+		.replace(/\.\d+Z$/, "Z");
 
 async function copyFile(from: string, to: string): Promise<number> {
 	const bytes = await readFileBytes(from);
@@ -252,10 +264,9 @@ export async function backupElectronProfile(now = new Date(), profile?: string):
 
 	if (report.database.present) {
 		const target = `${folder}/${DATABASE_FILE}`;
-		await execFile("sqlite3", [
-			await readableSource(`${report.path}/${DATABASE_FILE}`),
-			`.backup '${target.replaceAll("'", "''")}'`,
-		]);
+		await withReadableSource(`${report.path}/${DATABASE_FILE}`, (source) =>
+			execFile("sqlite3", [source, `.backup '${target.replaceAll("'", "''")}'`]),
+		);
 		await execFile("sqlite3", [target, "PRAGMA journal_mode = DELETE"]);
 		const [{ count }] = await sqliteJson<{ count: number }>(
 			`${folder}/${DATABASE_FILE}`,

@@ -1,4 +1,5 @@
 import { appDataPath, readTextFile, writeTextFile } from "@/platform/folders";
+import { inTurn } from "@/shared/lib/in-turn";
 
 import type { FormatMode, FormatterDefaults, FormatterSettings } from "./types";
 
@@ -30,8 +31,9 @@ async function storeFilePath(): Promise<string> {
 	return `${await appDataPath()}/code-formatter.json`;
 }
 
-function numberOr(value: unknown, fallback: number): number {
-	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+/** Prettier refuses every file when a width isn't a whole number from 0 up. */
+function widthOr(value: unknown, fallback: number): number {
+	return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback;
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -45,8 +47,8 @@ function normalized(parsed: Partial<FormatterSettings>): FormatterSettings {
 		mode: oneOf(parsed.mode, ["auto", "manual"] as const, DEFAULTS.mode),
 		organizeImports: parsed.organizeImports !== false,
 		defaults: {
-			printWidth: numberOr(defaults.printWidth, DEFAULT_FORMATTER_DEFAULTS.printWidth),
-			tabWidth: numberOr(defaults.tabWidth, DEFAULT_FORMATTER_DEFAULTS.tabWidth),
+			printWidth: widthOr(defaults.printWidth, DEFAULT_FORMATTER_DEFAULTS.printWidth),
+			tabWidth: widthOr(defaults.tabWidth, DEFAULT_FORMATTER_DEFAULTS.tabWidth),
 			useTabs: defaults.useTabs === true,
 			semi: defaults.semi !== false,
 			singleQuote: defaults.singleQuote === true,
@@ -56,18 +58,14 @@ function normalized(parsed: Partial<FormatterSettings>): FormatterSettings {
 				DEFAULT_FORMATTER_DEFAULTS.trailingComma,
 			),
 			bracketSpacing: defaults.bracketSpacing !== false,
-			endOfLine: oneOf(
-				defaults.endOfLine,
-				["lf", "crlf", "auto"] as const,
-				DEFAULT_FORMATTER_DEFAULTS.endOfLine,
-			),
+			endOfLine: oneOf(defaults.endOfLine, ["lf", "crlf", "auto"] as const, DEFAULT_FORMATTER_DEFAULTS.endOfLine),
 		},
 	};
 }
 
-export async function getFormatterSettings(): Promise<FormatterSettings> {
+function settingsFrom(text: string | null): FormatterSettings {
 	try {
-		return normalized(JSON.parse((await readTextFile(await storeFilePath())) ?? ""));
+		return normalized(JSON.parse(text ?? ""));
 	} catch {
 		return {
 			mode: DEFAULTS.mode,
@@ -77,22 +75,29 @@ export async function getFormatterSettings(): Promise<FormatterSettings> {
 	}
 }
 
-async function save(settings: FormatterSettings): Promise<FormatterSettings> {
-	await writeTextFile(await storeFilePath(), `${JSON.stringify(settings, null, 2)}\n`);
+const readStored = async () => settingsFrom(await readTextFile(await storeFilePath()));
 
-	return settings;
+export const getFormatterSettings = (): Promise<FormatterSettings> => readStored().catch(() => settingsFrom(null));
+
+const oneChangeAtATime = inTurn();
+
+function update(change: (settings: FormatterSettings) => FormatterSettings): Promise<FormatterSettings> {
+	return oneChangeAtATime(async () => {
+		const settings = change(await readStored());
+		await writeTextFile(await storeFilePath(), `${JSON.stringify(settings, null, 2)}\n`);
+
+		return settings;
+	});
 }
 
 export async function setFormatterMode(mode: FormatMode): Promise<FormatterSettings> {
-	return save({ ...(await getFormatterSettings()), mode });
+	return update((settings) => ({ ...settings, mode }));
 }
 
 export async function setOrganizeImports(organizeImports: boolean): Promise<FormatterSettings> {
-	return save({ ...(await getFormatterSettings()), organizeImports });
+	return update((settings) => ({ ...settings, organizeImports }));
 }
 
 export async function setFormatterDefaults(defaults: Partial<FormatterDefaults>): Promise<FormatterSettings> {
-	const settings = await getFormatterSettings();
-
-	return save(normalized({ ...settings, defaults: { ...settings.defaults, ...defaults } }));
+	return update((settings) => normalized({ ...settings, defaults: { ...settings.defaults, ...defaults } }));
 }

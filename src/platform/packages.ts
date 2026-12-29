@@ -26,7 +26,7 @@ export function matchPackageVersions(projectPath: string): Promise<VersionMatchR
 export async function listProjectPackages(projectPath: string): Promise<InstalledPackage[]> {
 	const text = await readTextFile(path.join(projectPath, "package.json"));
 	if (text === null) return [];
-	const raw = JSON.parse(text) as Record<string, unknown>;
+	const raw = JSON.parse(text.replace(/^\uFEFF/, "")) as Record<string, unknown>;
 	const deps = Object.entries((raw.dependencies ?? {}) as Record<string, string>).map(([name, versionSpec]) => ({
 		name,
 		versionSpec,

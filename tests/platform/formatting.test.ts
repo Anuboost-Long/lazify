@@ -104,7 +104,12 @@ describe("formatting a project", () => {
 
 		expect(request).toEqual({
 			command: "format",
-			request: expect.objectContaining({ projectPath: "/p", paths: ["src/a.ts", "README.md"], mode: "preview", organizeImports: false }),
+			request: expect.objectContaining({
+				projectPath: "/p",
+				paths: ["src/a.ts", "README.md"],
+				mode: "preview",
+				organizeImports: false,
+			}),
 		});
 	});
 
@@ -151,5 +156,14 @@ describe("formatting after an agent's turn", () => {
 		await formatting.formatAfterTurn("/p");
 
 		expect(heard.mock.calls).toEqual([[{ projectPath: "/p", ...outcome(["a.ts"]) }]]);
+	});
+});
+
+it("says why a file couldn't be formatted when Chain refuses to run the formatter", async () => {
+	const formatting = await import("@/platform/formatting");
+	respond = () => Promise.reject({ code: "NOT_GRANTED", message: "The folder isn't open to Lazify." });
+
+	await expect(formatting.formatChangedFiles("/p", ["a.ts"])).resolves.toMatchObject({
+		failed: [{ path: "a.ts", message: "The folder isn't open to Lazify." }],
 	});
 });

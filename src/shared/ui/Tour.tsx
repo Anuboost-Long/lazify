@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 import { useInterfaceSettings } from "@/shared/hooks/use-interface-settings";
 import { BodyText, CaptionText } from "@/shared/typography";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
 
 /** Points at the element marked `data-tour={target}`; title and body are already translated. */
 export interface TourStep {
@@ -87,13 +88,7 @@ export function Tour({ steps, onClose }: Readonly<{ steps: TourStep[]; onClose: 
 		};
 	}, [step, reduceMotion]);
 
-	useEffect(() => {
-		function skipOnEscape(event: KeyboardEvent) {
-			if (event.key === "Escape") onClose();
-		}
-		document.addEventListener("keydown", skipOnEscape);
-		return () => document.removeEventListener("keydown", skipOnEscape);
-	}, [onClose]);
+	useEscapeLayer(true, onClose);
 
 	if (!step) return null;
 
@@ -114,8 +109,8 @@ export function Tour({ steps, onClose }: Readonly<{ steps: TourStep[]; onClose: 
 				aria-labelledby={titleId}
 				aria-describedby={bodyId}
 				className={clsx(
-					"invisible fixed inset-auto z-95 m-0 w-80 p-4",
-					"rounded-2xl border border-border bg-soft text-text shadow-panel",
+					"invisible fixed inset-auto z-95 m-0 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-auto wrap-anywhere p-4",
+					"rounded-xl border border-border bg-soft text-text shadow-lg",
 				)}
 			>
 				<CaptionText tone="muted">
@@ -127,12 +122,12 @@ export function Tour({ steps, onClose }: Readonly<{ steps: TourStep[]; onClose: 
 				<BodyText id={bodyId} tone="muted" className="mt-1 leading-5">
 					{step.body}
 				</BodyText>
-				<div className="mt-4 flex items-center gap-2">
+				<div className="mt-4 flex flex-wrap items-center gap-2">
 					{last ? null : (
 						<button
 							type="button"
 							onClick={onClose}
-							className="mr-auto text-xs text-muted underline underline-offset-4 hover:text-text"
+							className="mr-auto min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus-visible:outline-2 focus-visible:outline-accent text-xs text-muted underline underline-offset-4 hover:text-text"
 						>
 							{t(translation.Tour.Skip)}
 						</button>
@@ -142,8 +137,8 @@ export function Tour({ steps, onClose }: Readonly<{ steps: TourStep[]; onClose: 
 							type="button"
 							onClick={() => setIndex(index - 1)}
 							className={clsx(
-								"h-8 rounded-lg border border-border px-3 text-xs font-medium text-text",
-								"transition-colors hover:border-accent/40",
+								"min-h-8 pointer-coarse:min-h-11 rounded-lg border border-border px-3 text-xs font-medium text-text",
+								"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-safe:transition-colors hover:border-accent/40",
 								last && "ml-auto",
 							)}
 						>
@@ -155,8 +150,8 @@ export function Tour({ steps, onClose }: Readonly<{ steps: TourStep[]; onClose: 
 						type="button"
 						onClick={() => (last ? onClose() : setIndex(index + 1))}
 						className={clsx(
-							"h-8 rounded-lg bg-accent px-3 text-xs font-semibold text-white",
-							"transition-colors hover:bg-accentHover",
+							"min-h-8 pointer-coarse:min-h-11 rounded-lg bg-accent px-3 text-xs font-semibold text-white",
+							"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-safe:transition-colors hover:bg-accentHover",
 							last && index === 0 && "ml-auto",
 						)}
 					>

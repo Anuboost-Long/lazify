@@ -1,4 +1,5 @@
 import { translation } from "@/i18n/translation";
+import { codeAtlasEnabled } from "@/shared/lib/features";
 
 export const shortcuts = [
 	{ id: "toggle-sidebar", label: translation.Shortcuts.ToggleSidebar, combo: "Mod+\\" },
@@ -21,6 +22,8 @@ export const shortcuts = [
 ] as const;
 
 export type ShortcutId = (typeof shortcuts)[number]["id"];
+
+export const listedShortcuts = shortcuts.filter(({ id }) => id !== "go-atlas" || codeAtlasEnabled);
 
 export type Bindings = Record<ShortcutId, string>;
 
@@ -102,7 +105,7 @@ export function shortcutProblem(id: ShortcutId, combo: string, bindings: Binding
 		return { kind: "no-modifier" };
 	}
 	if (reserved.has(combo)) return { kind: "reserved" };
-	const taken = shortcuts.find((shortcut) => shortcut.id !== id && bindings[shortcut.id] === combo);
+	const taken = listedShortcuts.find((shortcut) => shortcut.id !== id && bindings[shortcut.id] === combo);
 	if (taken) return { kind: "taken", by: taken.id };
 	return null;
 }

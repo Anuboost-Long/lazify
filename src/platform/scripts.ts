@@ -24,6 +24,7 @@ import type { PtySession } from "@/shared/types/sessions";
 import { clearAttentionOnSubmit, codexSessionIdsFor, isAgentRun, isHiddenRun, isWaiting } from "./agents";
 import { projectReader } from "./folders";
 import { killPty, listPtySessions, ptyWrite as writeToPty, startPty } from "./terminal";
+import { trackUnsentText } from "./unsent-text";
 
 export { onPtyData, onScriptStatus, ptyBacklog, ptyResize } from "./terminal";
 export type { PtyBacklog, PtyDataEvent } from "./terminal";
@@ -49,7 +50,7 @@ async function listFolderScripts(
 	const raw = await project.readText("package.json");
 	if (raw === null) return synthesised;
 
-	const packageJson = JSON.parse(raw) as Record<string, unknown>;
+	const packageJson = JSON.parse(raw.replace(/^\uFEFF/, "")) as Record<string, unknown>;
 	return { ...((packageJson.scripts ?? {}) as Record<string, string>), ...synthesised };
 }
 
@@ -125,6 +126,7 @@ export async function restartScript(
 
 export function ptyWrite(runId: string, data: string): void {
 	clearAttentionOnSubmit(runId, data);
+	trackUnsentText(runId, data);
 	writeToPty(runId, data);
 }
 

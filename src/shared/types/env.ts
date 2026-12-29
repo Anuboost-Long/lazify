@@ -12,7 +12,7 @@ export interface EnvVariable {
 	/** False when the assignment is commented out: present, listed, but inert. */
 	enabled: boolean;
 	/** The quote style the value was written with, preserved on rewrite. */
-	quote: "" | "'" | '"';
+	quote: "" | "'" | '"' | "`";
 	exported: boolean;
 	/** Trailing `# …` note, kept with the variable it annotates. */
 	comment: string | null;

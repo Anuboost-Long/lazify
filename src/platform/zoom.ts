@@ -1,6 +1,7 @@
 import { desktop } from "@chain/sdk";
 
 import { appDataPath, readTextFile, writeTextFile } from "./folders";
+import { oneAtATime } from "./one-at-a-time";
 
 const STORE_FILE = "window-zoom.json";
 const STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -47,18 +48,27 @@ export function nextZoom(factor: number, direction: 1 | -1): number {
 	return beyond ?? current;
 }
 
-export async function setZoom(factor: number): Promise<number> {
+const inTurn = oneAtATime();
+/** What this page last applied, which steps count from: saving it can fail. */
+let shown: number | null = null;
+
+async function applyZoom(factor: number): Promise<number> {
 	const applied = clamped(factor);
 
 	await writeZoom(applied);
 	await desktop.pageZoom.set(applied);
+	shown = applied;
 	for (const listener of listeners) listener(applied);
 
 	return applied;
 }
 
-export async function stepZoom(direction: 1 | -1): Promise<number> {
-	return setZoom(nextZoom(await readZoom(), direction));
+export function setZoom(factor: number): Promise<number> {
+	return inTurn(() => applyZoom(factor));
+}
+
+export function stepZoom(direction: 1 | -1): Promise<number> {
+	return inTurn(async () => applyZoom(nextZoom(shown ?? (await readZoom()), direction)));
 }
 
 export function resetZoom(): Promise<number> {
