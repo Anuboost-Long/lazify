@@ -1,6 +1,6 @@
 import { execFile } from "@/platform/exec";
 
-import { buildProcessTree, getDescendantPids, readCommandLines, scanListeningPorts } from "./ports";
+import { buildProcessTree, getDescendantPids, readCommandLines, readWorkingFolders, scanListeningPorts } from "./ports";
 
 /**
  * "Something is already using port 3000" — and then what.
@@ -30,8 +30,26 @@ let appPid: Promise<number> | null = null;
 
 /** Lazify's own process: the parent of anything it spawns. */
 function ownPid(): Promise<number> {
-	appPid ??= execFile("/bin/sh", ["-c", "echo $PPID"]).then(({ stdout }) => Number(stdout.trim()));
+	appPid ??= execFile("/bin/sh", ["-c", "echo $PPID"]).then(
+		({ stdout }) => Number(stdout.trim()),
+		(error: unknown) => {
+			appPid = null;
+			throw error;
+		},
+	);
 	return appPid;
+}
+
+/** What Lazify runs under: ending one of these ends Lazify, its child, as well. */
+function ancestorsOf(pid: number, tree: Map<number, number>): Set<number> {
+	const ancestors = new Set<number>();
+	let parent = tree.get(pid);
+	while (parent !== undefined && !ancestors.has(parent)) {
+		ancestors.add(parent);
+		parent = tree.get(parent);
+	}
+
+	return ancestors;
 }
 
 export interface ListeningProcess {
@@ -42,11 +60,15 @@ export interface ListeningProcess {
 	address: string;
 	/** Full argv, so `node` becomes something the user can recognise. */
 	commandLine: string;
-	/** Lazify itself. Never killable — it would take the app down. */
+	/** The folder it runs in, or null when unknown or just the disk's root. */
+	folder: string | null;
+	/** Lazify itself, or what it runs under. Never killable — it would take the app down. */
 	isProtected: boolean;
 	/** A script Lazify started. Killable, but the Scripts pane is tidier. */
 	isManaged: boolean;
 }
+
+const folderOf = (path?: string) => (path && path !== "/" ? path : null);
 
 /**
  * Everything currently listening, annotated with what may be done about it.
@@ -58,9 +80,7 @@ export interface ListeningProcess {
  * @param managedRootPids PTY session pids, so scripts Lazify launched can be
  * told apart from Lazify's own machinery.
  */
-export async function listListeningProcesses(
-	managedRootPids: number[] = [],
-): Promise<ListeningProcess[]> {
+export async function listListeningProcesses(managedRootPids: number[] = []): Promise<ListeningProcess[]> {
 	const [ports, tree, commandLines, pid] = await Promise.all([
 		scanListeningPorts(),
 		buildProcessTree(),
@@ -68,7 +88,9 @@ export async function listListeningProcesses(
 		ownPid(),
 	]);
 
-	const ownPids = getDescendantPids(pid, tree);
+	const folders = await readWorkingFolders(ports.map((entry) => entry.pid));
+
+	const ownPids = new Set([...getDescendantPids(pid, tree), ...ancestorsOf(pid, tree)]);
 	const required = requiredPorts();
 	const managedPids = new Set<number>();
 	for (const rootPid of managedRootPids) {
@@ -82,6 +104,7 @@ export async function listListeningProcesses(
 			return {
 				...entry,
 				commandLine: commandLines.get(entry.pid) ?? entry.command,
+				folder: folderOf(folders.get(entry.pid)),
 				// A managed script lives inside Lazify's tree too, but it is exactly the
 				// thing the user means to kill — so it is not protected.
 				isProtected: ownPids.has(entry.pid) && !isManaged,
@@ -91,10 +114,11 @@ export async function listListeningProcesses(
 }
 
 function isAlive(pid: number): Promise<boolean> {
-	// Signal 0 tests for existence without delivering anything.
+	// Signal 0 tests for existence without delivering anything. Being refused
+	// means it exists and belongs to someone else.
 	return execFile("kill", ["-0", String(pid)]).then(
 		() => true,
-		() => false,
+		(error: { stderr?: string } | null) => /not permitted/i.test(error?.stderr ?? ""),
 	);
 }
 
@@ -136,16 +160,18 @@ async function signal(pids: number[], name: "SIGTERM" | "SIGKILL"): Promise<void
  * Protection is re-checked here rather than trusted from the caller: this is the
  * boundary where a wrong pid does real damage.
  */
-export async function killListeningProcess(
-	pid: number,
-	managedRootPids: number[] = [],
-): Promise<KillResult> {
+export async function killListeningProcess(pid: number, managedRootPids: number[] = []): Promise<KillResult> {
 	if (!Number.isInteger(pid) || pid <= 1) {
 		return { success: false, message: "Refusing to signal that process." };
 	}
 
 	const tree = await buildProcessTree();
-	const ownPids = getDescendantPids(await ownPid(), tree);
+	if (tree.size === 0) {
+		return { success: false, message: "Lazify couldn't check what that process belongs to. Try again." };
+	}
+
+	const lazifyPid = await ownPid();
+	const ownPids = getDescendantPids(lazifyPid, tree);
 	const managedPids = new Set<number>();
 	for (const rootPid of managedRootPids) {
 		for (const child of getDescendantPids(rootPid, tree)) managedPids.add(child);
@@ -153,6 +179,10 @@ export async function killListeningProcess(
 
 	if (ownPids.has(pid) && !managedPids.has(pid)) {
 		return { success: false, message: "That process belongs to Lazify." };
+	}
+
+	if (ancestorsOf(lazifyPid, tree).has(pid)) {
+		return { success: false, message: "Lazify is running inside that process." };
 	}
 
 	// Children first: a parent reaped before its children orphans them, and an

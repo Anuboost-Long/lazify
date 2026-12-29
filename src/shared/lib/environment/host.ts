@@ -39,7 +39,10 @@ export async function prepareHost(): Promise<void> {
 		host.homedir = home ?? "";
 		host.env = { NVM_DIR: nvmDir ?? undefined, COMSPEC: comspec ?? undefined };
 	})();
-	await settled;
+	await settled.catch((error: unknown) => {
+		settled = null;
+		throw error;
+	});
 
 	host.files = await existingFiles([...nvmScriptCandidates(), ...LINUX_PACKAGE_MANAGER_FILES]);
 }

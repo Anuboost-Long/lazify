@@ -1,0 +1,73 @@
+import type { SupportedLanguage } from "@/i18n/i18n";
+
+/** What each tool is for, in words that don't assume you know it. */
+const about = {
+	en: {
+		claude: "Anthropic’s coding agent",
+		codex: "OpenAI’s coding agent",
+		gemini: "Google’s coding agent",
+		copilot: "GitHub’s coding agent",
+		"cursor-agent": "Cursor’s coding agent",
+		node: "Runs JavaScript apps and dev servers",
+		nvm: "Installs and switches Node.js versions",
+		npm: "Installs packages. Comes with Node.js",
+		yarn: "Installs packages, instead of npm",
+		pnpm: "Installs packages and saves disk space",
+		bun: "Runs JavaScript and installs packages",
+		python3: "Runs Python apps and scripts",
+		pip3: "Installs Python packages",
+		dotnet: "Builds and runs .NET apps",
+		go: "Builds and runs Go apps",
+		cargo: "Builds and runs Rust apps",
+		ruby: "Runs Ruby apps and scripts",
+		git: "Tracks changes to your code",
+		docker: "Runs databases and apps in containers",
+	},
+	cn: {
+		claude: "Anthropic 的编码智能体",
+		codex: "OpenAI 的编码智能体",
+		gemini: "Google 的编码智能体",
+		copilot: "GitHub 的编码智能体",
+		"cursor-agent": "Cursor 的编码智能体",
+		node: "运行 JavaScript 应用和开发服务器",
+		nvm: "安装和切换 Node.js 版本",
+		npm: "安装软件包，随 Node.js 附带",
+		yarn: "安装软件包，可代替 npm",
+		pnpm: "安装软件包，并节省磁盘空间",
+		bun: "运行 JavaScript 并安装软件包",
+		python3: "运行 Python 应用和脚本",
+		pip3: "安装 Python 软件包",
+		dotnet: "构建和运行 .NET 应用",
+		go: "构建和运行 Go 应用",
+		cargo: "构建和运行 Rust 应用",
+		ruby: "运行 Ruby 应用和脚本",
+		git: "记录代码的更改",
+		docker: "在容器中运行数据库和应用",
+	},
+	kh: {
+		claude: "ភ្នាក់ងារសរសេរកូដរបស់ Anthropic",
+		codex: "ភ្នាក់ងារសរសេរកូដរបស់ OpenAI",
+		gemini: "ភ្នាក់ងារសរសេរកូដរបស់ Google",
+		copilot: "ភ្នាក់ងារសរសេរកូដរបស់ GitHub",
+		"cursor-agent": "ភ្នាក់ងារសរសេរកូដរបស់ Cursor",
+		node: "ដំណើរការកម្មវិធី JavaScript និង dev server",
+		nvm: "ដំឡើង និងប្ដូរកំណែ Node.js",
+		npm: "ដំឡើងកញ្ចប់ មានមកជាមួយ Node.js",
+		yarn: "ដំឡើងកញ្ចប់ ជំនួស npm",
+		pnpm: "ដំឡើងកញ្ចប់ និងសន្សំទំហំថាស",
+		bun: "ដំណើរការ JavaScript និងដំឡើងកញ្ចប់",
+		python3: "ដំណើរការកម្មវិធី និងស្គ្រីប Python",
+		pip3: "ដំឡើងកញ្ចប់ Python",
+		dotnet: "បង្កើត និងដំណើរការកម្មវិធី .NET",
+		go: "បង្កើត និងដំណើរការកម្មវិធី Go",
+		cargo: "បង្កើត និងដំណើរការកម្មវិធី Rust",
+		ruby: "ដំណើរការកម្មវិធី និងស្គ្រីប Ruby",
+		git: "តាមដានការផ្លាស់ប្ដូរកូដរបស់អ្នក",
+		docker: "ដំណើរការមូលដ្ឋានទិន្នន័យ និងកម្មវិធីក្នុង container",
+	},
+} satisfies Record<SupportedLanguage, Record<string, string>>;
+
+export function aboutTool(name: string, language?: string): string | undefined {
+	const words: Record<string, string> = about[language === "cn" || language === "kh" ? language : "en"];
+	return Object.hasOwn(words, name) ? words[name] : undefined;
+}

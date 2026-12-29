@@ -1,16 +1,19 @@
-import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PageActions } from "@/app/components/PageChrome";
+import { actionStyle } from "@/features/environment/components/action-style";
+import { environmentLabels } from "@/features/environment/labels";
 import { environmentTool } from "@/features/tools/catalog";
 import { ToolCrumb } from "@/features/tools/components/ToolCrumb";
 import { ToolPageBody } from "@/features/tools/components/ToolPageBody";
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import { useLazifyStore } from "@/shared/hooks/use-lazify-store";
 import type { ToolCategory, ToolScanReport } from "@/shared/types/lazify";
-import { BodyText } from "@/shared/typography";
+import { BodyText, CardTitle, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { CategorySection } from "../components/CategorySection";
 import { InstallToolModal } from "../components/InstallToolModal";
@@ -30,59 +33,83 @@ interface EnvironmentPageProps {
 const categoryOrder: ToolCategory[] = ["agents", "nodejs", "python", "dotnet", "system"];
 
 export function EnvironmentPage({ report, loading, onRefresh }: Readonly<EnvironmentPageProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const { refreshSingleTool } = useLazifyStore();
+	const labels = environmentLabels(i18n.language);
 	const [nodeModalOpen, setNodeModalOpen] = useState(false);
 	const [installTarget, setInstallTarget] = useState<ToolScanReport["tools"][number] | null>(null);
 	const [installOpen, setInstallOpen] = useState(false);
 
 	const openInstall = (tool: ToolScanReport["tools"][number]) => {
+		latestCheck.current++;
 		setInstallTarget(tool);
 		setInstallOpen(true);
 	};
 
 	const closeInstall = () => {
 		setInstallOpen(false);
-		setTimeout(() => setInstallTarget(null), 350);
 	};
 
 	const [updateTarget, setUpdateTarget] = useState<ToolScanReport["tools"][number] | null>(null);
-	const [updateInfo, setUpdateInfo] = useState<
-		import("@/shared/types/lazify").ToolUpdateInfo | null
-	>(null);
+	const [updateInfo, setUpdateInfo] = useState<import("@/shared/types/lazify").ToolUpdateInfo | null>(null);
 	const [updateOpen, setUpdateOpen] = useState(false);
-	const [loadingTool, setLoadingTool] = useState<string | null>(null);
+	const latestCheck = useRef(0);
+	const latestReport = useRef(report);
+	useEffect(() => {
+		latestReport.current = report;
+	}, [report]);
+	const [checks, setChecks] = useState<Record<string, "loading" | { error: string } | undefined>>({});
 
 	const openUpdate = async (tool: ToolScanReport["tools"][number]) => {
-		setLoadingTool(tool.name);
-		const info = await globalThis.lazify.checkToolUpdate(tool.name, tool.version ?? "");
-		setLoadingTool(null);
-		setUpdateTarget(tool);
-		setUpdateInfo(info);
-		setUpdateOpen(true);
+		const request = ++latestCheck.current;
+		const { name } = tool;
+		setChecks((previous) => ({ ...previous, [name]: "loading" }));
+		let failure: string | undefined;
+		try {
+			const info = await globalThis.lazify.checkToolUpdate(name, tool.version ?? "");
+			const current = latestReport.current?.tools.find((entry) => entry.name === name);
+			if (!current?.available) return;
+			if ((!info.canCheck && !info.hasUpdate) || current.version !== tool.version) {
+				failure = environmentLabels(i18n.language).check;
+			} else if (request === latestCheck.current) {
+				setUpdateTarget(tool);
+				setUpdateInfo(info);
+				setUpdateOpen(true);
+			}
+		} catch (error) {
+			failure = [environmentLabels(i18n.language).check, errorMessage(error)].join(" ");
+		} finally {
+			const result = failure ? { error: failure } : undefined;
+			setChecks((previous) => ({ ...previous, [name]: result }));
+		}
+	};
+
+	const rereadTool = async (name: string) => {
+		let failure: string | undefined;
+		try {
+			await refreshSingleTool(name);
+		} catch (error) {
+			failure = [environmentLabels(i18n.language).reread, errorMessage(error)].join(" ");
+		}
+		const result = failure ? { error: failure } : undefined;
+		setChecks((previous) => (previous[name] === "loading" ? previous : { ...previous, [name]: result }));
 	};
 
 	const closeUpdate = () => {
 		setUpdateOpen(false);
-		setTimeout(() => {
-			setUpdateTarget(null);
-			setUpdateInfo(null);
-		}, 350);
 	};
 
-	const [uninstallTarget, setUninstallTarget] = useState<ToolScanReport["tools"][number] | null>(
-		null,
-	);
+	const [uninstallTarget, setUninstallTarget] = useState<ToolScanReport["tools"][number] | null>(null);
 	const [uninstallOpen, setUninstallOpen] = useState(false);
 
 	const openUninstall = (tool: ToolScanReport["tools"][number]) => {
+		latestCheck.current++;
 		setUninstallTarget(tool);
 		setUninstallOpen(true);
 	};
 
 	const closeUninstall = () => {
 		setUninstallOpen(false);
-		setTimeout(() => setUninstallTarget(null), 350);
 	};
 
 	const groupedTools = categoryOrder.reduce<Record<ToolCategory, ToolScanReport["tools"]>>(
@@ -100,70 +127,67 @@ export function EnvironmentPage({ report, loading, onRefresh }: Readonly<Environ
 			{/* The page's name and icon are already in the shell's top bar, so the
           only thing worth putting up there is the action. */}
 			<PageActions>
-				<button
-					type="button"
+				<LabelButton
+					label={loading ? labels.scanning : labels.rescan}
+					icon="refresh-circle"
+					loading={loading}
 					onClick={onRefresh}
-					disabled={loading}
-					className={clsx(
-						"group inline-flex items-center gap-1.5",
-						"rounded-lg border border-border bg-bg px-3 py-1",
-						"text-xs font-semibold text-muted",
-						"hover:border-accent hover:text-text",
-						"disabled:cursor-not-allowed disabled:opacity-60",
-					)}
-				>
-					<UiIcon
-						name="refresh-circle"
-						className={clsx("h-3.5 w-3.5 text-muted group-hover:text-accent", loading && "animate-spin")}
-					/>
-					{loading ? t(translation.GlobalTerm.Scanning) : t(translation.GlobalTerm.Refresh)}
-				</button>
+					className={actionStyle}
+				/>
 			</PageActions>
 
 			<ToolPageBody width="wide">
-				{loading && !report && (
-					<div className="flex items-center gap-3 text-sm text-muted">
-						<UiIcon name="refresh-circle" className="h-4 w-4 animate-spin" />
-						<BodyText as="span" className="text-muted">
-							{t(translation.Environment.ScanningMachine)}
-						</BodyText>
-					</div>
-				)}
+				<div className="flex flex-col gap-10 pt-1">
+					<section className="flex flex-col gap-6">
+						<div>
+							<CardTitle as="h2">{labels.tools}</CardTitle>
+							<SmallText className="mt-1 max-w-[80ch] leading-5">{labels.toolsAbout}</SmallText>
+						</div>
 
-				{!loading && !report && (
-					<BodyText className="text-muted">{t(translation.Environment.NoResults)}</BodyText>
-				)}
-
-				{report && (
-					<div className="flex flex-col gap-10">
-						{categoryOrder.map((category) =>
-							groupedTools[category].length > 0 ? (
-								<CategorySection
-									key={category}
-									category={category}
-									tools={groupedTools[category]}
-									loadingTool={loadingTool}
-									onNvmAction={() => setNodeModalOpen(true)}
-									onInstall={openInstall}
-									onUpdate={openUpdate}
-									onUninstall={openUninstall}
-								/>
-							) : null,
+						{loading && !report && (
+							<div className="flex items-center gap-3 text-sm text-muted">
+								<UiIcon name="refresh-circle" className="h-4 w-4 motion-safe:animate-spin" />
+								<BodyText as="span" className="text-muted">
+									{t(translation.Environment.ScanningMachine)}
+								</BodyText>
+							</div>
 						)}
-					</div>
-				)}
 
-				{/* Sits under the tool inventory: same question ("what is on this
-          machine"), but the answer changes minute to minute rather than
-          install to install, so it scans on its own. */}
-				<PortReaperSection />
+						{!loading && !report && <BodyText className="text-muted">{t(translation.Environment.NoResults)}</BodyText>}
+
+						{report &&
+							categoryOrder.map((category) =>
+								groupedTools[category].length > 0 ? (
+									<CategorySection
+										key={category}
+										category={category}
+										tools={groupedTools[category]}
+										checks={checks}
+										onNvmAction={() => {
+											latestCheck.current++;
+											setNodeModalOpen(true);
+										}}
+										onInstall={openInstall}
+										onUpdate={openUpdate}
+										onUninstall={openUninstall}
+									/>
+								) : null,
+							)}
+					</section>
+
+					<PortReaperSection
+						onAskToStop={() => {
+							latestCheck.current++;
+						}}
+					/>
+				</div>
 
 				<NodeVersionModal
 					open={nodeModalOpen}
 					onClose={() => setNodeModalOpen(false)}
 					onSelect={() => {
-						void refreshSingleTool("node");
-						void refreshSingleTool("npm");
+						void rereadTool("node");
+						void rereadTool("npm");
 					}}
 				/>
 
@@ -172,8 +196,7 @@ export function EnvironmentPage({ report, loading, onRefresh }: Readonly<Environ
 					open={installOpen}
 					onClose={closeInstall}
 					onInstalled={(toolName) => {
-						closeInstall();
-						void refreshSingleTool(toolName);
+						void rereadTool(toolName);
 					}}
 				/>
 
@@ -182,8 +205,7 @@ export function EnvironmentPage({ report, loading, onRefresh }: Readonly<Environ
 					open={uninstallOpen}
 					onClose={closeUninstall}
 					onUninstalled={(toolName) => {
-						closeUninstall();
-						void refreshSingleTool(toolName);
+						void rereadTool(toolName);
 					}}
 				/>
 
@@ -192,7 +214,7 @@ export function EnvironmentPage({ report, loading, onRefresh }: Readonly<Environ
 					updateInfo={updateInfo}
 					open={updateOpen}
 					onClose={closeUpdate}
-					onUpdated={(toolName) => void refreshSingleTool(toolName)}
+					onUpdated={(toolName) => void rereadTool(toolName)}
 				/>
 			</ToolPageBody>
 		</div>

@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 import { translation } from "@/i18n/translation";
 import { fieldChromeClassName } from "@/shared/ui/form/FormInput";
 
+import { fieldKeys } from "../lib/field-keys";
+
 interface EnvValueEditorProps {
-  value: string;
-  onChange: (next: string) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-  autoFocus?: boolean;
+	value: string;
+	onChange: (next: string) => void;
+	onCommit: () => void;
+	onCancel: () => void;
+	autoFocus?: boolean;
 }
 
 /**
@@ -24,34 +26,28 @@ interface EnvValueEditorProps {
  * from the panel on the next read.
  */
 export function EnvValueEditor({
-  value,
-  onChange,
-  onCommit,
-  onCancel,
-  autoFocus = false
+	value,
+	onChange,
+	onCommit,
+	onCancel,
+	autoFocus = false,
 }: Readonly<EnvValueEditorProps>) {
-  const { t } = useTranslation();
+	const { t } = useTranslation();
 
-  return (
-    <div className={fieldChromeClassName("default", "sm")}>
-      <textarea
-        value={value}
-        rows={3}
-        autoFocus={autoFocus}
-        spellCheck={false}
-        aria-label={t(translation.EnvPane.Value)}
-        placeholder={t(translation.EnvPane.ValuePlaceholder)}
-        className="w-full resize-none break-all border-0 bg-transparent p-0 font-mono text-xs text-text outline-hidden placeholder:text-muted"
-        onChange={(event) => onChange(event.target.value.replace(/[\r\n]+/g, ""))}
-        onKeyDown={(event) => {
-          // Enter commits rather than opening a line the file cannot hold.
-          if (event.key === "Enter") {
-            event.preventDefault();
-            onCommit();
-          }
-          if (event.key === "Escape") onCancel();
-        }}
-      />
-    </div>
-  );
+	return (
+		<div className={fieldChromeClassName("default", "sm")}>
+			<textarea
+				value={value}
+				rows={3}
+				autoFocus={autoFocus}
+				spellCheck={false}
+				aria-label={t(translation.EnvPane.Value)}
+				placeholder={t(translation.EnvPane.ValuePlaceholder)}
+				className="block w-full resize-none leading-relaxed break-all border-0 bg-transparent p-0 font-mono text-xs text-text outline-hidden placeholder:text-muted"
+				onChange={(event) => onChange(event.target.value.replace(/[\r\n]+/g, ""))}
+				// Enter commits rather than opening a line the file cannot hold.
+				onKeyDown={fieldKeys(onCommit, onCancel)}
+			/>
+		</div>
+	);
 }

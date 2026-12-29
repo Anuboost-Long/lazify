@@ -1,3 +1,4 @@
+import { errorMessage } from "@/platform/error-message";
 import { setSessionPath } from "@/platform/session-path";
 
 import { host, prepareHost } from "./host";
@@ -25,7 +26,7 @@ export interface NvmInstallResult {
 
 const failed = (err: unknown): NvmActionResult => ({
 	success: false,
-	output: err instanceof Error ? err.message : String(err),
+	output: errorMessage(err),
 });
 
 export async function listNvmVersions(): Promise<NvmVersionList> {
@@ -83,8 +84,7 @@ export async function installNvm(): Promise<NvmInstallResult> {
 	if (host.platform === "win32") {
 		return {
 			success: false,
-			output:
-				"Windows detected. Please install nvm-windows manually from https://github.com/coreybutler/nvm-windows",
+			output: "Windows detected. Please install nvm-windows manually from https://github.com/coreybutler/nvm-windows",
 			platform: "windows",
 		};
 	}
@@ -121,9 +121,7 @@ function parseNvmLs(output: string): NvmNodeVersion[] {
 
 	for (const line of lines) {
 		const currentMatch = /^->\s+(v\d+\.\d+\.\d+)(?:\s+\(lts\/(\w+)\))?/i.exec(line);
-		const normalMatch = !currentMatch
-			? /^\s+(v\d+\.\d+\.\d+)(?:\s+\(lts\/(\w+)\))?/i.exec(line)
-			: null;
+		const normalMatch = !currentMatch ? /^\s+(v\d+\.\d+\.\d+)(?:\s+\(lts\/(\w+)\))?/i.exec(line) : null;
 		const match = currentMatch ?? normalMatch;
 		if (!match) continue;
 
@@ -143,8 +141,7 @@ function parseNvmLs(output: string): NvmNodeVersion[] {
 }
 
 function compareNodeVersions(a: string, b: string): number {
-	const parse = (v: string) =>
-		v.replace(/^v/, "").split(".").map(Number) as [number, number, number];
+	const parse = (v: string) => v.replace(/^v/, "").split(".").map(Number) as [number, number, number];
 	const [aMaj, aMin, aPat] = parse(a);
 	const [bMaj, bMin, bPat] = parse(b);
 	return aMaj - bMaj || aMin - bMin || aPat - bPat;

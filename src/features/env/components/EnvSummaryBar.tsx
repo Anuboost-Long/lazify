@@ -7,6 +7,7 @@ import { IconButton } from "@/shared/ui/IconButton";
 interface EnvSummaryBarProps {
 	/** The file being shown, or null when the project has none. */
 	selected: string | null;
+	showName: boolean;
 	enabledCount: number;
 	disabledCount: number;
 	revealed: boolean;
@@ -19,6 +20,7 @@ interface EnvSummaryBarProps {
 /** Which file is open, how much is in it, and the three things to do to it. */
 export function EnvSummaryBar({
 	selected,
+	showName,
 	enabledCount,
 	disabledCount,
 	revealed,
@@ -30,13 +32,11 @@ export function EnvSummaryBar({
 	const { t } = useTranslation();
 
 	if (!selected) {
-		return (
-			<div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-				<SmallText as="span" className="text-muted! truncate">
-					{t(translation.EnvPane.NoFiles)}
-				</SmallText>
-			</div>
-		);
+		return loading ? (
+			<SmallText tone="muted" className="p-3 leading-relaxed">
+				{t(translation.GlobalTerm.Loading)}
+			</SmallText>
+		) : null;
 	}
 
 	const summary =
@@ -49,19 +49,21 @@ export function EnvSummaryBar({
 	const reveal = revealed ? t(translation.EnvPane.HideValues) : t(translation.EnvPane.ShowValues);
 
 	return (
-		<div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+		<div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2 [&_button]:size-7">
 			<MonoText
 				as="span"
-				className="text-text! shrink-0 rounded-sm bg-text/6 px-1.5 py-px text-[11px]"
+				title={selected}
+				className={showName ? "min-w-0 truncate font-semibold text-text!" : "sr-only"}
 			>
 				{selected}
 			</MonoText>
 
-			<CaptionText tone="muted" className="min-w-0 flex-1 truncate">
-				{summary}
+			<CaptionText tone="muted" className={loading ? "min-w-0 truncate" : "sr-only"}>
+				{loading ? t(translation.GlobalTerm.Loading) : summary}
 			</CaptionText>
 
 			<IconButton
+				className="ml-auto"
 				icon={revealed ? "shield-check" : "shield-off"}
 				title={reveal}
 				aria-label={reveal}
@@ -71,7 +73,7 @@ export function EnvSummaryBar({
 				icon="refresh-circle"
 				title={t(translation.GlobalTerm.Refresh)}
 				aria-label={t(translation.GlobalTerm.Refresh)}
-				iconClassName={loading ? "animate-spin" : undefined}
+				iconClassName={loading ? "motion-safe:animate-spin" : undefined}
 				onClick={onRefresh}
 			/>
 			<IconButton
@@ -79,7 +81,7 @@ export function EnvSummaryBar({
 				title={t(translation.EnvPane.AddVariable)}
 				aria-label={t(translation.EnvPane.AddVariable)}
 				onClick={onAdd}
-				className="text-accent"
+				className="bg-accent/10 text-accent!"
 			/>
 		</div>
 	);

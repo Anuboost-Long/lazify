@@ -1,3 +1,5 @@
+import { compareVersions } from "@/shared/lib/package-version-matcher/semver-utils";
+
 import { host } from "../host";
 import { loginShell } from "../login-shell";
 import { run } from "../run";
@@ -30,6 +32,26 @@ export async function npmViewUpdate(name: string, currentVersion: string): Promi
 	try {
 		const { stdout } = await runWithNvm(`npm view ${tag} version`, 10000);
 		return compareToLatest(currentVersion, parseNpmViewVersion(stdout));
+	} catch {
+		return CANNOT_CHECK;
+	}
+}
+
+/**
+ * The newest release whatever its major, since agent CLIs are meant to stay
+ * current. An installed version ahead of npm's is not offered a downgrade.
+ */
+export async function npmLatestUpdate(npmPackage: string, currentVersion: string): Promise<ToolUpdateInfo> {
+	try {
+		const { stdout } = await runWithNvm(`npm view ${npmPackage}@latest version`, 10000);
+		const latest = parseNpmViewVersion(stdout);
+		if (!latest) return CANNOT_CHECK;
+
+		return {
+			hasUpdate: compareVersions(normalize(latest), normalize(currentVersion)) > 0,
+			latestVersion: latest,
+			canCheck: true,
+		};
 	} catch {
 		return CANNOT_CHECK;
 	}

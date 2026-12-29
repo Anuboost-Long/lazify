@@ -1,20 +1,20 @@
 import clsx from "clsx";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { runAction } from "@/features/environment/actions";
+import { environmentLabels } from "@/features/environment/labels";
 import { translation } from "@/i18n/translation";
+import { errorMessage } from "@/platform/error-message";
 import type { NvmNodeVersion } from "@/shared/types/lazify";
-import {
-	BodyText,
-	MonoText,
-	OverlineText,
-	PillText,
-	SectionTitle,
-	Typography,
-} from "@/shared/typography";
-import { CodeField } from "@/shared/ui/code/CodeField";
+import { BodyText, CardTitle, SmallText, MonoText } from "@/shared/typography";
+import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
+
+import { actionStyle } from "./action-style";
+import { ActionStatus } from "./ToolDialogContent";
 
 interface NodeVersionModalProps {
 	open: boolean;
@@ -22,25 +22,34 @@ interface NodeVersionModalProps {
 	onSelect?: (version: string) => void;
 }
 
-type ModalState = "loading" | "nvm-missing" | "nvm-empty" | "ready" | "installing" | "install-done";
-
-const ACCENT_LINE = {
-	background: "linear-gradient(to right, transparent, var(--lz-accent), transparent)",
-	opacity: 0.55,
-} as const;
+type ModalState = "loading" | "list-failed" | "nvm-missing" | "nvm-empty" | "ready" | "installing" | "install-done";
 
 export function NodeVersionModal({ open, onClose, onSelect }: Readonly<NodeVersionModalProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 	const [state, setState] = useState<ModalState>("loading");
 	const [versions, setVersions] = useState<NvmNodeVersion[]>([]);
 	const [selected, setSelected] = useState<string | null>(null);
 	const [installOutput, setInstallOutput] = useState("");
 	const [installSuccess, setInstallSuccess] = useState(false);
+	const [failure, setFailure] = useState("");
 	const [applying, setApplying] = useState<"session" | "default" | null>(null);
 
+	const latestLoad = useRef(0);
+
 	const load = useCallback(async () => {
+		const request = ++latestLoad.current;
+		setFailure("");
 		setState("loading");
-		const result = await globalThis.lazify.nvmListVersions();
+		let result: Awaited<ReturnType<typeof globalThis.lazify.nvmListVersions>>;
+		try {
+			result = await globalThis.lazify.nvmListVersions();
+		} catch (error) {
+			if (request !== latestLoad.current) return;
+			setFailure(errorMessage(error));
+			setState("list-failed");
+			return;
+		}
+		if (request !== latestLoad.current) return;
 		if (!result.nvmAvailable) {
 			setState("nvm-missing");
 		} else if (result.versions.length === 0) {
@@ -58,273 +67,155 @@ export function NodeVersionModal({ open, onClose, onSelect }: Readonly<NodeVersi
 	}, [open, load]);
 
 	const handleInstall = useCallback(async () => {
+		latestLoad.current++;
 		setState("installing");
-		const result = await globalThis.lazify.installNvm();
+		const result = await runAction(() => globalThis.lazify.installNvm());
 		setInstallOutput(result.output);
 		setInstallSuccess(result.success);
 		setState("install-done");
 	}, []);
 
-	const handleUseSession = useCallback(async () => {
+	const apply = async (mode: "session" | "default") => {
 		if (!selected) return;
-		setApplying("session");
-		await globalThis.lazify.nvmUse(selected);
+		setApplying(mode);
+		setFailure("");
+		// The default only affects future shells. Also switch this session.
+		const result = await runAction(async () => {
+			if (mode === "default") {
+				const saved = await globalThis.lazify.nvmSetDefault(selected);
+				if (!saved.success) return saved;
+			}
+			return globalThis.lazify.nvmUse(selected);
+		});
 		setApplying(null);
+		if (!result.success) {
+			setFailure(result.output || environmentLabels(i18n.language).node);
+			return;
+		}
 		onSelect?.(selected);
 		onClose();
-	}, [selected, onSelect, onClose]);
-
-	const handleSetDefault = useCallback(async () => {
-		if (!selected) return;
-		setApplying("default");
-		await globalThis.lazify.nvmSetDefault(selected);
-		// `nvm alias default` only changes what future shells start with —
-		// applying it to this already-running process needs `nvm use` too.
-		await globalThis.lazify.nvmUse(selected);
-		setApplying(null);
-		onSelect?.(selected);
-		onClose();
-	}, [selected, onSelect, onClose]);
-
+	};
+	const busy = !!applying || state === "installing";
 	return (
-		<BaseModal open={open} onClose={onClose}>
-			<div className="w-[480px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-shell border border-border bg-soft shadow-panel">
-				{/* Header */}
-				<div className="relative overflow-hidden border-b border-border px-6 py-5">
-					<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
-					<div className="flex items-center justify-between gap-4">
-						<div>
-							<OverlineText className="text-muted">{t(translation.NodeVersionModal.Eyebrow)}</OverlineText>
-							<SectionTitle className="mt-1 text-2xl">
-								{t(translation.NodeVersionModal.Title)}
-							</SectionTitle>
-						</div>
-						<button
-							type="button"
-							onClick={onClose}
-							className="rounded-xl border border-border bg-bg p-2 text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
-						>
-							<UiIcon name="xmark" className="h-4 w-4" />
-						</button>
-					</div>
+		<BaseModal
+			overlayClassName="motion-reduce:[&_*]:transition-none! motion-reduce:[&_*]:animate-none!"
+			open={open}
+			cancellable={!busy}
+			onClose={busy ? undefined : onClose}
+		>
+			<div className="w-120 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere rounded-xl border border-border bg-soft shadow-lg">
+				<div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3 sm:px-5">
+					<CardTitle as="h3">{t(translation.NodeVersionModal.Title)}</CardTitle>
+					<IconButton
+						icon="xmark"
+						title={t(translation.GlobalTerm.Close)}
+						className="size-9 shrink-0 rounded-md! pointer-coarse:size-11 focus-visible:outline-2 focus-visible:outline-accent"
+						onClick={onClose}
+						disabled={busy}
+					/>
 				</div>
-
-				{/* Body */}
-				<div className="p-6">
-					{/* Loading */}
-					{state === "loading" && (
-						<div className="flex items-center justify-center gap-3 py-8 text-sm text-muted">
-							<UiIcon name="refresh-circle" className="h-4 w-4 animate-spin text-accent" />
-							<BodyText as="span" className="text-muted">
-								{t(translation.NodeVersionModal.ScanningNvm)}
-							</BodyText>
+				<div className="px-4 py-4 sm:px-5">
+					{state === "loading" && <ActionStatus title={t(translation.NodeVersionModal.ScanningNvm)} />}
+					{state === "list-failed" && (
+						<div className="space-y-3">
+							<ActionStatus success={false} title={environmentLabels(i18n.language).versions} output={failure} />
+							<LabelButton
+								className={actionStyle}
+								label={translation.GlobalTerm.Retry}
+								variant="default"
+								onClick={load}
+							/>
 						</div>
 					)}
-
-					{/* nvm not installed */}
 					{state === "nvm-missing" && (
 						<div className="space-y-3">
-							<div className="rounded-2xl border border-warning/20 bg-warning/5 px-4 py-4">
-								<div className="flex items-start gap-3">
-									<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-warning/25 bg-warning/10 text-warning">
-										<UiIcon name="warning-triangle" className="h-4 w-4" />
-									</div>
-									<div>
-										<BodyText className="font-semibold text-text">
-											{t(translation.NodeVersionModal.NvmNotInstalled)}
-										</BodyText>
-										<BodyText className="mt-1 text-xs text-muted">
-											{t(translation.NodeVersionModal.NvmDesc)}
-										</BodyText>
-									</div>
-								</div>
+							<div>
+								<BodyText className="font-medium">{t(translation.NodeVersionModal.NvmNotInstalled)}</BodyText>
+								<SmallText className="mt-1">{t(translation.NodeVersionModal.NvmDesc)}</SmallText>
 							</div>
-
-							<button
-								type="button"
+							<LabelButton
+								label={translation.NodeVersionModal.InstallNvm}
+								variant="accent"
+								className={actionStyle}
 								onClick={handleInstall}
-								className={clsx(
-									"group relative w-full overflow-hidden rounded-2xl border border-accent/30 bg-accent/8 px-4 py-4",
-									"text-left transition-colors duration-150 hover:border-accent/50 hover:bg-accent/12",
-								)}
-							>
-								<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
-								<div className="flex items-center gap-3">
-									<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/20 bg-accent/10 text-accent">
-										<UiIcon name="play" className="h-4 w-4" />
-									</div>
-									<div>
-										<BodyText className="font-semibold text-accent">
-											{t(translation.NodeVersionModal.InstallNvm)}
-										</BodyText>
-										<PillText className="mt-0.5 text-accent/60">
-											{t(translation.NodeVersionModal.InstallNvmSubtitle)}
-										</PillText>
-									</div>
-									<UiIcon
-										name="arrow-right"
-										className="ml-auto h-4 w-4 text-accent/50 transition-transform duration-150 group-hover:translate-x-0.5"
-									/>
-								</div>
-							</button>
+							/>
+							<SmallText>{t(translation.NodeVersionModal.InstallNvmSubtitle)}</SmallText>
 						</div>
 					)}
 
 					{/* nvm found but no versions listed */}
 					{state === "nvm-empty" && (
 						<div className="space-y-3">
-							<div className="rounded-2xl border border-border/60 bg-bg px-4 py-4">
-								<div className="flex items-start gap-3">
-									<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-warning/25 bg-warning/10 text-warning">
-										<UiIcon name="warning-triangle" className="h-4 w-4" />
-									</div>
-									<div>
-										<BodyText className="font-semibold text-text">
-											{t(translation.NodeVersionModal.NoVersionsFound)}
-										</BodyText>
-										<BodyText className="mt-1 text-xs text-muted">
-											{t(translation.NodeVersionModal.NvmEmptyDesc)}
-										</BodyText>
-									</div>
-								</div>
+							<div>
+								<BodyText className="font-medium">{t(translation.NodeVersionModal.NoVersionsFound)}</BodyText>
+								<SmallText className="mt-1">{t(translation.NodeVersionModal.NvmEmptyDesc)}</SmallText>
 							</div>
-							<button
-								type="button"
+							<LabelButton
+								className={actionStyle}
+								label={translation.GlobalTerm.Retry}
+								variant="default"
 								onClick={load}
-								className="w-full rounded-2xl border border-border bg-bg px-4 py-3 text-sm font-semibold text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
-							>
-								{t(translation.GlobalTerm.Retry)}
-							</button>
+							/>
 						</div>
 					)}
 
-					{/* Installing */}
 					{state === "installing" && (
-						<div className="flex flex-col items-center gap-4 py-8">
-							<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-accent/20 bg-accent/10 text-accent">
-								<UiIcon name="refresh-circle" className="h-6 w-6 animate-spin" />
-							</div>
-							<div className="text-center">
-								<BodyText className="font-semibold text-text">
-									{t(translation.NodeVersionModal.InstallingNvm)}
-								</BodyText>
-								<BodyText className="mt-1 text-xs text-muted">
-									{t(translation.NodeVersionModal.InstallingNvmDesc)}
-								</BodyText>
-							</div>
-						</div>
+						<ActionStatus
+							title={t(translation.NodeVersionModal.InstallingNvm)}
+							description={t(translation.NodeVersionModal.InstallingNvmDesc)}
+						/>
 					)}
-
-					{/* Install result */}
 					{state === "install-done" && (
 						<div className="space-y-3">
-							<div
-								className={clsx(
-									"rounded-2xl border px-4 py-4",
-									installSuccess ? "border-success/20 bg-success/5" : "border-error/20 bg-error/5",
+							<ActionStatus
+								success={installSuccess}
+								output={installOutput}
+								title={t(
+									installSuccess ? translation.NodeVersionModal.NvmSuccess : translation.NodeVersionModal.NvmFailed,
 								)}
-							>
-								<div className="flex items-start gap-3">
-									<div
-										className={clsx(
-											"flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
-											installSuccess
-												? "border-success/25 bg-success/10 text-success"
-												: "border-error/25 bg-error/10 text-error",
-										)}
-									>
-										<UiIcon name={installSuccess ? "check-circle" : "warning-triangle"} className="h-4 w-4" />
-									</div>
-									<div>
-										<BodyText
-											className={clsx("font-semibold", installSuccess ? "text-success" : "text-error")}
-										>
-											{installSuccess
-												? t(translation.NodeVersionModal.NvmSuccess)
-												: t(translation.NodeVersionModal.NvmFailed)}
-										</BodyText>
-										<BodyText className="mt-1 text-xs text-muted">
-											{installSuccess
-												? t(translation.NodeVersionModal.NvmSuccessDesc)
-												: t(translation.NodeVersionModal.NvmFailedDesc)}
-										</BodyText>
-									</div>
-								</div>
-							</div>
-
-							{installOutput && (
-								<CodeField className="max-h-36 overflow-y-auto rounded-2xl border border-border bg-bg px-4 py-3 font-mono text-[10px] leading-5 text-muted/70 whitespace-pre-wrap">
-									{installOutput}
-								</CodeField>
-							)}
-
+								description={t(
+									installSuccess
+										? translation.NodeVersionModal.NvmSuccessDesc
+										: translation.NodeVersionModal.NvmFailedDesc,
+								)}
+							/>
 							{installSuccess && (
-								<button
-									type="button"
+								<LabelButton
+									className={actionStyle}
+									label={translation.NodeVersionModal.RestartApp}
 									onClick={() => globalThis.lazify.relaunchApp()}
-									className="relative w-full overflow-hidden rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm font-semibold text-accent transition-colors duration-150 hover:border-accent/50 hover:bg-accent/15"
-								>
-									<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
-									{t(translation.NodeVersionModal.RestartApp)}
-								</button>
+								/>
 							)}
 						</div>
 					)}
 
 					{/* Version list */}
 					{state === "ready" && (
-						<div className="max-h-[340px] space-y-1.5 overflow-y-auto pr-0.5">
-							{versions.map((ver, i) => (
+						<div className="max-h-85 divide-y divide-border overflow-y-auto">
+							{versions.map((ver) => (
 								<button
 									key={ver.version}
 									type="button"
+									aria-label={ver.version}
+									aria-describedby={`node-${ver.version}-details`}
+									aria-pressed={selected === ver.version}
+									disabled={busy}
 									onClick={() => setSelected(ver.version)}
-									className={clsx(
-										"group relative w-full overflow-hidden rounded-2xl border px-4 py-3.5 text-left",
-										"animate-fadeIn opacity-0",
-										"transition-[border-color,background-color] duration-150",
-										selected === ver.version
-											? "border-accent/30 bg-accent/8"
-											: "border-border bg-bg hover:border-accent/20",
-									)}
-									style={{ animationDelay: `${i * 30}ms` }}
+									className="flex min-h-11 w-full min-w-0 items-center gap-3 px-2 py-2 text-left transition-colors hover:bg-text/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
 								>
-									{selected === ver.version && (
-										<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
-									)}
-
-									<div className="flex items-center gap-3">
-										<div
-											className={clsx(
-												"h-4 w-4 shrink-0 rounded-full border-2 transition-colors duration-150",
-												selected === ver.version
-													? "border-accent bg-accent"
-													: "border-border bg-transparent group-hover:border-accent/50",
-											)}
-										/>
-										<MonoText as="span" className="text-sm font-semibold text-text">
-											{ver.version}
-										</MonoText>
-
-										<div className="flex flex-1 items-center gap-1.5">
-											{ver.lts && (
-												<PillText
-													as="span"
-													className="rounded-full border border-accent/20 bg-accent/10 px-2 py-0.5 text-[9px] text-accent"
-												>
-													LTS · {ver.lts}
-												</PillText>
-											)}
-											{ver.current && (
-												<PillText
-													as="span"
-													className="rounded-full border border-border bg-soft px-2 py-0.5 text-[9px] text-muted"
-												>
-													Active
-												</PillText>
-											)}
-										</div>
-									</div>
+									<MonoText as="span" className="w-24 shrink-0 font-semibold tabular-nums text-text!">
+										{ver.version}
+									</MonoText>
+									<span id={`node-${ver.version}-details`} className="flex min-w-0 flex-1 justify-between gap-3">
+										<SmallText as="span" className="truncate">
+											{ver.lts ? `LTS · ${ver.lts}` : null}
+										</SmallText>
+										{ver.current && <SmallText as="span">{t(translation.Extensions.Active)}</SmallText>}
+									</span>
+									<UiIcon
+										name="check-circle"
+										className={clsx("size-4 shrink-0 text-accent", selected !== ver.version && "invisible")}
+									/>
 								</button>
 							))}
 						</div>
@@ -333,74 +224,44 @@ export function NodeVersionModal({ open, onClose, onSelect }: Readonly<NodeVersi
 
 				{/* Footer */}
 				{state === "ready" && (
-					<div className="border-t border-border px-6 py-4">
+					<div className="border-t border-border px-4 py-3 sm:px-5 empty:hidden">
 						<div className="mb-3 flex items-center gap-2">
-							<OverlineText as="span" className="text-muted">
+							<SmallText as="span" className="text-muted">
 								{t(translation.GlobalTerm.Selected)}
-							</OverlineText>
-							<MonoText as="span" className="text-sm font-semibold text-accent">
+							</SmallText>
+							<MonoText as="span" className="font-semibold text-text!">
 								{selected}
 							</MonoText>
 						</div>
-						<div className="flex items-center gap-2">
-							<button
-								type="button"
-								onClick={onClose}
-								disabled={!!applying}
-								className="rounded-2xl border border-border bg-bg px-4 py-2.5 text-sm font-semibold text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text disabled:opacity-50"
-							>
-								{t(translation.GlobalTerm.Cancel)}
-							</button>
-							<div className="flex flex-1 items-center gap-2">
-								<button
-									type="button"
-									onClick={() => void handleUseSession()}
-									disabled={!selected || !!applying}
-									className={clsx(
-										"flex-1 rounded-2xl border border-transparent bg-accent px-4 py-2.5",
-										"text-sm font-semibold text-bg",
-										"transition-[background-color,opacity] duration-150 hover:bg-accentHover",
-										"disabled:cursor-not-allowed disabled:opacity-50",
-									)}
-								>
-									{applying === "session" ? (
-										<Typography
-											as="span"
-											variant="body"
-											className="flex items-center justify-center gap-2 text-inherit"
-										>
-											<UiIcon name="refresh-circle" className="h-3.5 w-3.5 animate-spin" />
-											{t(translation.NodeVersionModal.Applying)}
-										</Typography>
-									) : (
-										t(translation.NodeVersionModal.UseOnce)
-									)}
-								</button>
-								<button
-									type="button"
-									onClick={() => void handleSetDefault()}
-									disabled={!selected || !!applying}
-									className={clsx(
-										"relative flex-1 overflow-hidden rounded-2xl border border-accent/25 bg-transparent px-4 py-2.5",
-										"text-sm font-semibold text-accent/80",
-										"transition-colors duration-150 hover:border-accent/50 hover:bg-accent/10 hover:text-accent",
-										"disabled:cursor-not-allowed disabled:opacity-50",
-									)}
-								>
-									{applying === "default" ? (
-										<Typography
-											as="span"
-											variant="body"
-											className="flex items-center justify-center gap-2 text-inherit"
-										>
-											<UiIcon name="refresh-circle" className="h-3.5 w-3.5 animate-spin" />
-											{t(translation.NodeVersionModal.Applying)}
-										</Typography>
-									) : (
-										t(translation.NodeVersionModal.SetAsDefault)
-									)}
-								</button>
+						{failure && (
+							<div role="alert" className="mb-3 whitespace-pre-wrap text-sm text-error">
+								{failure}
 							</div>
+						)}
+						<div className="flex flex-wrap justify-end gap-2">
+							<LabelButton
+								className={actionStyle}
+								label={translation.GlobalTerm.Cancel}
+								disabled={busy}
+								onClick={onClose}
+							/>
+							{(["session", "default"] as const).map((mode) => (
+								<LabelButton
+									key={mode}
+									className={actionStyle}
+									label={
+										applying === mode
+											? translation.NodeVersionModal.Applying
+											: mode === "session"
+												? translation.NodeVersionModal.UseOnce
+												: translation.NodeVersionModal.SetAsDefault
+									}
+									loading={applying === mode}
+									disabled={!selected || busy}
+									variant={mode === "session" ? "accent" : "default"}
+									onClick={() => void apply(mode)}
+								/>
+							))}
 						</div>
 					</div>
 				)}

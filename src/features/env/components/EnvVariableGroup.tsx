@@ -1,18 +1,17 @@
-import clsx from "clsx";
 import type { ReactNode } from "react";
 
 import { CaptionText } from "@/shared/typography";
 
 interface EnvVariableGroupProps {
-  label: string;
-  count: number;
-  /** Dims the heading for the group that is switched off. */
-  muted?: boolean;
-  children: ReactNode;
+	label: string;
+	count: number;
+	/** Dims the heading for the group that is switched off. */
+	muted?: boolean;
+	children: ReactNode;
 }
 
 /**
- * A titled band of variable cards.
+ * A titled group of variables.
  *
  * Active and commented-out variables answer different questions — "what is this
  * project running with" versus "what could I turn back on" — so they are read
@@ -20,31 +19,19 @@ interface EnvVariableGroupProps {
  * carries the count, which is the number people actually came to check.
  */
 export function EnvVariableGroup({ label, count, muted = false, children }: Readonly<EnvVariableGroupProps>) {
-  return (
-    <section className="mb-5 last:mb-1">
-      <header className="sticky top-0 z-10 flex items-center gap-2 bg-bg/95 px-1 py-1 backdrop-blur-sm">
-        <CaptionText
-          tone="muted"
-          className={clsx("uppercase tracking-wide", muted ? "opacity-70" : "text-text!")}
-        >
-          {label}
-        </CaptionText>
+	return (
+		<section className="border-b border-border last:border-0">
+			<header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-bg px-3 py-2">
+				<CaptionText tone={muted ? "muted" : "text"} className="font-semibold leading-relaxed">
+					{label}
+				</CaptionText>
 
-        <span
-          className={clsx(
-            "rounded-full px-1.5 text-[10px] font-semibold leading-4",
-            muted ? "bg-text/6 text-muted" : "bg-accent/10 text-accent"
-          )}
-        >
-          {count}
-        </span>
+				<span className="rounded-full bg-text/6 px-1.5 text-[11px] leading-4 text-muted tabular-nums">{count}</span>
+			</header>
 
-        <span aria-hidden className="h-px flex-1 bg-border" />
-      </header>
-
-      {/* Rows carry their own padding, so the space between them comes from
+			{/* Rows carry their own padding, so the space between them comes from
           that rather than from a gap — one rhythm instead of two. */}
-      <div className="pt-0.5">{children}</div>
-    </section>
-  );
+			<div className="divide-y divide-border">{children}</div>
+		</section>
+	);
 }

@@ -1,6 +1,7 @@
 import { host } from "../host";
 import { probeViaNvm } from "./nvm-shell";
 import type { ToolModule } from "./types";
+import { npmLatestUpdate } from "./update-checks";
 
 /**
  * The agent CLIs that ship as npm globals.
@@ -11,21 +12,29 @@ import type { ToolModule } from "./types";
  * login shell either cannot see the tool or installs a second copy beside it.
  */
 function npmAgent(name: string, displayName: string, npmPackage: string): ToolModule {
-  return {
-    name,
-    displayName,
-    category: "agents",
-    nvmActions: ["install", "update", "uninstall"],
+	return {
+		name,
+		displayName,
+		category: "agents",
+		nvmActions: ["install", "update", "uninstall"],
 
-    probe: () => probeViaNvm(name),
-    install: () => ({ command: `npm install -g ${npmPackage}` }),
-    // Re-installing at @latest is how npm-distributed CLIs update themselves.
-    update: () => `npm install -g ${npmPackage}@latest`,
-    uninstall: () => ({ command: `npm uninstall -g ${npmPackage}` })
-  };
+		probe: () => probeViaNvm(name),
+		install: () => ({ command: `npm install -g ${npmPackage}` }),
+		// Re-installing at @latest is how npm-distributed CLIs update themselves.
+		update: () => `npm install -g ${npmPackage}@latest`,
+		uninstall: () => ({ command: `npm uninstall -g ${npmPackage}` }),
+		checkUpdate: (currentVersion) => npmLatestUpdate(npmPackage, currentVersion),
+	};
 }
 
-export const claudeTool = npmAgent("claude", "Claude Code", "@anthropic-ai/claude-code");
+/**
+ * Claude Code also comes from its own installer. Only its own updater knows
+ * which copy is running; npm would update a second one beside it.
+ */
+export const claudeTool: ToolModule = {
+	...npmAgent("claude", "Claude Code", "@anthropic-ai/claude-code"),
+	update: () => "claude update",
+};
 export const codexTool = npmAgent("codex", "Codex", "@openai/codex");
 export const geminiTool = npmAgent("gemini", "Gemini CLI", "@google/gemini-cli");
 export const copilotTool = npmAgent("copilot", "Copilot CLI", "@github/copilot");
@@ -36,22 +45,22 @@ export const copilotTool = npmAgent("copilot", "Copilot CLI", "@github/copilot")
  * that script put where.
  */
 export const cursorTool: ToolModule = {
-  name: "cursor-agent",
-  displayName: "Cursor",
-  category: "agents",
-  nvmActions: ["install", "update"],
+	name: "cursor-agent",
+	displayName: "Cursor",
+	category: "agents",
+	nvmActions: ["install", "update"],
 
-  probe: () => probeViaNvm("cursor-agent"),
+	probe: () => probeViaNvm("cursor-agent"),
 
-  install() {
-    // The installer is a POSIX shell script; there is no Windows equivalent.
-    if (host.platform === "win32") return null;
+	install() {
+		// The installer is a POSIX shell script; there is no Windows equivalent.
+		if (host.platform === "win32") return null;
 
-    return {
-      command: "curl https://cursor.com/install -fsS | bash",
-      note: "Runs Cursor's own installer script, which writes to ~/.local/bin. Removing it again is manual."
-    };
-  },
+		return {
+			command: "curl https://cursor.com/install -fsS | bash",
+			note: "Runs Cursor's own installer script, which writes to ~/.local/bin. Removing it again is manual.",
+		};
+	},
 
-  update: () => (host.platform === "win32" ? null : "cursor-agent update")
+	update: () => (host.platform === "win32" ? null : "cursor-agent update"),
 };

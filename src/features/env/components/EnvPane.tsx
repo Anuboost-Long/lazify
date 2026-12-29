@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { EnvVariable } from "@/shared/types/lazify";
 import { CaptionText, SmallText } from "@/shared/typography";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { useProjectEnv } from "../hooks/use-project-env";
 import { EnvAddForm } from "./EnvAddForm";
@@ -31,44 +32,60 @@ export function EnvPane({ projectPath, active = true }: Readonly<EnvPaneProps>) 
 	const [revealed, setRevealed] = useState(true);
 	const [adding, setAdding] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const running = useRef(false);
 
 	const variables = env.file?.variables ?? [];
 	const enabled = variables.filter((variable) => variable.enabled);
 	const disabled = variables.filter((variable) => !variable.enabled);
 
+	// By name and not by line, so an open editor survives lines moving above it.
+	const seen = new Map<string, number>();
+	const rowKeys = new Map(
+		variables.map(({ key, line }) => {
+			const copy = seen.get(key) ?? 0;
+			seen.set(key, copy + 1);
+			return [line, `${key}-${copy}`];
+		}),
+	);
+
 	// Every mutation is a write to a file the user cannot afford to have raced,
 	// so the rows lock for the round-trip rather than queue up edits.
 	const run = async (work: () => Promise<boolean>) => {
+		if (running.current) return false;
+
+		running.current = true;
 		setBusy(true);
 		try {
 			return await work();
 		} finally {
+			running.current = false;
 			setBusy(false);
 		}
 	};
 
 	const renderVariable = (variable: EnvVariable) => (
 		<EnvVariableRow
-			key={`${variable.line}-${variable.key}`}
+			key={rowKeys.get(variable.line)}
 			variable={variable}
 			revealed={revealed}
 			busy={busy}
 			onToggle={(next) => void run(() => env.update(variable.line, variable.key, { enabled: next }))}
-			onSave={(key, value) => void run(() => env.update(variable.line, variable.key, { key, value }))}
+			onSave={(patch) => run(() => env.update(variable.line, variable.key, patch))}
 			onDelete={() => void run(() => env.remove(variable.line, variable.key))}
 		/>
 	);
 
 	if (!projectPath) {
-		return <SmallText className="text-muted! block px-3 py-3">{t(translation.EnvPane.NoProject)}</SmallText>;
+		return <SmallText className="text-muted! block p-3 leading-relaxed">{t(translation.EnvPane.NoProject)}</SmallText>;
 	}
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&_button]:rounded-md [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-accent pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11 motion-reduce:[&_*]:transition-none!">
 			<EnvFileTabs files={env.files} selected={env.selected} onSelect={env.select} />
 
 			<EnvSummaryBar
 				selected={env.selected}
+				showName={env.files.length < 2}
 				enabledCount={enabled.length}
 				disabledCount={disabled.length}
 				revealed={revealed}
@@ -79,14 +96,17 @@ export function EnvPane({ projectPath, active = true }: Readonly<EnvPaneProps>) 
 			/>
 
 			{env.error ? (
-				<CaptionText className="block border-b border-border bg-rose-500/6 px-3 py-1.5 text-rose-600! dark:text-rose-400!">
+				<CaptionText
+					tone="error"
+					className="max-h-[35%] shrink-0 overflow-auto border-b border-border bg-error/5 px-3 py-2 leading-relaxed [overflow-wrap:anywhere]"
+				>
 					{env.error}
 				</CaptionText>
 			) : null}
 
-			<div className="min-h-0 flex-1 overflow-auto p-1.5">
+			<div className="min-h-0 flex-1 overflow-auto">
 				{adding && env.selected ? (
-					<div className="mb-2">
+					<div>
 						<EnvAddForm
 							activeKeys={enabled.map((variable) => variable.key)}
 							busy={busy}
@@ -97,20 +117,22 @@ export function EnvPane({ projectPath, active = true }: Readonly<EnvPaneProps>) 
 				) : null}
 
 				{env.files.length === 0 && !env.loading ? (
-					<div className="px-1 py-2">
-						<SmallText className="text-muted! block">{t(translation.EnvPane.NoFiles)}</SmallText>
-						<button
-							type="button"
-							onClick={() => void env.create(".env")}
-							className="mt-2 rounded-md bg-accent/10 px-2 py-1 text-xs text-accent transition-colors hover:bg-accent/20"
-						>
-							{t(translation.EnvPane.CreateFile)}
-						</button>
+					<div className="p-3">
+						{!env.error && (
+							<SmallText tone="muted" className="mb-2 block leading-relaxed">
+								{t(translation.EnvPane.NoFiles)}
+							</SmallText>
+						)}
+						<LabelButton
+							label={translation.EnvPane.CreateFile}
+							variant="accent"
+							onClick={() => void run(() => env.create(".env"))}
+						/>
 					</div>
 				) : null}
 
-				{env.selected && variables.length === 0 && !env.loading ? (
-					<SmallText className="text-muted! block px-1 py-2">{t(translation.EnvPane.Empty)}</SmallText>
+				{env.selected && variables.length === 0 && !env.loading && !env.error && !adding ? (
+					<SmallText className="text-muted! block p-3 leading-relaxed">{t(translation.EnvPane.Empty)}</SmallText>
 				) : null}
 
 				{enabled.length > 0 ? (

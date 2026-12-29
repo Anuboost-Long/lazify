@@ -35,17 +35,30 @@ async function powershellCsv(pipeline: string): Promise<string[][]> {
 }
 
 /** The process table, the one way of asking for it that is still supported. */
-const cimProcesses = (select: string) =>
-	powershellCsv(`Get-CimInstance Win32_Process | Select-Object ${select}`);
+const cimProcesses = (select: string) => powershellCsv(`Get-CimInstance Win32_Process | Select-Object ${select}`);
 
 // ---------------------------------------------------------------------------
 // Port scanning
 // ---------------------------------------------------------------------------
 
+const LOOPBACK = /^(?:localhost|\[?(?:::ffff:)?127(?:\.\d+){3}\]?|\[?::1\]?)$/i;
+
+/** One row per process and port. Open at several addresses, it is as reachable as the most open of them. */
+function onePerPort(rows: ListeningPort[]): ListeningPort[] {
+	const results = new Map<string, ListeningPort>();
+
+	for (const row of rows) {
+		const key = `${row.pid}:${row.port}`;
+		const kept = results.get(key);
+		if (!kept || (LOOPBACK.test(kept.address) && !LOOPBACK.test(row.address))) results.set(key, row);
+	}
+
+	return [...results.values()];
+}
+
 /** `lsof -i TCP -sTCP:LISTEN -P -n`, the macOS answer and the first Linux one. */
 function parseLsof(stdout: string): ListeningPort[] {
-	const results: ListeningPort[] = [];
-	const seen = new Set<string>();
+	const rows: ListeningPort[] = [];
 
 	for (const line of stdout.split("\n").slice(1)) {
 		const parts = line.trim().split(/\s+/);
@@ -60,15 +73,11 @@ function parseLsof(stdout: string): ListeningPort[] {
 
 		const port = Number.parseInt(portMatch[1], 10);
 		const address = name.slice(0, name.lastIndexOf(":")) || "*";
-		const key = `${pid}:${port}`;
 
-		if (!seen.has(key)) {
-			seen.add(key);
-			results.push({ pid, port, command, address });
-		}
+		rows.push({ pid, port, command, address });
 	}
 
-	return results;
+	return onePerPort(rows);
 }
 
 /**
@@ -83,20 +92,8 @@ function parseLsof(stdout: string): ListeningPort[] {
 async function scanWindowsPorts(): Promise<ListeningPort[]> {
 	const names = await readProcessNames();
 
-	const collect = (rows: Array<{ address: string; port: number; pid: number }>) => {
-		const results: ListeningPort[] = [];
-		const seen = new Set<string>();
-
-		for (const row of rows) {
-			const key = `${row.pid}:${row.port}`;
-			if (seen.has(key)) continue;
-
-			seen.add(key);
-			results.push({ ...row, command: names.get(row.pid) ?? "unknown" });
-		}
-
-		return results;
-	};
+	const collect = (rows: Array<Omit<ListeningPort, "command">>) =>
+		onePerPort(rows.map((row) => ({ ...row, command: names.get(row.pid) ?? "unknown" })));
 
 	try {
 		const rows = await powershellCsv(
@@ -192,8 +189,9 @@ export async function scanListeningPorts(): Promise<ListeningPort[]> {
 				maxBuffer: 2 * 1024 * 1024,
 			});
 			return parseLsof(stdout).sort((a, b) => a.port - b.port);
-		} catch {
-			throw new Error("lsof unavailable");
+		} catch (error) {
+			// lsof also exits 1 over a single thing it couldn't read, with the rest printed.
+			return parseLsof((error as { stdout?: string }).stdout ?? "").sort((a, b) => a.port - b.port);
 		}
 	} catch {
 		return [];
@@ -272,6 +270,31 @@ export async function readCommandLines(): Promise<Map<number, string>> {
 	}
 
 	return lines;
+}
+
+/** pid -> the folder a process runs in. Windows has no supported way to ask. */
+export async function readWorkingFolders(pids: number[]): Promise<Map<number, string>> {
+	const folders = new Map<number, string>();
+	if (pids.length === 0 || (await onWindows())) return folders;
+
+	try {
+		// lsof exits 1 when any one pid has ended, though it still answers for the rest.
+		const { stdout } = await execFileAsync(
+			"/bin/sh",
+			["-c", 'lsof -a -d cwd -Fpn -p "$1" 2>/dev/null; exit 0', "sh", [...new Set(pids)].join(",")],
+			{ timeout: 4000, maxBuffer: 2 * 1024 * 1024 },
+		);
+
+		let pid = 0;
+		for (const line of stdout.split("\n")) {
+			if (line.startsWith("p")) pid = Number(line.slice(1));
+			else if (line.startsWith("n/")) folders.set(pid, line.slice(1));
+		}
+	} catch {
+		// The folder is a label; the rows are still usable without it.
+	}
+
+	return folders;
 }
 
 // Returns the set of all descendant PIDs (inclusive of rootPid).

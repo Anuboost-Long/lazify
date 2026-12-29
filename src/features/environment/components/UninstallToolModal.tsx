@@ -1,13 +1,16 @@
-import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { runAction } from "@/features/environment/actions";
 import { translation } from "@/i18n/translation";
 import type { DetectedTool } from "@/shared/types/lazify";
-import { BodyText, MonoText, OverlineText, SectionTitle } from "@/shared/typography";
-import { CodeField } from "@/shared/ui/code/CodeField";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { BodyText, CardTitle, SmallText } from "@/shared/typography";
+import { IconButton } from "@/shared/ui/IconButton";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
+
+import { actionStyle } from "./action-style";
+import { ActionStatus, CommandPreview } from "./ToolDialogContent";
 
 interface UninstallToolModalProps {
 	tool: DetectedTool | null;
@@ -18,22 +21,7 @@ interface UninstallToolModalProps {
 
 type UninstallState = "confirm" | "removing" | "done";
 
-const ACCENT_LINE = {
-	background: "linear-gradient(to right, transparent, var(--lz-error), transparent)",
-	opacity: 0.55,
-} as const;
-
-/**
- * The counterpart to InstallToolModal, kept as its own screen rather than a
- * mode of that one: the command it runs is destructive, so the confirm step
- * shows it plainly and the accent is the error colour throughout.
- */
-export function UninstallToolModal({
-	tool,
-	open,
-	onClose,
-	onUninstalled,
-}: Readonly<UninstallToolModalProps>) {
+export function UninstallToolModal({ tool, open, onClose, onUninstalled }: Readonly<UninstallToolModalProps>) {
 	const { t } = useTranslation();
 	const [state, setState] = useState<UninstallState>("confirm");
 	const [output, setOutput] = useState("");
@@ -50,7 +38,7 @@ export function UninstallToolModal({
 	const handleUninstall = useCallback(async () => {
 		if (!tool) return;
 		setState("removing");
-		const result = await globalThis.lazify.uninstallTool(tool.name);
+		const result = await runAction(() => globalThis.lazify.uninstallTool(tool.name));
 		setOutput(result.output);
 		setSuccess(result.success);
 		setState("done");
@@ -59,33 +47,29 @@ export function UninstallToolModal({
 
 	return (
 		<BaseModal
+			overlayClassName="motion-reduce:[&_*]:transition-none! motion-reduce:[&_*]:animate-none!"
 			open={open}
 			onClose={state === "removing" ? undefined : onClose}
 			cancellable={state !== "removing"}
 		>
-			<div className="w-[440px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-shell border border-border bg-soft shadow-panel">
-				{/* Header */}
-				<div className="relative overflow-hidden border-b border-border px-6 py-5">
-					<div className="pointer-events-none absolute inset-x-0 top-0 h-px" style={ACCENT_LINE} />
-					<div className="flex items-center justify-between gap-4">
-						<div>
-							<OverlineText className="text-muted">{t(translation.UninstallToolModal.Title)}</OverlineText>
-							<SectionTitle className="mt-1 text-2xl">{tool?.displayName}</SectionTitle>
-						</div>
-						{state !== "removing" && (
-							<button
-								type="button"
-								onClick={onClose}
-								className="rounded-xl border border-border bg-bg p-2 text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
-							>
-								<UiIcon name="xmark" className="h-4 w-4" />
-							</button>
-						)}
+			<div className="w-120 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere rounded-xl border border-border bg-soft shadow-lg">
+				<div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3 sm:px-5">
+					<div className="min-w-0">
+						<SmallText>{t(translation.UninstallToolModal.Title)}</SmallText>
+						<CardTitle as="h3" title={tool?.displayName} className="truncate">
+							{tool?.displayName}
+						</CardTitle>
 					</div>
+					{state !== "removing" && (
+						<IconButton
+							icon="xmark"
+							title={t(translation.GlobalTerm.Close)}
+							className="size-9 shrink-0 rounded-md! pointer-coarse:size-11 focus-visible:outline-2 focus-visible:outline-accent"
+							onClick={onClose}
+						/>
+					)}
 				</div>
-
-				{/* Body */}
-				<div className="p-6">
+				<div className="px-4 py-4 sm:px-5">
 					{/* Confirm */}
 					{state === "confirm" && tool && (
 						<div className="space-y-4">
@@ -93,112 +77,55 @@ export function UninstallToolModal({
 								{t(translation.UninstallToolModal.WillRun, { name: tool.displayName })}
 							</BodyText>
 
-							<div className="rounded-2xl border border-border bg-bg px-4 py-3">
-								<OverlineText className="mb-2 text-muted">{t(translation.GlobalTerm.Command)}</OverlineText>
-								<MonoText as="code" className="break-all text-sm text-error">
-									{tool.uninstallCommand}
-								</MonoText>
-							</div>
-
-							<div className="flex items-start gap-2.5 rounded-2xl border border-border/60 bg-bg/60 px-3.5 py-3">
-								<UiIcon name="warning-triangle" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-								<BodyText className="text-xs text-muted">
-									{t(translation.UninstallToolModal.KeepsSessions)}
-								</BodyText>
-							</div>
+							<CommandPreview command={tool.uninstallCommand} />
+							<SmallText>{t(translation.UninstallToolModal.KeepsSessions)}</SmallText>
 						</div>
 					)}
-
-					{/* Removing */}
 					{state === "removing" && (
-						<div className="flex flex-col items-center gap-4 py-6">
-							<div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-error/20 bg-error/10 text-error">
-								<UiIcon name="refresh-circle" className="h-6 w-6 animate-spin" />
-							</div>
-							<div className="text-center">
-								<BodyText className="font-semibold text-text">
-									{t(translation.UninstallToolModal.Removing, { name: tool?.displayName })}
-								</BodyText>
-								<BodyText className="mt-1 text-xs text-muted">
-									{t(translation.InstallToolModal.InstallingDesc)}
-								</BodyText>
-							</div>
-						</div>
+						<ActionStatus
+							title={t(translation.UninstallToolModal.Removing, { name: tool?.displayName })}
+							description={t(translation.InstallToolModal.InstallingDesc)}
+						/>
 					)}
-
-					{/* Done */}
 					{state === "done" && (
-						<div className="space-y-3">
-							<div
-								className={clsx(
-									"rounded-2xl border px-4 py-4",
-									success ? "border-success/20 bg-success/5" : "border-error/20 bg-error/5",
-								)}
-							>
-								<div className="flex items-start gap-3">
-									<div
-										className={clsx(
-											"flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
-											success
-												? "border-success/25 bg-success/10 text-success"
-												: "border-error/25 bg-error/10 text-error",
-										)}
-									>
-										<UiIcon name={success ? "check-circle" : "warning-triangle"} className="h-4 w-4" />
-									</div>
-									<div>
-										<BodyText className={clsx("font-semibold", success ? "text-success" : "text-error")}>
-											{success
-												? t(translation.UninstallToolModal.RemoveSuccess, { name: tool?.displayName })
-												: t(translation.UninstallToolModal.RemoveFailed)}
-										</BodyText>
-										<BodyText className="mt-1 text-xs text-muted">
-											{success
-												? t(translation.UninstallToolModal.SuccessDesc)
-												: t(translation.InstallToolModal.FailedDesc)}
-										</BodyText>
-									</div>
-								</div>
-							</div>
-
-							{output && (
-								<CodeField className="max-h-40 overflow-y-auto rounded-2xl border border-border bg-bg px-4 py-3 font-mono text-[10px] leading-5 text-muted/70 whitespace-pre-wrap">
-									{output}
-								</CodeField>
-							)}
-						</div>
+						<ActionStatus
+							success={success}
+							output={output}
+							title={
+								success
+									? t(translation.UninstallToolModal.RemoveSuccess, { name: tool?.displayName })
+									: t(translation.UninstallToolModal.RemoveFailed)
+							}
+							description={!success && output ? t(translation.InstallToolModal.FailedDesc) : undefined}
+						/>
 					)}
 				</div>
-
 				{/* Footer */}
-				<div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+				<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-5 empty:hidden">
 					{state === "confirm" && (
 						<>
-							<button
-								type="button"
+							<LabelButton
+								className={actionStyle}
+								label={translation.GlobalTerm.Cancel}
+								variant="default"
 								onClick={onClose}
-								className="rounded-2xl border border-border bg-bg px-4 py-2.5 text-sm font-semibold text-muted transition-colors duration-150 hover:border-accent/30 hover:text-text"
-							>
-								{t(translation.GlobalTerm.Cancel)}
-							</button>
-							<button
-								type="button"
+							/>
+							<LabelButton
+								className={actionStyle}
+								label={translation.GlobalTerm.Uninstall}
+								variant="error"
 								onClick={handleUninstall}
-								className="rounded-2xl border border-transparent bg-error px-5 py-2.5 text-sm font-semibold text-bg transition-opacity duration-150 hover:opacity-90"
-							>
-								{t(translation.GlobalTerm.Uninstall)}
-							</button>
+							/>
 						</>
 					)}
 
 					{state === "done" && (
-						<button
-							type="button"
+						<LabelButton
+							className={actionStyle}
+							label={translation.GlobalTerm.Done}
+							variant="default"
 							onClick={onClose}
-							className="rounded-2xl border border-transparent bg-accent px-5 py-2.5 text-sm font-semibold text-bg transition-[background-color] duration-150 hover:bg-accentHover"
-						>
-							{t(translation.GlobalTerm.Done)}
-						</button>
+						/>
 					)}
 				</div>
 			</div>
