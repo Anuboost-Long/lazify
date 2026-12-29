@@ -53,6 +53,7 @@ Each request:
 | 40 | [Install a model from files the user already has](40-install-a-model-from-a-folder.md) | Drafted 2026-12-19 |
 | 41 | [Keep the build caches of all Chain apps small](41-keep-build-caches-small.md) | Sent 2026-12-20; built in chain-sdk's working tree: a 10 GB total bound across apps (least recently used first), `chain clean --all` for every registered app, `clean:rust`. Shared release cache investigated and left out. Not run on real caches or Windows |
 | 42 | [Let the app tune how varied a trained voice sounds](42-vary-trained-voice-delivery.md) | Drafted 2026-12-20 |
+| 44 | [Long-running piped programs that outlive a page reload](44-piped-programs-that-outlive-a-reload.md) | Drafted 2026-12-25, not sent; waits for the go-ahead on `docs/features/agent-chat-mode.md` |
 
 Overlap with Mneme: request 01's read-only allow-list design fork would also
 answer Mneme's request 11 (`external-file-read`).
