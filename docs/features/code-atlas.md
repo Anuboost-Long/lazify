@@ -1,5 +1,10 @@
 # Code Atlas
 
+**Switched off for launch (2026-12-25).** `codeAtlasEnabled` in
+`src/shared/lib/features.ts` is `false`, which hides the sidebar page, the ⌘7
+shortcut and its Settings row, both routes, and the assistant's two Atlas
+screens. The code and tests stay. Set it to `true` to bring everything back.
+
 Code Atlas is a main sidebar page (`/atlas`, ⌘7; the old `/tools/code-atlas`
 address redirects). It shows a project as an isometric 3D city, so a
 developer new to a repository can see its architecture, move through its
