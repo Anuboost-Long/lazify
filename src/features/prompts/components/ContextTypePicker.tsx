@@ -5,39 +5,40 @@ import { CONTEXT_TYPES, type ContextTypeId } from "@/features/prompts/lib/contex
 import { CaptionText, SmallText } from "@/shared/typography";
 
 interface ContextTypePickerProps {
-  selected: ContextTypeId;
-  onSelect: (type: ContextTypeId) => void;
+	selected: ContextTypeId;
+	onSelect: (type: ContextTypeId) => void;
 }
 
 /** Which kind of context this is — chosen first, since it decides the fields. */
 export function ContextTypePicker({ selected, onSelect }: Readonly<ContextTypePickerProps>) {
-  const { t } = useTranslation();
+	const { t } = useTranslation();
 
-  return (
-    <div className="grid grid-cols-2 gap-2">
-      {CONTEXT_TYPES.map((type) => {
-        const active = type.id === selected;
+	return (
+		<div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+			{CONTEXT_TYPES.map((type) => {
+				const active = type.id === selected;
 
-        return (
-          <button
-            key={type.id}
-            type="button"
-            onClick={() => onSelect(type.id)}
-            aria-pressed={active}
-            className={clsx(
-              "rounded-xl border p-3 text-left transition-colors",
-              active ? "border-accent bg-accent/[0.07]" : "border-border hover:border-accent/40"
-            )}
-          >
-            <SmallText className={clsx("block font-semibold", active && "text-accent!")}>
-              {t(type.label)}
-            </SmallText>
-            <CaptionText tone="muted" className="mt-0.5 block leading-5">
-              {t(type.description)}
-            </CaptionText>
-          </button>
-        );
-      })}
-    </div>
-  );
+				return (
+					<button
+						key={type.id}
+						type="button"
+						onClick={() => onSelect(type.id)}
+						aria-pressed={active}
+						className={clsx(
+							"rounded-lg px-3 py-2 text-left focus-visible:outline-accent",
+							active ? "bg-accent/10" : "hover:bg-text/5",
+						)}
+					>
+						<SmallText className="block font-semibold text-text!">
+							{active && <span aria-hidden="true">✓ </span>}
+							{t(type.label)}
+						</SmallText>
+						<CaptionText tone="muted" className="mt-0.5 block leading-5">
+							{t(type.description)}
+						</CaptionText>
+					</button>
+				);
+			})}
+		</div>
+	);
 }

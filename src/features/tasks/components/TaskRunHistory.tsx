@@ -1,73 +1,80 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { TaskAgentRun } from "@/shared/lib/tasks/types";
 import { translation } from "@/i18n/translation";
+import type { TaskAgentRun } from "@/shared/lib/tasks/types";
 import { CaptionText } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { IconButton } from "@/shared/ui/IconButton";
+
+import { copyPrompt } from "../lib/copy-prompt";
+import { useTaskLabels } from "./labels";
 
 interface TaskRunHistoryProps {
-  taskId: string;
+	taskId: string;
 }
 
 function when(iso: string): string {
-  const at = new Date(iso);
-  return `${at.toLocaleDateString()} ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+	const at = new Date(iso);
+	if (Number.isNaN(at.getTime())) return iso;
+
+	return `${at.toLocaleDateString()} ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /** What this task has already been sent to an agent, and exactly how it read. */
 export function TaskRunHistory({ taskId }: Readonly<TaskRunHistoryProps>) {
-  const { t } = useTranslation();
-  const [runs, setRuns] = useState<TaskAgentRun[]>([]);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+	const { t } = useTranslation();
+	const labels = useTaskLabels();
+	const [runs, setRuns] = useState<TaskAgentRun[] | null>(null);
+	const [failed, setFailed] = useState(false);
+	const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+	useEffect(() => {
+		let cancelled = false;
 
-    void globalThis.lazify.listTaskRuns(taskId).then((loaded) => {
-      if (!cancelled) setRuns(loaded);
-    });
+		globalThis.lazify.listTaskRuns(taskId).then(
+			(loaded) => {
+				if (!cancelled) setRuns(loaded);
+			},
+			() => {
+				if (!cancelled) setFailed(true);
+			},
+		);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [taskId]);
+		return () => {
+			cancelled = true;
+		};
+	}, [taskId]);
 
-  const copy = async (run: TaskAgentRun) => {
-    await navigator.clipboard.writeText(run.generatedPrompt);
-    setCopiedId(run.id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
+	const copy = async (run: TaskAgentRun) => {
+		if (!(await copyPrompt(run.generatedPrompt, labels))) return;
+		setCopiedId(run.id);
+		setTimeout(() => setCopiedId(null), 2000);
+	};
 
-  if (runs.length === 0) {
-    return (
-      <CaptionText tone="muted" className="block">
-        {t(translation.Tasks.NoRuns)}
-      </CaptionText>
-    );
-  }
+	if (!runs?.length) {
+		return (
+			<CaptionText tone="muted" className="block">
+				{failed ? labels.historyFailed : t(runs ? translation.Tasks.NoRuns : translation.GlobalTerm.Loading)}
+			</CaptionText>
+		);
+	}
 
-  return (
-    <div className="flex flex-col gap-0.5">
-      {runs.map((run) => (
-        <div key={run.id} className="flex items-center gap-2">
-          <UiIcon name="play" className="h-3 w-3 shrink-0 text-muted" />
-
-          <CaptionText tone="muted" className="min-w-0 flex-1 truncate">
-            {run.agentLabel ? `${run.agentLabel} · ` : ""}
-            {when(run.startedAt)}
-          </CaptionText>
-
-          <button
-            type="button"
-            onClick={() => void copy(run)}
-            aria-label={t(translation.Tasks.CopyRunPrompt)}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-text/10 hover:text-accent"
-          >
-            <UiIcon name={copiedId === run.id ? "check-circle" : "code"} className="h-3 w-3" />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
+	return (
+		<div className="divide-y divide-border">
+			{runs.map((run) => (
+				<div key={run.id} className="flex items-center gap-2">
+					<CaptionText title={run.agentLabel} className="min-w-0 flex-1 truncate font-semibold">
+						{run.agentLabel}
+					</CaptionText>
+					<CaptionText className="tabular-nums">{when(run.startedAt)}</CaptionText>
+					<IconButton
+						icon={copiedId === run.id ? "check-circle" : "code"}
+						onClick={() => void copy(run)}
+						aria-label={t(translation.Tasks.CopyRunPrompt)}
+						className="size-8 rounded-md! pointer-coarse:size-11"
+					/>
+				</div>
+			))}
+		</div>
+	);
 }

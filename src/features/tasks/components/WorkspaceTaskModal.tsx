@@ -4,9 +4,12 @@ import type { Task } from "@/shared/lib/tasks/types";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 
 import { usePromptPresets } from "../../prompts";
+import { useTaskEditor } from "../hooks/use-task-editor";
 import { useTasks } from "../hooks/use-tasks";
+import { DeleteTaskConfirm } from "./DeleteTaskConfirm";
 import { projectFolderName } from "./project-name";
 import { TaskDetailModal } from "./TaskDetailModal";
+import { TaskErrorToast } from "./TaskErrorToast";
 
 interface WorkspaceTaskModalProps {
 	open: boolean;
@@ -16,46 +19,45 @@ interface WorkspaceTaskModalProps {
 }
 
 /** Adds a task from the project's own page, where the work is being looked at. */
-export function WorkspaceTaskModal({
-	open,
-	projectPath,
-	projects,
-	onClose,
-}: Readonly<WorkspaceTaskModalProps>) {
+export function WorkspaceTaskModal({ open, projectPath, projects, onClose }: Readonly<WorkspaceTaskModalProps>) {
 	const { presets } = usePromptPresets();
-	const { create, update, setStatus, remove } = useTasks(projectPath);
-	// Null until it is saved, then the same pane keeps working on it.
-	const [task, setTask] = useState<Task | null>(null);
+	const { error, dismissError, remove, ...changes } = useTasks(projectPath);
+	const editor = useTaskEditor(changes);
+	const [deleting, setDeleting] = useState<Task | null>(null);
 
 	const close = () => {
-		setTask(null);
+		editor.close();
 		onClose();
 	};
 
 	return (
-		<TaskDetailModal
-			open={open}
-			task={task}
-			projects={projects}
-			projectPath={projectPath}
-			projectName={projectFolderName(projectPath)}
-			presets={presets}
-			onSaveTask={(input) => {
-				if (task) void update(task.id, input);
-				else void create(input).then(setTask);
-			}}
-			onSetStatus={(status) => {
-				if (!task) return;
-				void setStatus(task.id, status);
-				setTask({ ...task, status });
-			}}
-			onDeleteTask={() => {
-				if (!task) return;
-				void remove(task.id);
-				close();
-			}}
-			onSent={close}
-			onClose={close}
-		/>
+		<>
+			<TaskDetailModal
+				open={open}
+				task={editor.task}
+				projects={projects}
+				projectPath={projectPath}
+				projectName={projectFolderName(projectPath)}
+				presets={presets}
+				onSaveTask={editor.save}
+				onSetStatus={(status) => void editor.move(status)}
+				onDeleteTask={() => setDeleting(editor.task)}
+				onSent={close}
+				onClose={close}
+			/>
+
+			<DeleteTaskConfirm
+				task={deleting}
+				onConfirm={(task) => {
+					setDeleting(null);
+					void remove(task.id).then((removed) => {
+						if (removed) close();
+					});
+				}}
+				onCancel={() => setDeleting(null)}
+			/>
+
+			<TaskErrorToast error={error?.during === "change" ? error : null} onClose={dismissError} />
+		</>
 	);
 }

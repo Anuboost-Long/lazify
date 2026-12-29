@@ -1,68 +1,57 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo } from "react";
 
 import type { ContextEntry, ContextEntryInput, ContextScope } from "@/features/prompts/lib/types";
 
+import { useStoredList } from "./use-stored-list";
+
 /** A project's context and the global entries that apply to it. */
 export function useContextEntries(projectPath: string) {
-  const [entries, setEntries] = useState<ContextEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+	// Asked for even with no project: the global entries hold regardless, and a
+	// page that showed nothing until a project was picked hid half the feature.
+	const read = useCallback(
+		(): Promise<ContextEntry[]> => globalThis.lazify.listContextEntries(projectPath),
+		[projectPath],
+	);
+	const { items, setItems, loading, error, dismissError, refresh, change } = useStoredList(read);
 
-  // Asked for even with no project: the global entries hold regardless, and a
-  // page that showed nothing until a project was picked hid half the feature.
-  const refresh = useCallback(async () => {
-    setEntries(await globalThis.lazify.listContextEntries(projectPath));
-    setLoading(false);
-  }, [projectPath]);
+	// Until the new project's list arrives, the last one's entries are still here.
+	const entries = useMemo(
+		() => items.filter((entry) => entry.scope === "global" || entry.scopeKey === projectPath),
+		[items, projectPath],
+	);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+	const create = useCallback(
+		(input: ContextEntryInput) => change(() => globalThis.lazify.createContextEntry(input)),
+		[change],
+	);
 
-  const create = useCallback(
-    async (input: ContextEntryInput) => {
-      await globalThis.lazify.createContextEntry(input);
-      await refresh();
-    },
-    [refresh]
-  );
+	const update = useCallback(
+		(id: string, input: ContextEntryInput) => change(() => globalThis.lazify.updateContextEntry(id, input)),
+		[change],
+	);
 
-  const update = useCallback(
-    async (id: string, input: ContextEntryInput) => {
-      await globalThis.lazify.updateContextEntry(id, input);
-      await refresh();
-    },
-    [refresh]
-  );
+	// Switched here as well as in the store, so the row answers the click at once.
+	const setActive = useCallback(
+		async (id: string, isActive: boolean) => {
+			setItems((current) => current.map((entry) => (entry.id === id ? { ...entry, isActive } : entry)));
+			await change(() => globalThis.lazify.setContextEntryActive(id, isActive));
+		},
+		[change, setItems],
+	);
 
-  // Switched here as well as in the store, so the row answers the click at once.
-  const setActive = useCallback(async (id: string, isActive: boolean) => {
-    setEntries((current) =>
-      current.map((entry) => (entry.id === id ? { ...entry, isActive } : entry))
-    );
-    await globalThis.lazify.setContextEntryActive(id, isActive);
-  }, []);
+	const setPackActive = useCallback(
+		async (scope: ContextScope, scopeKey: string, pack: string, isActive: boolean) => {
+			setItems((current) =>
+				current.map((entry) =>
+					entry.scope === scope && entry.scopeKey === scopeKey && entry.pack === pack ? { ...entry, isActive } : entry,
+				),
+			);
+			await change(() => globalThis.lazify.setContextPackActive(scope, scopeKey, pack, isActive));
+		},
+		[change, setItems],
+	);
 
-  const setPackActive = useCallback(
-    async (scope: ContextScope, scopeKey: string, pack: string, isActive: boolean) => {
-      setEntries((current) =>
-        current.map((entry) =>
-          entry.scope === scope && entry.scopeKey === scopeKey && entry.pack === pack
-            ? { ...entry, isActive }
-            : entry
-        )
-      );
-      await globalThis.lazify.setContextPackActive(scope, scopeKey, pack, isActive);
-    },
-    []
-  );
+	const remove = useCallback((id: string) => change(() => globalThis.lazify.deleteContextEntry(id)), [change]);
 
-  const remove = useCallback(
-    async (id: string) => {
-      await globalThis.lazify.deleteContextEntry(id);
-      await refresh();
-    },
-    [refresh]
-  );
-
-  return { entries, loading, refresh, create, update, setActive, setPackActive, remove };
+	return { entries, loading, error, dismissError, refresh, create, update, setActive, setPackActive, remove };
 }

@@ -1,129 +1,100 @@
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
-import type { Task } from "@/shared/lib/tasks/types";
 import { translation } from "@/i18n/translation";
-import { SmallText } from "@/shared/typography";
-import { Tooltip } from "@/shared/ui/Tooltip";
-import UiIcon from "@/shared/ui/icons/UiIcon";
-import { StatusToggle, TaskChip, priorityRule } from "./task-visuals";
+import type { Task } from "@/shared/lib/tasks/types";
+import { CaptionText, SmallText } from "@/shared/typography";
+import { parseIsoDate } from "@/shared/ui/date/calendar-grid";
+import { IconButton } from "@/shared/ui/IconButton";
+
+import { StatusToggle } from "./task-visuals";
+import { priorityLabel } from "./TaskMetaFields";
 
 interface TaskRowProps {
-  task: Task;
-  selected?: boolean;
-  onSelect?: () => void;
-  onCycleStatus: () => void;
-  /** Hands the task's prompt to the agent on screen. Absent where none is. */
-  onSendPrompt?: () => void;
-  onEdit?: () => void;
-  onDelete?: () => void;
+	task: Task;
+	selected?: boolean;
+	onSelect?: () => void;
+	onCycleStatus: () => void;
+	/** Hands the task's prompt to the agent on screen. Absent where none is. */
+	onSendPrompt?: () => void;
+	onEdit?: () => void;
+	onDelete?: () => void;
 }
 
 /** Overdue is worth colouring; a date on its own is not. */
 function overdue(deadline: string, done: boolean): boolean {
-  return !done && new Date(deadline) < new Date(new Date().toDateString());
+	const due = parseIsoDate(deadline.slice(0, 10));
+	return !done && due !== null && due < new Date(new Date().toDateString());
 }
 
-/** The same card as the home page's, narrowed for the rail it lives in. */
 export function TaskRow({
-  task,
-  selected = false,
-  onSelect,
-  onCycleStatus,
-  onSendPrompt,
-  onEdit,
-  onDelete
+	task,
+	selected = false,
+	onSelect,
+	onCycleStatus,
+	onSendPrompt,
+	onEdit,
+	onDelete,
 }: Readonly<TaskRowProps>) {
-  const { t } = useTranslation();
-  const done = task.status === "done";
+	const { t } = useTranslation();
+	const done = task.status === "done";
 
-  return (
-    <div
-      className={clsx(
-        "group relative flex items-start gap-2 overflow-hidden rounded-lg border bg-soft",
-        "py-2 pl-3 pr-1.5",
-        selected ? "border-accent/50 bg-accent/6" : "border-border hover:border-accent/40"
-      )}
-    >
-      <span
-        aria-hidden
-        className={clsx("absolute inset-y-0 left-0 w-[3px]", priorityRule[task.priority])}
-      />
+	const late = task.deadline && overdue(task.deadline, done);
 
-      <div className="mt-0.5">
-        <StatusToggle status={task.status} onCycle={onCycleStatus} compact />
-      </div>
+	return (
+		<div
+			className={clsx(
+				"group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-2 py-1.5",
+				"@min-[34rem]:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
+				selected ? "bg-accent/8" : "hover:bg-text/4",
+			)}
+		>
+			<StatusToggle status={task.status} onCycle={onCycleStatus} compact />
+			<button
+				type="button"
+				onClick={onSelect}
+				title={task.name}
+				className="min-w-0 rounded-md text-left focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11"
+			>
+				<SmallText className={clsx("block truncate font-semibold text-text!", done && "line-through")}>
+					{task.name}
+				</SmallText>
+			</button>
 
-      <div className="min-w-0 flex-1">
-        <button type="button" onClick={onSelect} className="block w-full text-left">
-          <SmallText
-            className={clsx(
-              "block truncate font-semibold",
-              selected ? "text-accent!" : "text-text!",
-              done && "line-through"
-            )}
-          >
-            {task.name}
-          </SmallText>
-        </button>
+			<div className="col-start-2 col-end-4 row-start-2 flex flex-wrap items-center gap-x-3 @min-[34rem]:col-start-3 @min-[34rem]:row-start-1 @min-[34rem]:grid @min-[34rem]:grid-cols-[4rem_7rem_7rem]">
+				<CaptionText className={task.priority === "high" ? "font-semibold text-text!" : undefined}>
+					{t(priorityLabel[task.priority])}
+				</CaptionText>
+				{task.requirements.length > 0 ? (
+					<CaptionText>{t(translation.Tasks.RequirementCount, { count: task.requirements.length })}</CaptionText>
+				) : null}
+				{task.deadline ? (
+					<CaptionText tone={late ? "error" : "muted"} className="col-start-3 tabular-nums">
+						{late ? `${t(translation.Home.Overdue)} ` : ""}
+						{task.deadline}
+					</CaptionText>
+				) : null}
+			</div>
 
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          {task.status === "doing" ? (
-            <TaskChip icon="play" tone="accent">
-              {t(translation.Tasks.StatusDoing)}
-            </TaskChip>
-          ) : null}
-
-          {task.requirements.length > 0 ? (
-            <TaskChip icon="check-circle">
-              {t(translation.Tasks.RequirementCount, { count: task.requirements.length })}
-            </TaskChip>
-          ) : null}
-
-          {task.deadline ? (
-            <TaskChip tone={overdue(task.deadline, done) ? "error" : "muted"}>
-              {task.deadline}
-            </TaskChip>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100">
-        {onSendPrompt ? (
-          <Tooltip content={t(translation.Tasks.SendPrompt)} side="left">
-            <button
-              type="button"
-              onClick={onSendPrompt}
-              aria-label={t(translation.Tasks.SendPrompt)}
-              className="rounded-sm p-1 text-muted hover:text-accent"
-            >
-              <UiIcon name="sparks" className="h-3 w-3" />
-            </button>
-          </Tooltip>
-        ) : null}
-
-        {onEdit ? (
-          <button
-            type="button"
-            onClick={onEdit}
-            aria-label={t(translation.GlobalTerm.Rename)}
-            className="rounded-sm p-1 text-muted hover:text-text"
-          >
-            <UiIcon name="edit" className="h-3 w-3" />
-          </button>
-        ) : null}
-
-        {onDelete ? (
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label={t(translation.GlobalTerm.Delete)}
-            className="rounded-sm p-1 text-muted hover:text-error"
-          >
-            <UiIcon name="trash" className="h-3 w-3" />
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
+			<div className="flex items-center [&_button]:size-7 [&_button]:rounded-md! pointer-coarse:[&_button]:size-11">
+				{onSendPrompt ? (
+					<IconButton
+						icon="sparks"
+						tooltipSide="left"
+						onClick={onSendPrompt}
+						aria-label={t(translation.Tasks.SendPrompt)}
+					/>
+				) : null}
+				{onEdit ? <IconButton icon="edit" onClick={onEdit} aria-label={t(translation.GlobalTerm.Rename)} /> : null}
+				{onDelete ? (
+					<IconButton
+						icon="trash"
+						onClick={onDelete}
+						aria-label={t(translation.GlobalTerm.Delete)}
+						className="hover:text-error!"
+					/>
+				) : null}
+			</div>
+		</div>
+	);
 }

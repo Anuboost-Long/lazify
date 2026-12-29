@@ -12,24 +12,37 @@ const SOLE_PLACEHOLDER = /^\s*\{\{\s*([a-z_]+)\s*\}\}\s*$/;
  * "Requirements:" followed by silence, which reads as a requirement to an agent.
  */
 export function renderTemplate(template: string, values: TemplateValues): string {
-  const rendered: string[] = [];
+	const rendered: string[] = [];
+	const valueOf = (name: string) => (Object.hasOwn(values, name) ? values[name] : "");
+	// Judged from the template, so a value that ends with ":" is never taken for a heading.
+	let afterHeading = false;
+	let headingIsEmpty = false;
 
-  for (const line of template.split("\n")) {
-    const sole = SOLE_PLACEHOLDER.exec(line);
+	for (const line of template.split("\n")) {
+		const sole = SOLE_PLACEHOLDER.exec(line);
 
-    if (sole && !values[sole[1]]?.trim()) {
-      if (rendered.at(-1)?.trimEnd().endsWith(":")) rendered.pop();
-      continue;
-    }
+		if (sole && !valueOf(sole[1])?.trim()) {
+			headingIsEmpty = afterHeading;
+			continue;
+		}
 
-    rendered.push(line.replace(PLACEHOLDER, (_match, name: string) => values[name] ?? ""));
-  }
+		if (headingIsEmpty && !sole) rendered.pop();
+		headingIsEmpty = false;
+		afterHeading = line.trimEnd().endsWith(":");
 
-  return `${rendered.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
+		rendered.push(line.replace(PLACEHOLDER, (_match, name: string) => valueOf(name) ?? ""));
+	}
+
+	if (headingIsEmpty) rendered.pop();
+
+	return `${rendered
+		.join("\n")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim()}\n`;
 }
 
 /** Every placeholder a template asks for, in the order it asks. */
 export function templateVariables(template: string): string[] {
-  const found = [...template.matchAll(PLACEHOLDER)].map((match) => match[1]);
-  return [...new Set(found)];
+	const found = [...template.matchAll(PLACEHOLDER)].map((match) => match[1]);
+	return [...new Set(found)];
 }

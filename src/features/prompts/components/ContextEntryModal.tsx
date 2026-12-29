@@ -9,20 +9,20 @@ import {
 	type ContextPayload,
 	type ContextTypeId,
 } from "@/features/prompts/lib/context-types";
-import type {
-	ContextEntry,
-	ContextEntryInput,
-	ContextScope,
-	PromptPreset,
-} from "@/features/prompts/lib/types";
+import type { ContextEntry, ContextEntryInput, ContextScope, PromptPreset } from "@/features/prompts/lib/types";
 import { translation } from "@/i18n/translation";
-import { CaptionText, OverlineText, SectionTitle, SmallText } from "@/shared/typography";
+import { CaptionText, SectionTitle, SmallText } from "@/shared/typography";
+import { TextInput } from "@/shared/ui/form/FormInput";
+import { SelectInput } from "@/shared/ui/form/SelectInput";
+import { IconButton } from "@/shared/ui/IconButton";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 import { BaseModal } from "@/shared/ui/modal/BaseModal";
 
 import { CONTEXT_CATEGORIES } from "../lib/context-categories";
 import { ContextTypePicker } from "./ContextTypePicker";
-import { fieldBase, fieldTextarea } from "./form-fields";
+import { fieldTextarea } from "./form-fields";
+import { usePromptLabels } from "./labels";
 
 interface ContextEntryModalProps {
 	open: boolean;
@@ -30,7 +30,7 @@ interface ContextEntryModalProps {
 	scopeKey: string;
 	existing: ContextEntry | null;
 	presets: PromptPreset[];
-	onSave: (input: ContextEntryInput) => void;
+	onSave: (input: ContextEntryInput) => Promise<void>;
 	onClose: () => void;
 }
 
@@ -47,17 +47,13 @@ function FieldControl({ field, value, onChange }: Readonly<FieldControlProps>) {
 
 	if (field.kind === "select") {
 		return (
-			<select
+			<SelectInput
+				size="md"
+				aria-label={t(field.label)}
 				value={value ?? field.options?.[0] ?? ""}
-				onChange={(event) => onChange(event.target.value)}
-				className={fieldBase}
-			>
-				{(field.options ?? []).map((option) => (
-					<option key={option} value={option}>
-						{option}
-					</option>
-				))}
-			</select>
+				onChange={onChange}
+				options={(field.options ?? []).map((option) => ({ value: option, label: option }))}
+			/>
 		);
 	}
 
@@ -74,11 +70,11 @@ function FieldControl({ field, value, onChange }: Readonly<FieldControlProps>) {
 	}
 
 	return (
-		<input
+		<TextInput
+			size="md"
 			value={value ?? ""}
 			onChange={(event) => onChange(event.target.value)}
 			placeholder={t(field.placeholder)}
-			className={fieldBase}
 		/>
 	);
 }
@@ -91,14 +87,7 @@ export function ContextEntryModal(props: Readonly<ContextEntryModalProps>) {
 	);
 }
 
-function ContextEntryCard({
-	scope,
-	scopeKey,
-	existing,
-	presets,
-	onSave,
-	onClose,
-}: Readonly<ContextEntryModalProps>) {
+function ContextEntryCard({ scope, scopeKey, existing, presets, onSave, onClose }: Readonly<ContextEntryModalProps>) {
 	const { t } = useTranslation();
 
 	const [type, setType] = useState<ContextTypeId>(existing?.type ?? "rule");
@@ -106,96 +95,109 @@ function ContextEntryCard({
 	const [category, setCategory] = useState(existing?.category ?? "Coding Rules");
 	const [appliesTo, setAppliesTo] = useState<string[]>(existing?.appliesTo ?? []);
 
+	const labels = usePromptLabels();
+	const [saving, setSaving] = useState(false);
 	const definition = contextType(type);
-	const preview = useMemo(() => renderContext(type, payload), [type, payload]);
-	const complete = definition.fields
-		.filter((field) => field.required)
-		.every((field) => (payload[field.name] ?? "").trim());
+	// A picker shows its first option before it is touched, so that option counts as chosen.
+	const written = useMemo<ContextPayload>(
+		() =>
+			Object.fromEntries(
+				definition.fields
+					.map((field) => [field.name, payload[field.name] ?? field.options?.[0] ?? ""])
+					.filter(([, value]) => value.trim()),
+			),
+		[definition, payload],
+	);
+	const preview = useMemo(() => renderContext(type, written), [type, written]);
+	const complete = definition.fields.filter((field) => field.required).every((field) => written[field.name]);
 
-	const set = (name: string, value: string) =>
-		setPayload((current) => ({ ...current, [name]: value }));
+	const set = (name: string, value: string) => setPayload((current) => ({ ...current, [name]: value }));
+
+	const save = async () => {
+		setSaving(true);
+		await onSave({
+			scope,
+			scopeKey,
+			type,
+			category,
+			payload: written,
+			// A preset deleted since can't be shown here, so it can't be unpicked either.
+			appliesTo: presets.length > 0 ? appliesTo.filter((id) => presets.some((preset) => preset.id === id)) : appliesTo,
+			pack: existing?.pack ?? "",
+			isActive: existing?.isActive ?? true,
+			sortOrder: existing?.sortOrder ?? 0,
+		});
+		setSaving(false);
+	};
 
 	return (
 		<div
 			className={clsx(
 				"flex max-h-[88vh] w-[min(720px,92vw)] flex-col overflow-hidden",
-				"rounded-2xl border border-border bg-bg shadow-2xl",
+				"rounded-xl border border-border bg-bg shadow-lg",
 			)}
 		>
-			<header className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
+			<header className="flex items-center justify-between gap-3 border-b border-border px-4 sm:px-6 py-4">
 				<div>
 					<SectionTitle>
 						{t(existing ? translation.PromptBuilder.EditEntry : translation.PromptBuilder.AddEntry)}
 					</SectionTitle>
-					<CaptionText tone="muted">{t(translation.PromptBuilder.EntryHint)}</CaptionText>
+					<CaptionText tone="muted">{labels.entryHint}</CaptionText>
 				</div>
 
-				<button
-					type="button"
+				<IconButton
+					icon="xmark"
 					onClick={onClose}
 					aria-label={t(translation.GlobalTerm.Close)}
-					className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-text/6"
-				>
-					<UiIcon name="xmark" className="h-4 w-4" />
-				</button>
+					className="size-8 shrink-0 pointer-coarse:size-11"
+				/>
 			</header>
 
-			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 sm:px-6 py-5">
 				<section className="flex flex-col gap-2">
-					<OverlineText tone="muted">{t(translation.PromptBuilder.ContextType)}</OverlineText>
-					<ContextTypePicker
-						selected={type}
-						onSelect={(next) => {
-							setType(next);
-							setPayload({});
-						}}
-					/>
+					<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.ContextType)}</SmallText>
+					<ContextTypePicker selected={type} onSelect={setType} />
 				</section>
 
-				<section className="grid grid-cols-2 gap-4">
+				<section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 					{definition.fields.map((field) => (
 						<div
 							key={field.name}
-							className={clsx("flex flex-col gap-1.5", field.kind === "textarea" && "col-span-2")}
+							className={clsx("flex flex-col gap-1.5", field.kind === "textarea" && "sm:col-span-2")}
 						>
-							<OverlineText tone="muted">{t(field.label)}</OverlineText>
+							<SmallText className="font-semibold text-text!">
+								{t(field.label)}
+								{field.required && " *"}
+							</SmallText>
 
-							<FieldControl
-								field={field}
-								value={payload[field.name]}
-								onChange={(next) => set(field.name, next)}
-							/>
+							<FieldControl field={field} value={payload[field.name]} onChange={(next) => set(field.name, next)} />
 						</div>
 					))}
 				</section>
 
 				<section className="flex flex-col gap-1.5">
-					<OverlineText tone="muted">{t(translation.PromptBuilder.EntryPreview)}</OverlineText>
-					<div className="rounded-xl border border-accent/25 bg-accent/6 px-4 py-3">
-						<SmallText className="text-text! block font-mono leading-6">
+					<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.EntryPreview)}</SmallText>
+					<div className="border-l-2 border-border pl-3 wrap-anywhere">
+						<SmallText className={clsx("block leading-6", preview && "font-mono text-text!")}>
 							{preview ? `- ${preview}` : t(translation.PromptBuilder.PreviewPending)}
 						</SmallText>
 					</div>
 				</section>
 
-				<section className="grid grid-cols-2 gap-4">
+				<section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 					<div className="flex flex-col gap-1.5">
-						<OverlineText tone="muted">{t(translation.PromptBuilder.Category)}</OverlineText>
-						<select
+						<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.Category)}</SmallText>
+						<SelectInput
+							size="md"
+							aria-label={t(translation.PromptBuilder.Category)}
 							value={category}
-							onChange={(event) => setCategory(event.target.value)}
-							className={fieldBase}
-						>
-							{CONTEXT_CATEGORIES.map((option) => (
-								<option key={option} value={option}>
-									{option}
-								</option>
-							))}
-						</select>
+							onChange={setCategory}
+							options={CONTEXT_CATEGORIES.map((option) => ({ value: option, label: option }))}
+						/>
 					</div>
 
-					<div className="flex flex-col gap-1.5">
-						<OverlineText tone="muted">{t(translation.PromptBuilder.AppliesTo)}</OverlineText>
+					<div className="flex flex-col gap-1.5 sm:col-span-2">
+						<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.AppliesTo)}</SmallText>
 						<CaptionText tone="muted">{t(translation.PromptBuilder.AppliesToHint)}</CaptionText>
 
 						<div className="flex flex-wrap gap-1.5 pt-1">
@@ -205,6 +207,8 @@ function ContextEntryCard({
 								return (
 									<button
 										key={preset.id}
+										title={preset.name}
+										aria-pressed={on}
 										type="button"
 										onClick={() =>
 											setAppliesTo((current) =>
@@ -212,11 +216,12 @@ function ContextEntryCard({
 											)
 										}
 										className={clsx(
-											"rounded-full border px-3 py-1",
-											on ? "border-accent bg-accent/10" : "border-border hover:border-accent/40",
+											"flex max-w-full items-center gap-1.5 rounded-md min-h-8 px-2.5 pointer-coarse:min-h-11 focus-visible:outline-accent",
+											on ? "bg-accent/10 font-semibold" : "bg-text/4 hover:bg-text/8",
 										)}
 									>
-										<CaptionText className={on ? "text-accent!" : "text-muted!"}>{preset.name}</CaptionText>
+										{on && <UiIcon name="check-circle" className="size-3 shrink-0" />}
+										<SmallText className="truncate text-text!">{preset.name}</SmallText>
 									</button>
 								);
 							})}
@@ -225,37 +230,25 @@ function ContextEntryCard({
 				</section>
 			</div>
 
-			<footer className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
-				<button
-					type="button"
-					onClick={onClose}
-					className="rounded-full px-4 py-2 text-[12px] text-muted hover:text-text"
-				>
-					{t(translation.GlobalTerm.Cancel)}
-				</button>
-				<button
-					type="button"
-					disabled={!complete}
-					onClick={() =>
-						onSave({
-							scope,
-							scopeKey,
-							type,
-							category,
-							payload,
-							appliesTo,
-							pack: existing?.pack ?? "",
-							isActive: existing?.isActive ?? true,
-							sortOrder: existing?.sortOrder ?? 0,
-						})
-					}
-					className={clsx(
-						"rounded-full border border-accent/40 bg-accent/10 px-5 py-2 text-[12px] text-accent",
-						"hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-40",
-					)}
-				>
-					{t(translation.GlobalTerm.Save)}
-				</button>
+			<footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 sm:px-6 py-4">
+				{!complete && (
+					<CaptionText className="mr-auto wrap-anywhere">
+						{labels.missing}
+						{" · "}
+						{definition.fields
+							.filter((field) => field.required && !written[field.name])
+							.map((field) => t(field.label))
+							.join(", ")}
+					</CaptionText>
+				)}
+				<LabelButton className="pointer-coarse:min-h-11" label={translation.GlobalTerm.Cancel} onClick={onClose} />
+				<LabelButton
+					className="pointer-coarse:min-h-11"
+					label={translation.GlobalTerm.Save}
+					variant="accent"
+					disabled={!complete || saving}
+					onClick={() => void save()}
+				/>
 			</footer>
 		</div>
 	);

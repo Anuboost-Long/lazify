@@ -1,262 +1,267 @@
 import clsx from "clsx";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { PromptPreset } from "@/features/prompts/lib/types";
+import type { PromptPreset, PromptPresetInput } from "@/features/prompts/lib/types";
 import { translation } from "@/i18n/translation";
-import { CaptionText, OverlineText, SectionTitle, SmallText } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { CaptionText, CardTitle, SmallText } from "@/shared/typography";
+import { TextInput } from "@/shared/ui/form/FormInput";
+import { LabelButton } from "@/shared/ui/LabelButton";
+
 import { usePromptPresets } from "../hooks/use-prompt-presets";
 import { fieldBase } from "./form-fields";
+import { StoredListErrorToast } from "./StoredListErrorToast";
 
 /** What a template may ask for. Shown so nobody has to guess the spelling. */
 const VARIABLES = [
-  "{{project_name}}",
-  "{{task_name}}",
-  "{{task_description}}",
-  "{{task_requirements}}",
-  "{{task_notes}}",
-  "{{project_context}}",
-  "{{project_rules}}",
-  "{{global_rules}}"
+	"{{project_name}}",
+	"{{task_name}}",
+	"{{task_description}}",
+	"{{task_requirements}}",
+	"{{task_notes}}",
+	"{{project_context}}",
+	"{{project_rules}}",
+	"{{global_rules}}",
 ];
 
-const EMPTY_FORM = { name: "", description: "", template: "" };
+const EMPTY_FORM: PromptPresetInput = { name: "", description: "", template: "" };
+const NEW_PRESET = "new";
+
+const formOf = ({ name, description, template }: PromptPreset): PromptPresetInput => ({ name, description, template });
 
 export function PresetManagerPanel() {
-  const { t } = useTranslation();
-  const { presets, create, update, remove } = usePromptPresets();
+	const { t } = useTranslation();
+	const { presets, error, dismissError, create, update, remove } = usePromptPresets();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // What "New preset" is for: until it is pressed, or a preset is picked, the
-  // pane has nothing to edit and says so rather than showing a blank form.
-  const [writingNew, setWritingNew] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
+	// What "New preset" is for: until it is pressed, or a preset is picked, the
+	// pane has nothing to edit and says so rather than showing a blank form.
+	const [writingNew, setWritingNew] = useState(false);
+	// Kept per preset, so looking at another one doesn't throw away what was typed.
+	const [unsaved, setUnsaved] = useState<Record<string, PromptPresetInput>>({});
+	const [busy, setBusy] = useState(false);
 
-  const selected = presets.find((preset) => preset.id === selectedId) ?? null;
-  const readOnly = selected?.isBuiltin ?? false;
+	const selected = presets.find((preset) => preset.id === selectedId) ?? null;
+	const readOnly = selected?.isBuiltin ?? false;
 
-  const startNew = () => {
-    setSelectedId(null);
-    setForm(EMPTY_FORM);
-    setWritingNew(true);
-  };
+	const formId = selected?.id ?? NEW_PRESET;
+	const form = unsaved[formId] ?? (selected ? formOf(selected) : EMPTY_FORM);
+	const setForm = (next: PromptPresetInput) => setUnsaved((current) => ({ ...current, [formId]: next }));
 
-  const clearEditor = () => {
-    setSelectedId(null);
-    setForm(EMPTY_FORM);
-    setWritingNew(false);
-  };
+	const forget = (id: string) =>
+		setUnsaved((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
 
-  useEffect(() => {
-    if (!selected) return;
-    setForm({
-      name: selected.name,
-      description: selected.description,
-      template: selected.template
-    });
-  }, [selected]);
+	const startNew = () => {
+		setSelectedId(null);
+		setWritingNew(true);
+	};
 
-  const duplicate = async (preset: PromptPreset) => {
-    const created = await create({
-      name: `${preset.name} (copy)`,
-      description: preset.description,
-      template: preset.template
-    });
-    setSelectedId(created.id);
-    setWritingNew(false);
-  };
+	const cancelNew = () => {
+		forget(NEW_PRESET);
+		setWritingNew(false);
+	};
 
-  return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
-      <aside className="flex min-h-0 w-72 shrink-0 flex-col overflow-hidden border-r border-border">
-        <header className="border-b border-border px-5 py-4">
-          <SectionTitle>{t(translation.PromptBuilder.ManagePresets)}</SectionTitle>
-          <CaptionText tone="muted" className="mt-1 block leading-5">
-            {t(translation.PromptBuilder.PresetsHint)}
-          </CaptionText>
-        </header>
+	const whileBusy = async (work: () => Promise<void>) => {
+		setBusy(true);
+		await work();
+		setBusy(false);
+	};
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {presets.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => {
-                setSelectedId(preset.id);
-                setWritingNew(false);
-              }}
-              className={clsx(
-                "flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left",
-                preset.id === selectedId ? "bg-accent/10" : "hover:bg-text/4"
-              )}
-            >
-              <SmallText
-                className={clsx("min-w-0 truncate", preset.id === selectedId && "text-accent!")}
-              >
-                {preset.name}
-              </SmallText>
+	const duplicate = async (preset: PromptPreset) => {
+		const created = await create({ ...formOf(preset), name: `${preset.name} (copy)` });
+		if (created) setSelectedId((current) => (current === preset.id ? created.id : current));
+	};
 
-              {preset.isBuiltin ? (
-                <CaptionText
-                  tone="muted"
-                  className="shrink-0 rounded-full border border-border px-2 py-0.5"
-                >
-                  {t(translation.PromptBuilder.BuiltIn)}
-                </CaptionText>
-              ) : null}
-            </button>
-          ))}
-        </div>
+	const save = async () => {
+		const saved = selected ? await update(selected.id, form) : await create(form);
+		if (!saved) return;
 
-        <div className="border-t border-border p-3">
-          <button
-            type="button"
-            onClick={startNew}
-            className={clsx(
-              "flex w-full items-center justify-center gap-1.5 rounded-xl border py-2.5",
-              writingNew
-                ? "border-accent/40 bg-accent/10 text-accent"
-                : "border-border text-muted hover:border-accent/40 hover:text-accent"
-            )}
-          >
-            <UiIcon name="plus" className="h-3.5 w-3.5" />
-            <SmallText>{t(translation.PromptBuilder.NewPreset)}</SmallText>
-          </button>
-        </div>
-      </aside>
+		// Anything typed while this was saving is still unsaved, and now belongs to the saved preset.
+		setUnsaved(({ [formId]: typed, ...others }) =>
+			typed && typed !== form ? { ...others, [saved.id]: typed } : others,
+		);
 
-      {!selected && !writingNew ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6">
-          <UiIcon name="journal-page" className="h-6 w-6 text-muted/40" />
-          <SmallText tone="muted">{t(translation.PromptBuilder.NoPresetSelected)}</SmallText>
-          <CaptionText tone="muted" className="max-w-sm text-center leading-5">
-            {t(translation.PromptBuilder.NoPresetSelectedHint)}
-          </CaptionText>
-        </div>
-      ) : (
-      <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex flex-col gap-1.5">
-            <OverlineText tone="muted">{t(translation.PromptBuilder.PresetName)}</OverlineText>
-            <input
-              value={form.name}
-              readOnly={readOnly}
-              onChange={(event) => setForm({ ...form, name: event.target.value })}
-              placeholder={t(translation.PromptBuilder.PresetNamePlaceholder)}
-              className={fieldBase}
-            />
-          </div>
+		if (selected) return;
+		setSelectedId((current) => current ?? saved.id);
+		setWritingNew(false);
+	};
 
-          <div className="flex flex-col gap-1.5">
-            <OverlineText tone="muted">
-              {t(translation.PromptBuilder.PresetDescription)}
-            </OverlineText>
-            <input
-              value={form.description}
-              readOnly={readOnly}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-              placeholder={t(translation.PromptBuilder.PresetDescriptionPlaceholder)}
-              className={fieldBase}
-            />
-          </div>
-        </div>
+	const removePreset = async (id: string) => {
+		if (!(await remove(id))) return;
 
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-          <OverlineText tone="muted">{t(translation.PromptBuilder.Template)}</OverlineText>
-          <textarea
-            value={form.template}
-            readOnly={readOnly}
-            onChange={(event) => setForm({ ...form, template: event.target.value })}
-            spellCheck={false}
-            placeholder={t(translation.PromptBuilder.PresetTemplatePlaceholder)}
-            className={clsx(fieldBase, "min-h-0 flex-1 resize-none font-mono leading-6")}
-          />
-        </div>
+		forget(id);
+		setSelectedId((current) => (current === id ? null : current));
+	};
 
-        <div className="flex flex-col gap-1.5">
-          <OverlineText tone="muted">{t(translation.PromptBuilder.Variables)}</OverlineText>
-          <div className="flex flex-wrap gap-1.5">
-            {VARIABLES.map((variable) => (
-              <button
-                key={variable}
-                type="button"
-                disabled={readOnly}
-                onClick={() => setForm({ ...form, template: `${form.template}${variable}` })}
-                className={clsx(
-                  "rounded-lg border border-border px-2.5 py-1 font-mono text-[11px] text-muted",
-                  "enabled:hover:border-accent/40 enabled:hover:text-accent",
-                  "disabled:cursor-not-allowed disabled:opacity-50"
-                )}
-              >
-                {variable}
-              </button>
-            ))}
-          </div>
-        </div>
+	return (
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden @2xl:flex-row">
+			<aside className="flex min-h-0 h-2/5 shrink-0 flex-col overflow-y-auto border-b @2xl:h-auto @2xl:w-64 @2xl:border-b-0 @2xl:border-r border-border">
+				<header className="border-b border-border px-5 py-4">
+					<CardTitle>{t(translation.PromptBuilder.ManagePresets)}</CardTitle>
+				</header>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
-          <CaptionText tone="muted">
-            {readOnly ? t(translation.PromptBuilder.BuiltInReadOnly) : ""}
-          </CaptionText>
+				<div className="min-h-16 flex-1 overflow-y-auto p-2">
+					{presets.map((preset) => (
+						<button
+							key={preset.id}
+							title={preset.name}
+							aria-pressed={preset.id === selectedId}
+							type="button"
+							onClick={() => {
+								setSelectedId(preset.id);
+								setWritingNew(false);
+							}}
+							className={clsx(
+								"flex w-full items-center justify-between gap-2 rounded-md px-3 py-2.5 text-left focus-visible:outline-accent pointer-coarse:min-h-11",
+								preset.id === selectedId ? "bg-accent/10" : "hover:bg-text/4",
+							)}
+						>
+							<SmallText
+								className={clsx("min-w-0 truncate", "text-text!", preset.id === selectedId && "font-semibold")}
+							>
+								{preset.name}
+							</SmallText>
 
-          <div className="flex items-center gap-2">
-            {selected ? (
-              <button
-                type="button"
-                onClick={() => void duplicate(selected)}
-                className="rounded-full border border-border px-4 py-2 text-[12px] text-text hover:border-accent/40"
-              >
-                {t(translation.PromptBuilder.Duplicate)}
-              </button>
-            ) : null}
+							{preset.isBuiltin ? (
+								<CaptionText tone="muted" className="shrink-0">
+									{t(translation.PromptBuilder.BuiltIn)}
+								</CaptionText>
+							) : null}
+						</button>
+					))}
+				</div>
 
-            {selected && !readOnly ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void remove(selected.id);
-                  clearEditor();
-                }}
-                className="rounded-full border border-error/30 px-4 py-2 text-[12px] text-error hover:bg-error/10"
-              >
-                {t(translation.GlobalTerm.Delete)}
-              </button>
-            ) : null}
+				<div className="border-t border-border p-3">
+					<LabelButton
+						label={translation.PromptBuilder.NewPreset}
+						onClick={startNew}
+						disabled={busy}
+						className="pointer-coarse:min-h-11 w-full justify-center"
+						variant={selected || writingNew ? "default" : "accent"}
+					/>
+				</div>
+			</aside>
 
-            {writingNew ? (
-              <button
-                type="button"
-                onClick={clearEditor}
-                className="rounded-full px-4 py-2 text-[12px] text-muted hover:text-text"
-              >
-                {t(translation.GlobalTerm.Cancel)}
-              </button>
-            ) : null}
+			{!selected && !writingNew ? (
+				<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-5">
+					<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.NoPresetSelected)}</SmallText>
+					<CaptionText tone="muted" className="max-w-sm leading-5">
+						{t(translation.PromptBuilder.NoPresetSelectedHint)}
+					</CaptionText>
+				</div>
+			) : (
+				<div className="@container/editor flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 @2xl:p-5">
+					<div className="grid grid-cols-1 gap-4 @md/editor:grid-cols-2">
+						<div className="flex flex-col gap-1.5">
+							<SmallText className="font-semibold text-text!">
+								{t(translation.PromptBuilder.PresetName)}
+								{!readOnly && " *"}
+							</SmallText>
+							<TextInput
+								size="md"
+								value={form.name}
+								readOnly={readOnly}
+								onChange={(event) => setForm({ ...form, name: event.target.value })}
+								placeholder={t(translation.PromptBuilder.PresetNamePlaceholder)}
+							/>
+						</div>
 
-            <button
-              type="button"
-              disabled={readOnly || !form.name.trim() || !form.template.trim()}
-              onClick={() => {
-                if (selected) void update(selected.id, form);
-                else
-                  void create(form).then((created) => {
-                    setSelectedId(created.id);
-                    setWritingNew(false);
-                  });
-              }}
-              className={clsx(
-                "rounded-full border border-transparent bg-accent px-7 py-2.5 shadow-xs",
-                "text-[13px] font-semibold text-bg transition-colors duration-150",
-                "hover:bg-accentHover disabled:cursor-not-allowed disabled:bg-accent/60"
-              )}
-            >
-              {t(translation.GlobalTerm.Save)}
-            </button>
-          </div>
-        </div>
-      </div>
-      )}
-    </div>
-  );
+						<div className="flex flex-col gap-1.5">
+							<SmallText className="font-semibold text-text!">
+								{t(translation.PromptBuilder.PresetDescription)}
+							</SmallText>
+							<TextInput
+								size="md"
+								value={form.description}
+								readOnly={readOnly}
+								onChange={(event) => setForm({ ...form, description: event.target.value })}
+								placeholder={t(translation.PromptBuilder.PresetDescriptionPlaceholder)}
+							/>
+						</div>
+					</div>
+
+					<div className="flex min-h-44 flex-1 flex-col gap-1.5">
+						<SmallText className="font-semibold text-text!">
+							{t(translation.PromptBuilder.Template)}
+							{!readOnly && " *"}
+						</SmallText>
+						<textarea
+							value={form.template}
+							readOnly={readOnly}
+							onChange={(event) => setForm({ ...form, template: event.target.value })}
+							spellCheck={false}
+							placeholder={t(translation.PromptBuilder.PresetTemplatePlaceholder)}
+							className={clsx(fieldBase, "min-h-0! flex-1 resize-none font-mono leading-6")}
+						/>
+					</div>
+
+					<div className="flex flex-col gap-1.5">
+						<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.Variables)}</SmallText>
+						<div className="flex flex-wrap gap-1.5">
+							{VARIABLES.map((variable) => (
+								<button
+									key={variable}
+									type="button"
+									disabled={readOnly}
+									onClick={() => setForm({ ...form, template: `${form.template}${variable}` })}
+									className={clsx(
+										"rounded-md bg-text/4 px-2 py-1 font-mono text-xs text-muted focus-visible:outline-accent pointer-coarse:min-h-11",
+										"enabled:hover:bg-text/8 enabled:hover:text-text",
+										"disabled:cursor-not-allowed disabled:opacity-50",
+									)}
+								>
+									{variable}
+								</button>
+							))}
+						</div>
+					</div>
+
+					<div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+						<CaptionText tone="muted">{readOnly ? t(translation.PromptBuilder.BuiltInReadOnly) : ""}</CaptionText>
+
+						<div className="ml-auto flex flex-wrap items-center gap-2">
+							{selected ? (
+								<LabelButton
+									className="pointer-coarse:min-h-11"
+									label={translation.PromptBuilder.Duplicate}
+									variant={readOnly ? "accent" : "default"}
+									disabled={busy}
+									onClick={() => void whileBusy(() => duplicate(selected))}
+								/>
+							) : null}
+
+							{selected && !readOnly ? (
+								<LabelButton
+									className="pointer-coarse:min-h-11"
+									label={translation.GlobalTerm.Delete}
+									variant="error"
+									disabled={busy}
+									onClick={() => void whileBusy(() => removePreset(selected.id))}
+								/>
+							) : null}
+
+							{writingNew ? (
+								<LabelButton
+									className="pointer-coarse:min-h-11"
+									label={translation.GlobalTerm.Cancel}
+									disabled={busy}
+									onClick={cancelNew}
+								/>
+							) : null}
+
+							<LabelButton
+								className="pointer-coarse:min-h-11"
+								label={translation.GlobalTerm.Save}
+								variant={readOnly ? "default" : "accent"}
+								disabled={busy || readOnly || !form.name.trim() || !form.template.trim()}
+								onClick={() => void whileBusy(save)}
+							/>
+						</div>
+					</div>
+				</div>
+			)}
+
+			<StoredListErrorToast error={error} onClose={dismissError} />
+		</div>
+	);
 }

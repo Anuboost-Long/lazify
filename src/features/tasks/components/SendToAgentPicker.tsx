@@ -1,15 +1,18 @@
 import clsx from "clsx";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import type { PtySession } from "@/shared/types/lazify";
 import { CaptionText, SmallText } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { useEscapeLayer } from "@/shared/ui/modal/use-escape-layer";
+
+import { useRunningAgents } from "../hooks/use-running-agents";
+import { useTaskLabels } from "./labels";
 
 interface SendToAgentPickerProps {
-  disabled: boolean;
-  onSend: (session: PtySession) => void;
+	disabled: boolean;
+	onSend: (session: PtySession) => void;
 }
 
 /**
@@ -19,80 +22,78 @@ interface SendToAgentPickerProps {
  * running rather than assuming the one on screen.
  */
 export function SendToAgentPicker({ disabled, onSend }: Readonly<SendToAgentPickerProps>) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [agents, setAgents] = useState<PtySession[]>([]);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+	const { t } = useTranslation();
+	const [open, setOpen] = useState(false);
+	const labels = useTaskLabels();
+	const { agents, failed } = useRunningAgents(open);
+	const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const loadAgents = useCallback(async () => {
-    const sessions = await globalThis.lazify.listSessions();
-    setAgents(sessions.filter((session) => session.isAgent));
-  }, []);
+	useEscapeLayer(open, () => setOpen(false));
 
-  useEffect(() => {
-    if (!open) return;
+	useEffect(() => {
+		if (!open) return;
 
-    void loadAgents();
+		const onPointerDown = (event: MouseEvent) => {
+			if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+		};
 
-    const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
+		document.addEventListener("mousedown", onPointerDown);
+		return () => document.removeEventListener("mousedown", onPointerDown);
+	}, [open]);
 
-    document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [open, loadAgents]);
+	return (
+		<div ref={rootRef} className="relative">
+			<button
+				type="button"
+				disabled={disabled}
+				onClick={() => setOpen((current) => !current)}
+				aria-expanded={open}
+				className={clsx(
+					"flex h-8 items-center rounded-md border border-accent/25 bg-accent/8 px-3 pointer-coarse:min-h-11",
+					"text-xs font-semibold text-accent hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-accent",
+					"disabled:cursor-not-allowed disabled:opacity-40",
+				)}
+			>
+				{t(translation.PromptBuilder.SendToAgent)}
+			</button>
 
-  return (
-    <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        className={clsx(
-          "flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-2",
-          "text-[12px] text-accent hover:bg-accent/15",
-          "disabled:cursor-not-allowed disabled:opacity-40"
-        )}
-      >
-        <UiIcon name="play" className="h-3.5 w-3.5" />
-        {t(translation.PromptBuilder.SendToAgent)}
-      </button>
-
-      {open ? (
-        <div
-          className={clsx(
-            "absolute bottom-full right-0 z-20 mb-2 w-64 overflow-hidden",
-            "rounded-xl border border-border bg-bg shadow-2xl"
-          )}
-        >
-          {agents.length === 0 ? (
-            <CaptionText tone="muted" className="block px-3 py-3">
-              {t(translation.PromptBuilder.NoAgentRunning)}
-            </CaptionText>
-          ) : (
-            agents.map((session) => (
-              <button
-                key={session.runId}
-                type="button"
-                onClick={() => {
-                  onSend(session);
-                  setOpen(false);
-                }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-text/5"
-              >
-                <UiIcon name="terminal" className="h-3 w-3 shrink-0 text-muted" />
-                <div className="min-w-0 flex-1">
-                  <SmallText className="text-text! block truncate">{session.scriptName}</SmallText>
-                  <CaptionText tone="muted" className="block truncate">
-                    {session.projectName}
-                  </CaptionText>
-                </div>
-              </button>
-            ))
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
+			{open ? (
+				<div
+					className={clsx(
+						"absolute bottom-full right-0 z-20 mb-2 max-h-[40vh] w-64 divide-y divide-border overflow-y-auto",
+						"rounded-xl border border-border bg-bg shadow-lg",
+					)}
+				>
+					{!agents?.length ? (
+						<CaptionText tone="muted" className="block px-3 py-3">
+							{failed
+								? labels.agentsFailed
+								: t(agents ? translation.PromptBuilder.NoAgentRunning : translation.GlobalTerm.Loading)}
+						</CaptionText>
+					) : (
+						agents.map((session) => (
+							<button
+								key={session.runId}
+								type="button"
+								onClick={() => {
+									onSend(session);
+									setOpen(false);
+								}}
+								className="flex min-h-11 w-full items-center px-3 py-2 text-left hover:bg-text/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+							>
+								<div className="min-w-0 flex-1">
+									<SmallText title={session.scriptName} className="text-text! block truncate">
+										{session.scriptName}
+									</SmallText>
+									<CaptionText tone="muted" title={session.projectName} className="block truncate">
+										{session.projectName}
+									</CaptionText>
+								</div>
+							</button>
+						))
+					)}
+				</div>
+			) : null}
+		</div>
+	);
 }

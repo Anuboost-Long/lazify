@@ -36,8 +36,13 @@ export interface ContextType {
 
 export type ContextPayload = Record<string, string>;
 
+/** One line whatever was typed: a line break would end the bullet the entry is written as. */
 export function field(payload: ContextPayload, name: string): string {
-	return (payload[name] ?? "").trim();
+	return (payload[name] ?? "")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.join(" ");
 }
 
 /** Sentence-cases a fragment the user typed in the middle of a phrase. */

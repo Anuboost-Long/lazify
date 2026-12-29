@@ -1,45 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 
 import type { PromptPreset, PromptPresetInput } from "@/features/prompts/lib/types";
 
+import { useStoredList } from "./use-stored-list";
+
+const readPresets = (): Promise<PromptPreset[]> => globalThis.lazify.listPromptPresets();
+
 export function usePromptPresets() {
-  const [presets, setPresets] = useState<PromptPreset[]>([]);
-  const [loading, setLoading] = useState(true);
+	const { items: presets, loading, error, dismissError, refresh, change } = useStoredList(readPresets);
 
-  const refresh = useCallback(async () => {
-    const loaded = await globalThis.lazify.listPromptPresets();
-    setPresets(loaded);
-    setLoading(false);
-  }, []);
+	const create = useCallback(
+		(input: PromptPresetInput) => change(() => globalThis.lazify.createPromptPreset(input)),
+		[change],
+	);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+	const update = useCallback(
+		(id: string, input: PromptPresetInput) => change(() => globalThis.lazify.updatePromptPreset(id, input)),
+		[change],
+	);
 
-  const create = useCallback(
-    async (input: PromptPresetInput) => {
-      const created = await globalThis.lazify.createPromptPreset(input);
-      await refresh();
-      return created;
-    },
-    [refresh]
-  );
+	const remove = useCallback((id: string) => change(() => globalThis.lazify.deletePromptPreset(id)), [change]);
 
-  const update = useCallback(
-    async (id: string, input: PromptPresetInput) => {
-      await globalThis.lazify.updatePromptPreset(id, input);
-      await refresh();
-    },
-    [refresh]
-  );
-
-  const remove = useCallback(
-    async (id: string) => {
-      await globalThis.lazify.deletePromptPreset(id);
-      await refresh();
-    },
-    [refresh]
-  );
-
-  return { presets, loading, refresh, create, update, remove };
+	return { presets, loading, error, dismissError, refresh, create, update, remove };
 }

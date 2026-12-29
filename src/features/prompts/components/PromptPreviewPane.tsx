@@ -3,17 +3,19 @@ import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { CaptionText, OverlineText } from "@/shared/typography";
+import { CaptionText, SmallText } from "@/shared/typography";
 import { fieldChromeClassName } from "@/shared/ui/form/FormInput";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 interface PromptPreviewPaneProps {
-  prompt: string;
-  /** True once the user has changed the generated text by hand. */
-  isEdited: boolean;
-  contextCount: number;
-  onEdit: (text: string) => void;
-  onRegenerate: () => void;
+	prompt: string;
+	/** True once the user has changed the generated text by hand. */
+	isEdited: boolean;
+	contextCount: number;
+	contextUnread: boolean;
+	onEdit: (text: string) => void;
+	onRegenerate: () => void;
 }
 
 /**
@@ -21,77 +23,78 @@ interface PromptPreviewPaneProps {
  * because the point of building it here is being able to read it before it goes.
  */
 export function PromptPreviewPane({
-  prompt,
-  isEdited,
-  contextCount,
-  onEdit,
-  onRegenerate
+	prompt,
+	isEdited,
+	contextCount,
+	contextUnread,
+	onEdit,
+	onRegenerate,
 }: Readonly<PromptPreviewPaneProps>) {
-  const { t } = useTranslation();
-  const boxRef = useRef<HTMLTextAreaElement>(null);
-  const scrollTop = useRef(0);
+	const { t } = useTranslation();
+	const boxRef = useRef<HTMLTextAreaElement>(null);
+	const scrollTop = useRef(0);
 
-  /**
-   * Puts the reader back where they were after a rebuild.
-   *
-   * The prompt is rebuilt on every pause in typing, and giving a textarea a new
-   * value drops its scroll position — so reading the end of a long prompt while
-   * still editing the fields threw the view back to the top every time. Runs
-   * before paint, so the jump is never on screen. Skipped while the caret is in
-   * here: that scrolling is the typist's own.
-   */
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    if (!box || document.activeElement === box) return;
+	/**
+	 * Puts the reader back where they were after a rebuild.
+	 *
+	 * The prompt is rebuilt on every pause in typing, and giving a textarea a new
+	 * value drops its scroll position — so reading the end of a long prompt while
+	 * still editing the fields threw the view back to the top every time. Runs
+	 * before paint, so the jump is never on screen. Skipped while the caret is in
+	 * here: that scrolling is the typist's own.
+	 */
+	useLayoutEffect(() => {
+		const box = boxRef.current;
+		if (!box || document.activeElement === box) return;
 
-    box.scrollTop = scrollTop.current;
-  }, [prompt]);
+		box.scrollTop = scrollTop.current;
+	}, [prompt]);
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <OverlineText tone="muted">{t(translation.PromptBuilder.AgentPrompt)}</OverlineText>
+	return (
+		<div className="flex min-h-0 flex-1 flex-col gap-2">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<SmallText className="font-semibold text-text!">{t(translation.PromptBuilder.AgentPrompt)}</SmallText>
 
-        {isEdited ? (
-          <button
-            type="button"
-            onClick={onRegenerate}
-            className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-muted hover:border-accent/40 hover:text-accent"
-          >
-            <UiIcon name="refresh-circle" className="h-3 w-3" />
-            <CaptionText>{t(translation.PromptBuilder.Regenerate)}</CaptionText>
-          </button>
-        ) : null}
-      </div>
+				{isEdited ? (
+					<LabelButton
+						className="pointer-coarse:min-h-11"
+						label={translation.PromptBuilder.Regenerate}
+						onClick={onRegenerate}
+					/>
+				) : null}
+			</div>
 
-      <textarea
-        ref={boxRef}
-        value={prompt}
-        onChange={(event) => onEdit(event.target.value)}
-        onScroll={(event) => {
-          scrollTop.current = event.currentTarget.scrollTop;
-        }}
-        spellCheck={false}
-        placeholder={t(translation.PromptBuilder.PreviewEmpty)}
-        className={clsx(
-          fieldChromeClassName(),
-          "min-h-0 flex-1 resize-none font-mono text-[12px] leading-6",
-          isEdited && "border-accent/40!"
-        )}
-      />
+			<textarea
+				ref={boxRef}
+				value={prompt}
+				onChange={(event) => onEdit(event.target.value)}
+				onScroll={(event) => {
+					scrollTop.current = event.currentTarget.scrollTop;
+				}}
+				spellCheck={false}
+				placeholder={t(translation.PromptBuilder.PreviewEmpty)}
+				className={clsx(
+					fieldChromeClassName("default", "md"),
+					"min-h-0 flex-1 resize-none font-mono text-xs! leading-6",
+				)}
+			/>
 
-      <div className="flex items-center justify-between gap-2">
-        <CaptionText tone="muted">
-          {t(translation.PromptBuilder.ContextIncluded, { count: contextCount })}
-        </CaptionText>
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				{contextUnread ? (
+					<CaptionText className="text-error">{t(translation.PromptBuilder.ContextUnread)}</CaptionText>
+				) : (
+					<CaptionText tone="muted">
+						{t(translation.PromptBuilder.ContextIncluded, { count: contextCount })}
+					</CaptionText>
+				)}
 
-        {isEdited ? (
-          <CaptionText tone="muted" className="flex items-center gap-1">
-            <UiIcon name="edit" className="h-3 w-3" />
-            {t(translation.PromptBuilder.EditedForThisRun)}
-          </CaptionText>
-        ) : null}
-      </div>
-    </div>
-  );
+				{isEdited ? (
+					<CaptionText tone="muted" className="flex items-center gap-1">
+						<UiIcon name="edit" className="h-3 w-3" />
+						{t(translation.PromptBuilder.EditedForThisRun)}
+					</CaptionText>
+				) : null}
+			</div>
+		</div>
+	);
 }

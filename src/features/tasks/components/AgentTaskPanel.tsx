@@ -1,4 +1,3 @@
-import clsx from "clsx";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -8,15 +7,19 @@ import { translation } from "@/i18n/translation";
 import type { Task, TaskStatus } from "@/shared/lib/tasks/types";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { CaptionText, OverlineText, SectionTitle } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { IconButton } from "@/shared/ui/IconButton";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { railPanelShell, type RailPanelVariant } from "../../agents/components/rail-panel-shell";
 import { usePromptPresets } from "../../prompts";
+import { useTaskEditor } from "../hooks/use-task-editor";
 import { useTasks } from "../hooks/use-tasks";
 import { DeleteTaskConfirm } from "./DeleteTaskConfirm";
+import { useTaskLabels } from "./labels";
 import { projectFolderName } from "./project-name";
 import { SendTaskModal } from "./SendTaskModal";
 import { TaskDetailModal } from "./TaskDetailModal";
+import { TaskErrorToast } from "./TaskErrorToast";
 import { TaskRow } from "./TaskRow";
 
 interface AgentTaskPanelProps {
@@ -51,14 +54,12 @@ export function AgentTaskPanel({ projectPath, projects, variant = "rail", onClos
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const { presets } = usePromptPresets();
-	const { tasks, create, update, setStatus, remove, refresh } = useTasks(projectPath);
+	const labels = useTaskLabels();
+	const { tasks, loading, failed, error, dismissError, create, update, setStatus, remove, refresh } =
+		useTasks(projectPath);
 	// One editor for both jobs: `task` null is a task being written, a task is
-	// one being worked on. `open` is separate so null stays meaningful.
-	const [editor, setEditor] = useState<{ open: boolean; task: Task | null }>({
-		open: false,
-		task: null,
-	});
-	const opened = editor.task;
+	// one being worked on.
+	const editor = useTaskEditor({ create, update, setStatus });
 	const [sending, setSending] = useState<Task | null>(null);
 	const [sentId, setSentId] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState<Task | null>(null);
@@ -72,42 +73,38 @@ export function AgentTaskPanel({ projectPath, projects, variant = "rail", onClos
 		<aside className={railPanelShell(variant)}>
 			<header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
 				<div className="flex items-center gap-2">
-					<UiIcon name="check-circle" className="h-3.5 w-3.5 text-accent" />
-					<SectionTitle className={variant === "modal" ? "text-sm! leading-none" : undefined}>
-						{t(translation.Tasks.Title)}
-					</SectionTitle>
+					<SectionTitle className="text-base!">{t(translation.Tasks.Title)}</SectionTitle>
 					{sentId ? <CaptionText className="text-accent!">{t(translation.Tasks.PromptSent)}</CaptionText> : null}
 				</div>
 
-				<button
-					type="button"
+				<IconButton
+					icon="xmark"
 					onClick={onClose}
 					aria-label={t(translation.GlobalTerm.Close)}
-					className="rounded-sm p-1 text-muted hover:text-text"
-				>
-					<UiIcon name="xmark" className="h-3 w-3" />
-				</button>
+					className="size-8 rounded-md! pointer-coarse:size-11"
+				/>
 			</header>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+			<div className="min-h-0 flex-1 @container overflow-y-auto">
 				{GROUPS.map((group) => {
 					const inGroup = tasks.filter((task) => task.status === group);
 					if (inGroup.length === 0) return null;
 
 					return (
-						<section key={group} className="mb-3 flex flex-col gap-1.5">
-							<OverlineText tone="muted" className="block px-2 py-1">
+						<section key={group} className="divide-y divide-border">
+							<OverlineText tone="muted" className="flex items-center justify-between bg-soft/50 px-3 py-2">
 								{t(groupLabel[group])}
+								<span className="tabular-nums">{inGroup.length}</span>
 							</OverlineText>
 
 							{inGroup.map((task) => (
 								<TaskRow
 									key={task.id}
 									task={task}
-									onSelect={() => setEditor({ open: true, task })}
+									onSelect={() => editor.show(task)}
 									onCycleStatus={() => void setStatus(task.id, NEXT_STATUS[task.status])}
 									onSendPrompt={() => setSending(task)}
-									onEdit={() => setEditor({ open: true, task })}
+									onEdit={() => editor.show(task)}
 									onDelete={() => setDeleting(task)}
 								/>
 							))}
@@ -116,21 +113,19 @@ export function AgentTaskPanel({ projectPath, projects, variant = "rail", onClos
 				})}
 
 				{tasks.length === 0 ? (
-					<CaptionText tone="muted" className="block px-2 py-6 text-center">
-						{t(translation.Tasks.Empty)}
+					<CaptionText tone="muted" className="block px-3 py-4">
+						{failed
+							? labels.readFailed
+							: t(
+									loading
+										? translation.GlobalTerm.Loading
+										: projectPath
+											? translation.Tasks.Empty
+											: translation.Tasks.SyncFirst,
+								)}
 					</CaptionText>
 				) : null}
 			</div>
-
-			<DeleteTaskConfirm
-				task={deleting}
-				onConfirm={(task) => {
-					setDeleting(null);
-					setEditor((current) => (current.task?.id === task.id ? { open: false, task: null } : current));
-					void remove(task.id);
-				}}
-				onCancel={() => setDeleting(null)}
-			/>
 
 			<SendTaskModal
 				open={sending !== null}
@@ -150,52 +145,45 @@ export function AgentTaskPanel({ projectPath, projects, variant = "rail", onClos
 				projectPath={projectPath}
 				projectName={projectFolderName(projectPath)}
 				presets={presets}
-				onSetStatus={(status) => {
-					if (!opened) return;
-					void setStatus(opened.id, status);
-					setEditor({ open: true, task: { ...opened, status } });
-				}}
-				onDeleteTask={() => setDeleting(opened)}
-				onSaveTask={(input) => {
-					if (opened) {
-						void update(opened.id, input);
-						return;
-					}
-
-					// Saved for the first time: the pane stays open on the task that now
-					// exists, so its status, history and agents are there to use.
-					void create(input).then((created) => setEditor({ open: true, task: created }));
-				}}
+				onSetStatus={(status) => void editor.move(status)}
+				onDeleteTask={() => setDeleting(editor.task)}
+				onSaveTask={editor.save}
 				onSent={() => {
-					setEditor({ open: false, task: null });
+					editor.close();
 					void refresh();
 				}}
-				onClose={() => setEditor({ open: false, task: null })}
+				onClose={editor.close}
 			/>
 
-			<footer className="flex flex-col gap-1.5 border-t border-border p-2">
-				<button
-					type="button"
-					onClick={() => setEditor({ open: true, task: null })}
-					disabled={!projectPath}
-					className={clsx(
-						"flex w-full items-center justify-center gap-1.5 rounded-lg border border-border py-1.5",
-						"text-muted enabled:hover:border-accent/40 enabled:hover:text-accent",
-						"disabled:cursor-not-allowed disabled:opacity-40",
-					)}
-				>
-					<UiIcon name="plus" className="h-3 w-3" />
-					<CaptionText>{t(translation.Tasks.AddTask)}</CaptionText>
-				</button>
+			{/* After the task's own modal, so the question opens on top of it. */}
+			<DeleteTaskConfirm
+				task={deleting}
+				onConfirm={(task) => {
+					setDeleting(null);
+					void remove(task.id).then((removed) => {
+						if (removed) editor.closeTask(task.id);
+					});
+				}}
+				onCancel={() => setDeleting(null)}
+			/>
 
-				<button
-					type="button"
-					onClick={() => navigate(appRoute.toolsPromptBuilder)}
-					className="flex w-full items-center justify-center gap-1.5 rounded-lg py-1 text-muted hover:text-accent"
-				>
-					<UiIcon name="sparks" className="h-3 w-3" />
-					<CaptionText>{t(translation.Tasks.OpenBuilder)}</CaptionText>
-				</button>
+			<TaskErrorToast error={error} onClose={dismissError} />
+
+			<footer className="@container border-t border-border p-2">
+				<div className="flex flex-col gap-2 @min-[22rem]:flex-row">
+					<LabelButton
+						label={translation.Tasks.AddTask}
+						variant="accent"
+						onClick={() => editor.show(null)}
+						disabled={!projectPath}
+						className="h-8! justify-center @min-[22rem]:flex-1 pointer-coarse:min-h-11"
+					/>
+					<LabelButton
+						label={translation.Tasks.OpenBuilder}
+						onClick={() => navigate(appRoute.toolsPromptBuilder)}
+						className="h-8! justify-center @min-[22rem]:flex-1 pointer-coarse:min-h-11"
+					/>
+				</div>
 			</footer>
 		</aside>
 	);

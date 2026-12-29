@@ -2,11 +2,14 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Task } from "@/shared/lib/tasks/types";
+import { useTaskLabels } from "@/features/tasks/components/labels";
+import { copyPrompt } from "@/features/tasks/lib/copy-prompt";
 import { translation } from "@/i18n/translation";
+import type { Task } from "@/shared/lib/tasks/types";
 import { pasteIntoTerminal } from "@/shared/lib/terminal-paste";
 import { CaptionText, SectionTitle } from "@/shared/typography";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { IconButton } from "@/shared/ui/IconButton";
+import { LabelButton } from "@/shared/ui/LabelButton";
 
 import { usePromptDraft } from "../hooks/use-prompt-draft";
 import { usePromptPresets } from "../hooks/use-prompt-presets";
@@ -41,7 +44,7 @@ export function PromptBuilderCard({
 }: Readonly<PromptBuilderCardProps>) {
 	const { t } = useTranslation();
 	const { presets } = usePromptPresets();
-	const { draft, patch, reset, prompt, built, isEdited, setEdited, regenerate, suggestedPresetId } =
+	const { draft, patch, reset, prompt, built, contextUnread, isEdited, setEdited, regenerate, suggestedPresetId } =
 		usePromptDraft(projectPath, projectName, presets);
 	const [copied, setCopied] = useState(false);
 
@@ -64,8 +67,9 @@ export function PromptBuilderCard({
 		});
 	}, [task, patch, reset]);
 
+	const taskLabels = useTaskLabels();
 	const copy = async () => {
-		await navigator.clipboard.writeText(prompt);
+		if (!(await copyPrompt(prompt, taskLabels))) return;
 		setCopied(true);
 		setTimeout(() => setCopied(false), 2000);
 	};
@@ -96,81 +100,57 @@ export function PromptBuilderCard({
 		<div
 			className={clsx(
 				"flex h-[min(760px,88vh)] w-[min(1100px,92vw)] flex-col overflow-hidden",
-				"rounded-2xl border border-border bg-bg shadow-2xl",
+				"rounded-xl border border-border bg-bg shadow-lg",
 			)}
 		>
 			<header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
-				<div className="flex items-center gap-2">
-					<UiIcon name="sparks" className="h-4 w-4 text-accent" />
-					<SectionTitle>{t(translation.PromptBuilder.Title)}</SectionTitle>
-				</div>
+				<SectionTitle>{t(translation.PromptBuilder.Title)}</SectionTitle>
 
-				<button
-					type="button"
+				<IconButton
+					icon="xmark"
 					onClick={onClose}
 					aria-label={t(translation.GlobalTerm.Close)}
-					className="flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-text/6"
-				>
-					<UiIcon name="xmark" className="h-3.5 w-3.5" />
-				</button>
+					className="size-8 shrink-0 pointer-coarse:size-11"
+				/>
 			</header>
 
-			<div className="flex min-h-0 flex-1 gap-5 px-5 py-4">
-				<div className="flex min-h-0 w-[42%] flex-col">
-					<PromptComposer
-						draft={draft}
-						presets={presets}
-						suggestedPresetId={suggestedPresetId}
-						onPatch={patch}
-					/>
+			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 md:flex-row md:gap-5 md:px-5 md:py-4">
+				<div className="flex min-h-80 md:min-h-0 md:w-[42%] flex-col">
+					<PromptComposer draft={draft} presets={presets} suggestedPresetId={suggestedPresetId} onPatch={patch} />
 				</div>
 
-				<div className="flex min-h-0 flex-1 flex-col">
+				<div className="flex min-h-80 min-w-0 flex-1 flex-col md:min-h-0">
 					<PromptPreviewPane
 						prompt={prompt}
 						isEdited={isEdited}
 						contextCount={built?.usedEntryIds.length ?? 0}
+						contextUnread={contextUnread}
 						onEdit={setEdited}
 						onRegenerate={regenerate}
 					/>
 				</div>
 			</div>
 
-			<footer className="flex items-center justify-between gap-3 border-t border-border px-5 py-3">
+			<footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3">
 				<CaptionText tone="muted">
-					{activeRunId
-						? t(translation.PromptBuilder.SendHint)
-						: t(translation.PromptBuilder.NoAgentRunning)}
+					{activeRunId ? t(translation.PromptBuilder.SendHint) : t(translation.PromptBuilder.NoAgentRunning)}
 				</CaptionText>
 
-				<div className="flex items-center gap-2">
-					<button
-						type="button"
+				<div className="ml-auto flex flex-wrap gap-2">
+					<LabelButton
+						className="pointer-coarse:min-h-11"
+						label={copied ? translation.GlobalTerm.Done : translation.PromptBuilder.Copy}
+						variant={activeRunId ? "default" : "accent"}
 						onClick={() => void copy()}
 						disabled={!prompt.trim()}
-						className={clsx(
-							"flex items-center gap-2 rounded-full border border-border bg-soft px-4 py-2",
-							"text-[12px] text-text hover:border-accent/40",
-							"disabled:cursor-not-allowed disabled:opacity-40",
-						)}
-					>
-						<UiIcon name={copied ? "check-circle" : "code"} className="h-3.5 w-3.5" />
-						{t(copied ? translation.GlobalTerm.Done : translation.PromptBuilder.Copy)}
-					</button>
-
-					<button
-						type="button"
+					/>
+					<LabelButton
+						className="pointer-coarse:min-h-11"
+						label={translation.PromptBuilder.SendToAgent}
+						variant={activeRunId ? "accent" : "default"}
 						onClick={sendToAgent}
 						disabled={!activeRunId || !prompt.trim()}
-						className={clsx(
-							"flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-2",
-							"text-[12px] text-accent hover:bg-accent/15",
-							"disabled:cursor-not-allowed disabled:opacity-40",
-						)}
-					>
-						<UiIcon name="play" className="h-3.5 w-3.5" />
-						{t(translation.PromptBuilder.SendToAgent)}
-					</button>
+					/>
 				</div>
 			</footer>
 		</div>
