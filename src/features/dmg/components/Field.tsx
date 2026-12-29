@@ -15,10 +15,10 @@ export function Field({ icon, label, hint, children }: Readonly<FieldProps>) {
 	const { t } = useTranslation();
 
 	return (
-		<div className="flex flex-col gap-1.5">
+		<div className="flex min-w-0 flex-col gap-1.5">
 			<div className="flex items-center gap-1.5">
 				<UiIcon name={icon} className="h-3 w-3 shrink-0 text-muted" />
-				<PillText as="span" className="text-muted!">
+				<PillText as="span" className="text-text!">
 					{t(label)}
 				</PillText>
 			</div>

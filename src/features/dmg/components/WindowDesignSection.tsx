@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { CaptionText, OverlineText } from "@/shared/typography";
+import { CaptionText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import type { PickedImage } from "../hooks/use-dmg-compiler";
+import { dmgLabels } from "../labels";
 import { ImageSlot } from "./ImageSlot";
 import { WindowPreview } from "./WindowPreview";
 
@@ -36,21 +37,21 @@ export function WindowDesignSection({
 	onChoose,
 	onClear,
 }: Readonly<WindowDesignSectionProps>) {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
 
 	return (
 		<div className="flex flex-col gap-4 border-t border-border/70 pt-4">
 			<div className="flex flex-col gap-0.5">
 				<div className="flex items-center gap-1.5">
 					<UiIcon name="multi-window" className="h-3 w-3 shrink-0 text-muted" />
-					<OverlineText className="text-muted!">{t(translation.DmgCompiler.WindowSection)}</OverlineText>
+					<SmallText className="font-semibold">{t(translation.DmgCompiler.WindowSection)}</SmallText>
 				</div>
 				<CaptionText tone="muted" className="leading-relaxed">
-					{t(translation.DmgCompiler.WindowSectionHint)}
+					{dmgLabels(i18n.language).options}
 				</CaptionText>
 			</div>
 
-			<div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+			<div className="grid gap-4 @min-[500px]:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">
 				<div className="flex flex-col gap-4">
 					<ImageSlot
 						icon="media-image"

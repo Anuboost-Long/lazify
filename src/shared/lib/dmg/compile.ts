@@ -1,4 +1,6 @@
+import { pathExistsOnDisk } from "@/platform/exec";
 import { appTempPath, createFolder, deletePath, fileStat, pathExists, writeTextFile } from "@/platform/folders";
+import { cutText } from "@/shared/lib/cut-text";
 import path from "@/shared/lib/path";
 
 import { bundleProblem, directorySize, findBundleIcon, readInfoPlist } from "./bundle";
@@ -31,7 +33,8 @@ async function refusal(appPath: string, outputPath: string): Promise<string | nu
 		return "The output file needs a .dmg extension.";
 	}
 
-	if (!(await pathExists(path.dirname(outputPath)))) {
+	// The folder beside the app was never picked, so only a command can see it.
+	if (!(await pathExistsOnDisk(path.dirname(outputPath)))) {
 		return "That destination folder no longer exists.";
 	}
 
@@ -39,6 +42,10 @@ async function refusal(appPath: string, outputPath: string): Promise<string | nu
 	// then be copying a directory that is growing as it reads it.
 	if (path.resolve(outputPath).startsWith(`${path.resolve(appPath)}${path.sep}`)) {
 		return "Choose a destination outside the app itself.";
+	}
+
+	if (await pathExistsOnDisk(outputPath)) {
+		return `A file named ${path.basename(outputPath)} is already there. Choose a different name.`;
 	}
 
 	return null;
@@ -83,7 +90,10 @@ async function step(command: string, args: string[], fallback: string, timeoutMs
 async function stageBackground(stage: string, imagePath: string | null | undefined) {
 	const nothing = { fileName: null, size: null, warning: null };
 
-	if (!imagePath || !(await pathExists(imagePath))) return nothing;
+	if (!imagePath) return nothing;
+	if (!(await pathExists(imagePath))) {
+		return { ...nothing, warning: "That background image is no longer there, so the window was left plain." };
+	}
 
 	const backgroundDir = path.join(stage, ".background");
 	const background = path.join(backgroundDir, "background.png");
@@ -104,12 +114,28 @@ async function stageBackground(stage: string, imagePath: string | null | undefin
  * After the layout, never before: Finder deletes `.VolumeIcon.icns` and clears
  * the custom-icon flag as it writes the window out.
  */
-async function applyVolumeIcon(appPath: string, mountPoint: string, chosen: string | null | undefined) {
-	const source =
-		chosen && (await pathExists(chosen)) ? chosen : await findBundleIcon(appPath, await readInfoPlist(appPath));
+async function applyVolumeIcon(
+	appPath: string,
+	mountPoint: string,
+	chosen: string | null | undefined,
+): Promise<string | null> {
+	const chosenExists = Boolean(chosen) && (await pathExists(chosen as string));
+	const source = chosenExists ? chosen : await findBundleIcon(appPath, await readInfoPlist(appPath));
 
 	if (source && (await writeIcns(source, path.join(mountPoint, ".VolumeIcon.icns")))) {
 		await setCustomIconFlag(mountPoint);
+	}
+
+	return chosen && !chosenExists ? "That disk icon is no longer there, so the app’s own icon was used." : null;
+}
+
+/** The size of a finished image, in a folder Lazify may not have been given to read. */
+async function imageSize(outputPath: string): Promise<number> {
+	try {
+		return (await fileStat(outputPath)).size;
+	} catch {
+		const { stdout } = await run("stat", ["-f", "%z", outputPath]).catch(() => ({ stdout: "" }));
+		return Number.parseInt(stdout, 10) || 0;
 	}
 }
 
@@ -137,7 +163,7 @@ export async function compileDmg(
 	if (refused) return failed(refused);
 
 	const info = await inspectAppBundle(appPath);
-	const volumeName = (options.volumeName?.trim() || info.name).slice(0, MAX_VOLUME_NAME);
+	const volumeName = cutText(options.volumeName?.trim() || info.name, MAX_VOLUME_NAME);
 
 	// Staged in a temp directory rather than beside the app: the image gets
 	// exactly what is put here, and the user's folder gets nothing it did not ask
@@ -150,9 +176,9 @@ export async function compileDmg(
 	let mountPoint: string | null = null;
 	let warning: string | null = null;
 
-	await createFolder(stage);
-
 	try {
+		await createFolder(stage);
+
 		onProgress?.({ step: "staging", detail: path.basename(appPath) });
 
 		const appFileName = path.basename(appPath);
@@ -222,13 +248,18 @@ export async function compileDmg(
 		if (styled.code !== 0) {
 			// Everything past here still works, and a plain window on a working image
 			// beats no image at all — so this is carried out as a warning.
-			warning =
+			warning = [
+				warning,
 				"The window layout could not be applied, so the image opens as a plain folder. " +
-				"Allow Lazify to control Finder in System Settings › Privacy & Security › " +
-				"Automation, then build again.";
+					"Allow Lazify to control Finder in System Settings › Privacy & Security › " +
+					"Automation, then build again.",
+			]
+				.filter(Boolean)
+				.join(" ");
 		}
 
-		await applyVolumeIcon(appPath, mountPoint, options.volumeIconPath);
+		const iconWarning = await applyVolumeIcon(appPath, mountPoint, options.volumeIconPath);
+		warning = [warning, iconWarning].filter(Boolean).join(" ") || null;
 
 		await detachVolume(mountPoint);
 		mountPoint = null;
@@ -245,9 +276,8 @@ export async function compileDmg(
 				"-format",
 				"UDZO",
 				"-o",
+				// No `-ov`: a file that appeared here during the build is kept, and the build fails.
 				outputPath,
-				// Overwrite: the save dialog already asked about replacing the file.
-				"-ov",
 			],
 			"Compressing the disk image failed.",
 		);
@@ -257,7 +287,7 @@ export async function compileDmg(
 		return {
 			success: true,
 			outputPath,
-			sizeBytes: (await pathExists(outputPath)) ? (await fileStat(outputPath)).size : 0,
+			sizeBytes: await imageSize(outputPath),
 			message: null,
 			warning,
 		};

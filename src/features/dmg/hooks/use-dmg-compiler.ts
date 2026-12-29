@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { onAppDropped } from "@/platform/dmg";
+import { errorMessage } from "@/platform/error-message";
 import { rememberDmgBuild } from "@/shared/lib/dmg/last-build";
+
+import { useDmgName } from "./use-dmg-name";
 
 /**
  * The state behind one build: which app, what it will be called, where it goes.
@@ -24,48 +27,137 @@ type DmgProgress = Parameters<Parameters<typeof globalThis.lazify.onDmgProgress>
  */
 export interface PickedImage {
 	path: string;
-	/** A PNG data URL, or null for an image the main process could not read. */
-	previewUrl: string | null;
+	/** A PNG data URL, null for an image that could not be read, or undefined while it is being read. */
+	previewUrl?: string | null;
+}
+
+interface BuildRun {
+	app: AppBundleInfo;
+	volumeName: string;
+	outputPath: string;
+	background: PickedImage | null;
+	volumeIcon: PickedImage | null;
+	finished: Promise<DmgResult>;
+	result: DmgResult | null;
+}
+
+/** Outlives the page, so leaving mid-build neither hides the outcome nor allows a second build. */
+let lastRun: BuildRun | null = null;
+
+const isBuilding = () => lastRun !== null && !lastRun.result;
+
+function startRun(choices: Omit<BuildRun, "finished" | "result">): BuildRun {
+	const { app, volumeName, outputPath, background, volumeIcon } = choices;
+	const compile = async (): Promise<DmgResult> => {
+		try {
+			return await globalThis.lazify.compileDmg(
+				app.appPath,
+				outputPath,
+				volumeName,
+				background?.path ?? null,
+				volumeIcon?.path ?? null,
+			);
+		} catch (cause) {
+			return { success: false, outputPath: "", sizeBytes: 0, message: errorMessage(cause), warning: null };
+		}
+	};
+	const run: BuildRun = {
+		...choices,
+		result: null,
+		finished: compile().then((result) => {
+			run.result = result;
+
+			try {
+				if (result.success) rememberDmgBuild({ appName: app.name, builtAt: new Date().toISOString() });
+			} catch {
+				// Only the Tools page's "last built" line is lost; the image is there.
+			}
+
+			return result;
+		}),
+	};
+
+	return run;
 }
 
 export function useDmgCompiler() {
-	const [app, setApp] = useState<AppBundleInfo | null>(null);
-	const [volumeName, setVolumeName] = useState("");
-	const [outputPath, setOutputPath] = useState("");
-	const [background, setBackground] = useState<PickedImage | null>(null);
-	const [volumeIcon, setVolumeIcon] = useState<PickedImage | null>(null);
+	const [resumed] = useState(lastRun);
+	const [app, setApp] = useState<AppBundleInfo | null>(resumed?.app ?? null);
+	const [volumeName, setVolumeName] = useState(resumed?.volumeName ?? "");
+	const [outputPath, setOutputPath] = useState(resumed?.outputPath ?? "");
+	const [background, setBackground] = useState<PickedImage | null>(resumed?.background ?? null);
+	const [volumeIcon, setVolumeIcon] = useState<PickedImage | null>(resumed?.volumeIcon ?? null);
 	const [progress, setProgress] = useState<DmgProgress | null>(null);
-	const [result, setResult] = useState<DmgResult | null>(null);
-	/** A picked app that could not be read. Build failures live on `result`. */
+	const [result, setResult] = useState<DmgResult | null>(resumed?.result ?? null);
+	/** Something picked that could not be used. Build failures live on `result`. */
 	const [error, setError] = useState<string | null>(null);
-	const [building, setBuilding] = useState(false);
+	const [building, setBuilding] = useState(isBuilding);
+	const { target, newName, setNewName, askForName, badName, nameTaken } = useDmgName(
+		outputPath,
+		building || result?.success === true,
+	);
+	/** Changes with the app or a build, so an answer meant for the one before is dropped. */
+	const turn = useRef(0);
 
 	useEffect(() => globalThis.lazify.onDmgProgress(setProgress), []);
 
-	/** Reads a bundle and fills the form from it. Shared by the picker and drops. */
-	const loadApp = useCallback(async (appPath: string) => {
-		setError(null);
-		setResult(null);
+	const showOutcome = useCallback((outcome: DmgResult) => {
+		setResult(outcome);
+		setBuilding(false);
 		setProgress(null);
-
-		try {
-			const info = await globalThis.lazify.inspectAppBundle(appPath);
-
-			setApp(info);
-			// Both prefilled from the bundle, so a build needs nothing but the button.
-			setVolumeName(info.name);
-			setOutputPath(await globalThis.lazify.defaultDmgPath(info.appPath, info.suggestedFileName));
-		} catch (cause) {
-			setApp(null);
-			setError(cause instanceof Error ? cause.message : String(cause));
-		}
 	}, []);
 
-	const chooseApp = useCallback(async () => {
-		const picked = await globalThis.lazify.selectAppBundle();
-		if (!picked) return;
+	useEffect(() => {
+		let mounted = true;
 
-		await loadApp(picked);
+		if (isBuilding()) {
+			void lastRun?.finished.then((outcome) => {
+				if (mounted) showOutcome(outcome);
+			});
+		}
+
+		return () => {
+			mounted = false;
+			if (lastRun?.result) lastRun = null;
+		};
+	}, [showOutcome]);
+
+	/** Reads a bundle and fills the form from it. Shared by the picker and drops. */
+	const loadApp = useCallback(
+		async (appPath: string) => {
+			if (isBuilding()) return;
+
+			const load = ++turn.current;
+
+			setError(null);
+			setResult(null);
+			setProgress(null);
+
+			try {
+				const info = await globalThis.lazify.inspectAppBundle(appPath);
+				const defaultPath = await globalThis.lazify.defaultDmgPath(info.appPath, info.suggestedFileName);
+				if (load !== turn.current) return;
+
+				turn.current += 1;
+				setApp(info);
+				// Both prefilled from the bundle, so a build needs nothing but the button.
+				setVolumeName(info.name);
+				setOutputPath(defaultPath);
+				setNewName(null);
+			} catch (cause) {
+				if (load === turn.current) setError(errorMessage(cause));
+			}
+		},
+		[setNewName],
+	);
+
+	const chooseApp = useCallback(async () => {
+		try {
+			const picked = await globalThis.lazify.selectAppBundle();
+			if (picked) await loadApp(picked);
+		} catch (cause) {
+			setError(errorMessage(cause));
+		}
 	}, [loadApp]);
 
 	/**
@@ -80,12 +172,22 @@ export function useDmgCompiler() {
 	const chooseDestination = useCallback(async () => {
 		if (!app) return;
 
-		const picked = await globalThis.lazify.selectDmgDestination(outputPath || app.suggestedFileName);
-		if (!picked) return;
+		const asked = turn.current;
 
-		setResult(null);
-		setOutputPath(picked);
-	}, [app, outputPath]);
+		try {
+			const picked = await globalThis.lazify.selectDmgDestination(
+				(!badName && target) || outputPath || app.suggestedFileName,
+			);
+			if (!picked || asked !== turn.current) return;
+
+			setResult(null);
+			setError(null);
+			setOutputPath(picked);
+			setNewName(null);
+		} catch (cause) {
+			setError(errorMessage(cause));
+		}
+	}, [app, badName, outputPath, setNewName, target]);
 
 	/**
 	 * Picks a backdrop or a volume icon and reads a thumbnail for it.
@@ -94,16 +196,26 @@ export function useDmgCompiler() {
 	 * window it will become, not as a chip.
 	 */
 	const chooseImage = useCallback(async (kind: "background" | "icon") => {
-		const picked = await globalThis.lazify.selectDmgImage(kind);
-		if (!picked) return;
+		const setImage = kind === "background" ? setBackground : setVolumeIcon;
 
-		const previewUrl = await globalThis.lazify.dmgImagePreview(picked, kind === "background" ? 640 : 128);
-		const image: PickedImage = { path: picked, previewUrl };
+		try {
+			const picked = await globalThis.lazify.selectDmgImage(kind);
+			if (!picked || isBuilding()) return;
 
-		setResult(null);
+			const image: PickedImage = { path: picked };
 
-		if (kind === "background") setBackground(image);
-		else setVolumeIcon(image);
+			setResult(null);
+			setError(null);
+			setImage(image);
+
+			const previewUrl = await globalThis.lazify
+				.dmgImagePreview(picked, kind === "background" ? 640 : 128)
+				.catch(() => null);
+
+			setImage((current) => (current === image ? { path: picked, previewUrl } : current));
+		} catch (cause) {
+			setError(errorMessage(cause));
+		}
 	}, []);
 
 	const clearImage = useCallback((kind: "background" | "icon") => {
@@ -114,34 +226,44 @@ export function useDmgCompiler() {
 	}, []);
 
 	const build = useCallback(async () => {
-		if (!app || !outputPath) return;
+		if (!app || !target || badName || isBuilding()) return;
 
+		turn.current += 1;
 		setBuilding(true);
 		setResult(null);
+		setError(null);
 		setProgress(null);
 
-		try {
-			const built = await globalThis.lazify.compileDmg(
-				app.appPath,
-				outputPath,
-				volumeName,
-				background?.path ?? null,
-				volumeIcon?.path ?? null,
-			);
-
-			setResult(built);
-			if (built.success) rememberDmgBuild({ appName: app.name, builtAt: new Date().toISOString() });
-		} finally {
+		const exists = await globalThis.lazify.dmgExists(target).catch(() => false);
+		if (isBuilding()) return;
+		if (exists) {
+			askForName(target);
 			setBuilding(false);
-			setProgress(null);
+			return;
 		}
-	}, [app, background, outputPath, volumeIcon, volumeName]);
+
+		lastRun = startRun({ app, volumeName, outputPath: target, background, volumeIcon });
+		showOutcome(await lastRun.finished);
+	}, [app, askForName, background, badName, showOutcome, target, volumeIcon, volumeName]);
 
 	return {
 		app,
 		volumeName,
-		setVolumeName,
-		outputPath,
+		setVolumeName: useCallback((name: string) => {
+			setResult(null);
+			setVolumeName(name);
+		}, []),
+		outputPath: badName ? outputPath : target,
+		newName,
+		setNewName: useCallback(
+			(name: string) => {
+				setResult(null);
+				setNewName(name);
+			},
+			[setNewName],
+		),
+		badName,
+		nameTaken,
 		background,
 		volumeIcon,
 		progress,
@@ -154,14 +276,16 @@ export function useDmgCompiler() {
 		clearImage,
 		build,
 		reset: useCallback(() => {
+			turn.current += 1;
 			setApp(null);
 			setVolumeName("");
 			setOutputPath("");
+			setNewName(null);
 			setBackground(null);
 			setVolumeIcon(null);
 			setResult(null);
 			setError(null);
 			setProgress(null);
-		}, []),
+		}, [setNewName]),
 	};
 }

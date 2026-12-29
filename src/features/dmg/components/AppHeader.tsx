@@ -1,14 +1,7 @@
-import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import {
-	BodyText,
-	CaptionText,
-	CardTitle,
-	OverlineText,
-	PillText,
-} from "@/shared/typography";
+import { BodyText, CaptionText, CardTitle, PillText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
 
@@ -31,21 +24,8 @@ export function AppHeader({ app, building, onChangeApp }: Readonly<AppHeaderProp
 	const { t } = useTranslation();
 
 	return (
-		<header className="relative flex items-start gap-4">
-			<span
-				className={clsx(
-					"flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden",
-					"rounded-2xl border",
-					// The chip changes shape *and* palette when an app lands — accent
-					// placeholder to neutral icon frame — so the colours ease with the
-					// rotation rather than cutting to the new state.
-					"transition-[transform,border-color,background-color,color] duration-300",
-					"group-hover:-rotate-2 group-hover:scale-[1.03]",
-					app?.iconDataUrl
-						? "border-border bg-bg"
-						: "border-accent/25 bg-accent/10 text-accent ring-1 ring-accent/20",
-				)}
-			>
+		<header className="flex min-w-0 flex-[1_1_14rem] items-center gap-3">
+			<span className="flex size-10 shrink-0 items-center justify-center text-muted">
 				{app?.iconDataUrl ? (
 					<img src={app.iconDataUrl} alt="" draggable={false} className="h-12 w-12 object-contain" />
 				) : (
@@ -54,16 +34,13 @@ export function AppHeader({ app, building, onChangeApp }: Readonly<AppHeaderProp
 			</span>
 
 			<div className="min-w-0 flex-1">
-				<OverlineText className="text-[11px]">{t(translation.DmgCompiler.Eyebrow)}</OverlineText>
-
-				<div className="mt-1 flex flex-wrap items-center gap-2">
-					<CardTitle className="truncate">{app ? app.name : t(translation.DmgCompiler.Title)}</CardTitle>
+				<div className="flex items-center gap-2">
+					<CardTitle title={app?.name} className="truncate">
+						{app ? app.name : t(translation.DmgCompiler.Title)}
+					</CardTitle>
 
 					{app?.version ? (
-						<PillText
-							as="span"
-							className="border border-accent/20 rounded-full bg-accent/10 px-2 py-0.5 text-accent!"
-						>
+						<PillText as="span" className="max-w-[40%] truncate text-muted!" title={app.version}>
 							{app.version}
 						</PillText>
 					) : null}

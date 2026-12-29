@@ -22,20 +22,15 @@ export function PreviewSlot({ left, iconUrl, fallbackIcon, caption }: Readonly<P
 	return (
 		<div
 			style={{ left, top: "46%" }}
-			className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5"
+			className="absolute flex max-w-[46%] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5"
 		>
 			{iconUrl ? (
-				<img
-					src={iconUrl}
-					alt=""
-					draggable={false}
-					className="h-12 w-12 object-contain drop-shadow-xs"
-				/>
+				<img src={iconUrl} alt="" draggable={false} className="h-12 w-12 object-contain" />
 			) : (
 				<span
 					className={clsx(
 						"flex h-12 w-12 items-center justify-center",
-						"border border-border rounded-2xl bg-bg/80 text-muted",
+						"border border-border rounded-lg bg-bg/80 text-muted",
 					)}
 				>
 					<UiIcon name={fallbackIcon} className="h-5 w-5" />
@@ -46,10 +41,8 @@ export function PreviewSlot({ left, iconUrl, fallbackIcon, caption }: Readonly<P
           never seen, and unreadable is the one thing it must not be. */}
 			<PillText
 				as="span"
-				className={clsx(
-					"max-w-[104px] truncate rounded-sm px-1.5 py-0.5",
-					"bg-bg/80 text-text! backdrop-blur-[2px]",
-				)}
+				title={caption}
+				className={clsx("max-w-full truncate rounded-sm px-1.5 py-0.5", "bg-bg/95 text-text!")}
 			>
 				{caption}
 			</PillText>

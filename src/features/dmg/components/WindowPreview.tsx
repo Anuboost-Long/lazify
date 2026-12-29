@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import { CaptionText, PillText } from "@/shared/typography";
+import { PillText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 import { PreviewSlot } from "./PreviewSlot";
@@ -32,7 +32,7 @@ export function WindowPreview({
 	const diskIcon = volumeIconUrl ?? appIconUrl;
 
 	return (
-		<div className="flex flex-col gap-1.5">
+		<div className="flex min-w-0 flex-col gap-1.5">
 			<div className="flex items-center gap-1.5">
 				<UiIcon name="multi-window" className="h-3 w-3 shrink-0 text-muted" />
 				<PillText as="span" className="text-muted!">
@@ -56,7 +56,7 @@ export function WindowPreview({
 						) : (
 							<UiIcon name="hard-drive" className="h-3 w-3 shrink-0 text-muted" />
 						)}
-						<PillText as="span" className="truncate text-text!">
+						<PillText as="span" title={volumeName} className="truncate text-text!">
 							{volumeName}
 						</PillText>
 					</span>
@@ -93,10 +93,6 @@ export function WindowPreview({
 					/>
 				</div>
 			</div>
-
-			<CaptionText tone="muted" className="leading-relaxed">
-				{t(translation.DmgCompiler.PreviewCaption)}
-			</CaptionText>
 		</div>
 	);
 }

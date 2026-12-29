@@ -2,9 +2,9 @@ import { translation } from "@/i18n/translation";
 
 /** The build, as the user watches it happen. In the order the main process runs. */
 export const BUILD_STEPS = [
-  { step: "staging", label: translation.DmgCompiler.StepStaging },
-  { step: "styling", label: translation.DmgCompiler.StepStyling },
-  { step: "compressing", label: translation.DmgCompiler.StepCompressing }
+	{ step: "staging", label: translation.DmgCompiler.StepStaging },
+	{ step: "styling", label: translation.DmgCompiler.StepStyling },
+	{ step: "compressing", label: translation.DmgCompiler.StepCompressing },
 ] as const;
 
 /**
@@ -14,8 +14,10 @@ export const BUILD_STEPS = [
  * onto the last segment rather than off the end of the list.
  */
 export function buildStepIndex(step: string): number {
-  return Math.max(
-    0,
-    BUILD_STEPS.findIndex((entry) => entry.step === step)
-  );
+	if (step === "done") return BUILD_STEPS.length - 1;
+
+	return Math.max(
+		0,
+		BUILD_STEPS.findIndex((entry) => entry.step === step),
+	);
 }

@@ -19,25 +19,13 @@ export function AppStatusTiles({ sizeBytes }: Readonly<AppStatusTilesProps>) {
 	const { t } = useTranslation();
 
 	return (
-		<div className="relative mt-5 grid gap-2 sm:grid-cols-3">
+		<div className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-3">
+			<StatusTile label={translation.DmgCompiler.TileSize} value={formatSize(sizeBytes)} />
+			<StatusTile label={translation.DmgCompiler.TileFormat} value="UDZO · HFS+" />
 			<StatusTile
-				icon="package"
-				label={translation.DmgCompiler.TileSize}
-				value={formatSize(sizeBytes)}
-				delayMs={0}
-			/>
-			<StatusTile
-				icon="hard-drive"
-				label={translation.DmgCompiler.TileFormat}
-				value="UDZO · HFS+"
-				delayMs={60}
-			/>
-			<StatusTile
-				icon="folder"
 				label={translation.DmgCompiler.TileLayout}
 				value={t(translation.DmgCompiler.LayoutValue)}
 				mono={false}
-				delayMs={120}
 			/>
 		</div>
 	);

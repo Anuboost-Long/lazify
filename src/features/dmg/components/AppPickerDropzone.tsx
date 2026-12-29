@@ -30,8 +30,8 @@ export function AppPickerDropzone({ dragging, onChoose }: Readonly<AppPickerDrop
 			onClick={onChoose}
 			style={toolColorVars(dmgCompilerTool)}
 			className={clsx(
-				"flex w-full flex-col items-center justify-center gap-3",
-				"min-h-[220px] rounded-2xl border border-dashed px-6 py-8 text-center",
+				"grid w-full grid-cols-[auto_1fr] items-center gap-x-3 gap-y-4",
+				"rounded-xl border border-dashed px-5 py-6 text-left",
 				"outline-hidden transition-colors duration-200",
 				"focus-visible:ring-2 focus-visible:ring-accent/60",
 				dragging
@@ -39,22 +39,16 @@ export function AppPickerDropzone({ dragging, onChoose }: Readonly<AppPickerDrop
 					: "border-border hover:border-(--tool-border) hover:bg-(--tool-tile)",
 			)}
 		>
-			<span
-				className={clsx(
-					"flex h-12 w-12 items-center justify-center rounded-2xl",
-					"bg-(--tool-icon) text-(--tool) transition-transform duration-200",
-					dragging && "scale-105",
-				)}
-			>
+			<span className="text-(--tool)">
 				<UiIcon name={dragging ? "package" : "hard-drive"} filled={dragging} className="h-5 w-5" />
 			</span>
 
-			<div className="flex flex-col items-center gap-1">
+			<div className="flex flex-col gap-1">
 				<CardTitle className="text-text!">
 					{t(dragging ? translation.DmgCompiler.DropNow : translation.DmgCompiler.ChooseApp)}
 				</CardTitle>
 
-				<CaptionText tone="muted" className="max-w-sm leading-6">
+				<CaptionText tone="muted" className="leading-relaxed">
 					{t(translation.DmgCompiler.ChooseAppHint)}
 				</CaptionText>
 			</div>

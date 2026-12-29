@@ -19,6 +19,7 @@ export async function inspectAppBundle(appPath: string): Promise<AppBundleInfo> 
 	const version = stringField(info, "CFBundleShortVersionString") ?? stringField(info, "CFBundleVersion");
 
 	const base = fileSafe(name) || fallbackName;
+	const suffix = version ? fileSafe(version) : "";
 
 	return {
 		appPath,
@@ -26,7 +27,7 @@ export async function inspectAppBundle(appPath: string): Promise<AppBundleInfo> 
 		version,
 		identifier: stringField(info, "CFBundleIdentifier"),
 		sizeBytes: await directorySize(appPath),
-		suggestedFileName: version ? `${base}-${version}.dmg` : `${base}.dmg`,
+		suggestedFileName: suffix ? `${base}-${suffix}.dmg` : `${base}.dmg`,
 		// 128px: sharp on a retina display at the size it is drawn, and small enough
 		// that the data URL is not worth thinking about.
 		iconDataUrl: await readImagePreview((await findBundleIcon(appPath, info)) ?? "", 128),

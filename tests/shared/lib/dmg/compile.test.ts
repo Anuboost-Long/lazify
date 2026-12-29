@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { appFolders, nodeFolders } from "../../../platform/node-folders";
@@ -34,6 +35,11 @@ vi.mock("@chain/sdk", () => ({ desktop: { folders: nodeFolders } }));
 vi.mock("@/platform/exec", () => ({
 	currentOs: async () => "macos",
 	ExecFileError,
+	pathExistsOnDisk: (target: string) =>
+		fs.access(target).then(
+			() => true,
+			() => false,
+		),
 	execFile: async (command: string, args: string[]) => {
 		calls.push({ command, args });
 
@@ -92,6 +98,8 @@ vi.mock("@/platform/exec", () => ({
 			return { stdout: "", stderr: "" };
 		}
 
+		if (command === "stat") return { stdout: `${(await fs.stat(args.at(-1) as string)).size}\n`, stderr: "" };
+
 		if (command === "xattr") return { stdout: "", stderr: "" };
 
 		return { stdout: "", stderr: "" };
@@ -121,6 +129,24 @@ beforeEach(() => {
 });
 
 describe("compileDmg", () => {
+	it("keeps a file that already has the name", async () => {
+		const appPath = await makeApp();
+		const outputPath = path.join(base, "taken.dmg");
+		await fs.writeFile(outputPath, "mine");
+
+		const result = await compileDmg({ appPath, outputPath });
+
+		expect(result).toMatchObject({ success: false, message: expect.stringContaining("taken.dmg is already there") });
+		expect(calls).toHaveLength(0);
+		expect(await fs.readFile(outputPath, "utf8")).toBe("mine");
+	});
+
+	it("never tells macOS to replace the file it writes", async () => {
+		await compileDmg({ appPath: await makeApp(), outputPath: path.join(base, "fresh.dmg") });
+
+		expect(calls.find(({ args }) => args[0] === "convert")?.args).not.toContain("-ov");
+	});
+
 	it("refuses before touching a single process, for a bad destination", async () => {
 		const appPath = await makeApp();
 
@@ -218,6 +244,59 @@ describe("compileDmg", () => {
 		expect(result.success).toBe(false);
 		expect(result.message).toBe("Access was denied");
 		expect(result.message).not.toContain("[object Object]");
+	});
+
+	it("answers with a failure when the scratch folder can't be made", async () => {
+		const temp = appFolders.temp;
+		appFolders.temp = path.join(base, "not-a-folder");
+		await fs.writeFile(appFolders.temp, "");
+
+		const result = await compileDmg({ appPath: await makeApp(), outputPath: path.join(base, "full.dmg") });
+		appFolders.temp = temp;
+
+		expect(result.success).toBe(false);
+		expect(result.message).toBeTruthy();
+	});
+
+	it("never cuts a volume name through the middle of an emoji", async () => {
+		await compileDmg({
+			appPath: await makeApp(),
+			outputPath: path.join(base, "emoji.dmg"),
+			volumeName: `${"a".repeat(26)}🚀`,
+		});
+
+		const create = calls.find((call) => call.args[0] === "create")?.args ?? [];
+		expect(create[create.indexOf("-volname") + 1]).toBe("a".repeat(26));
+	});
+
+	it("builds beside an app whose folder was never picked", async () => {
+		const outputPath = path.join(base, "beside.dmg");
+		const denied = { code: "ACCESS_DENIED", message: "Not granted" };
+		const { exists, stat } = nodeFolders;
+		vi.spyOn(nodeFolders, "exists").mockImplementation((target: string) =>
+			target === base || target === outputPath ? Promise.reject(denied) : exists(target),
+		);
+		vi.spyOn(nodeFolders, "stat").mockImplementation((target: string) =>
+			target === outputPath ? Promise.reject(denied) : stat(target),
+		);
+
+		const result = await compileDmg({ appPath: await makeApp("Beside.app"), outputPath });
+		vi.restoreAllMocks();
+
+		expect(result).toMatchObject({ success: true, sizeBytes: "scratch".length, message: null });
+	});
+
+	it("says when the chosen background and icon have gone", async () => {
+		const result = await compileDmg({
+			appPath: await makeApp(),
+			outputPath: path.join(base, "gone.dmg"),
+			backgroundImagePath: path.join(base, "gone.png"),
+			volumeIconPath: path.join(base, "gone.icns"),
+		});
+
+		expect(result.success).toBe(true);
+		expect(result.warning).toContain("background image is no longer there");
+		expect(result.warning).toContain("disk icon is no longer there");
 	});
 
 	it("leaves no scratch work behind, success or failure", async () => {

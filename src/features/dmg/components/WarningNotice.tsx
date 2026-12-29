@@ -1,5 +1,3 @@
-import clsx from "clsx";
-
 import { BodyText, SmallText } from "@/shared/typography";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
@@ -17,19 +15,16 @@ interface WarningNoticeProps {
 export function WarningNotice({ message, title }: Readonly<WarningNoticeProps>) {
 	return (
 		<div
-			className={clsx(
-				"flex items-start gap-3",
-				"border border-warning/30 rounded-2xl bg-warning/6 px-4 py-3",
-				"animate-fadeIn",
-			)}
+			className="flex items-start gap-3 rounded-xl border border-border bg-soft/50 px-4 py-3 [overflow-wrap:anywhere]"
+			role="alert"
 		>
 			<UiIcon name="warning-triangle" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
 
 			{title ? (
-				<span className="min-w-0">
+				<div className="min-w-0">
 					<BodyText className="text-warning!">{title}</BodyText>
-					<SmallText className="mt-0.5 block leading-relaxed text-warning/90!">{message}</SmallText>
-				</span>
+					<SmallText className="mt-0.5 block leading-relaxed text-text!">{message}</SmallText>
+				</div>
 			) : (
 				<SmallText className="text-warning!">{message}</SmallText>
 			)}

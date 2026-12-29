@@ -1,5 +1,6 @@
 import { desktop } from "@chain/sdk";
 
+import { pathExistsOnDisk } from "@/platform/exec";
 import { compileDmg as compile, defaultOutputPath } from "@/shared/lib/dmg";
 import type { CompileDmgOptions, DmgProgress, DmgResult } from "@/shared/lib/dmg/types";
 import path from "@/shared/lib/path";
@@ -19,8 +20,7 @@ export const selectAppBundle = () => pickFile();
 /**
  * No save dialog exists to ask for a new filename in a chosen folder — the
  * picker is for existing paths. So this picks a destination folder and keeps
- * the suggested filename; the output path is already a plain editable text
- * field in the form this fills in, so a different name is still one edit away.
+ * the suggested filename.
  */
 export async function selectDmgDestination(suggestedPath: string): Promise<string | null> {
 	const [grant] = await desktop.folders.pick({ files: false });
@@ -46,6 +46,8 @@ export function onAppDropped(callback: (appPath: string) => void): () => void {
 
 export const defaultDmgPath = async (appPath: string, suggestedFileName: string) =>
 	defaultOutputPath(appPath, suggestedFileName);
+
+export const dmgExists = pathExistsOnDisk;
 
 const progressListeners = new Set<(progress: DmgProgress) => void>();
 

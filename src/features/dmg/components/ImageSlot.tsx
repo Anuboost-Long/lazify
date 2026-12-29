@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 import { CaptionText, MonoText, SmallText } from "@/shared/typography";
-import { fieldChromeClassName } from "@/shared/ui/form/FormInput";
 import type { UiIconName } from "@/shared/ui/icons/UiIcon";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 import { LabelButton } from "@/shared/ui/LabelButton";
@@ -53,9 +52,7 @@ export function ImageSlot({
 
 	return (
 		<Field icon={icon} label={label} hint={hint}>
-			{/* Same chrome as the fields above, so a picked image reads as a value
-          sitting in a control rather than as a card of its own. */}
-			<div className={clsx("flex items-center gap-2.5", fieldChromeClassName("default", "sm"))}>
+			<div className="flex flex-wrap items-center gap-2">
 				<span
 					className={clsx(
 						"flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden",
@@ -76,37 +73,35 @@ export function ImageSlot({
 					)}
 				</span>
 
-				<span className="min-w-0 flex-1">
+				<span className="min-w-0 flex-[1_1_4rem]">
 					{image ? (
-						<MonoText as="span" className="block truncate text-[11px] text-text">
+						<MonoText as="span" title={image.path} className="block truncate text-[11px] text-text">
 							{fileName(image.path)}
 						</MonoText>
 					) : (
-						<SmallText as="span" className="block truncate text-muted!">
+						<SmallText as="span" className="block text-muted!">
 							{t(fallbackLabel)}
 						</SmallText>
 					)}
 
-					{image && !image.previewUrl ? (
-						<CaptionText tone="muted" className="block">
+					{image?.previewUrl === null ? (
+						<CaptionText tone="muted" className="block text-warning!">
 							{t(translation.DmgCompiler.ImageUnreadable)}
 						</CaptionText>
 					) : null}
 				</span>
 
-				<LabelButton
-					label={image ? translation.DmgCompiler.ImageReplace : translation.DmgCompiler.ImageChoose}
-					onClick={onChoose}
-					disabled={disabled}
-				/>
-
-				{image ? (
+				<div className="ml-auto flex gap-2">
 					<LabelButton
-						label={translation.DmgCompiler.ImageClear}
-						onClick={onClear}
+						label={image ? translation.DmgCompiler.ImageReplace : translation.DmgCompiler.ImageChoose}
+						onClick={onChoose}
 						disabled={disabled}
 					/>
-				) : null}
+
+					{image ? (
+						<LabelButton label={translation.DmgCompiler.ImageClear} onClick={onClear} disabled={disabled} />
+					) : null}
+				</div>
 			</div>
 		</Field>
 	);
