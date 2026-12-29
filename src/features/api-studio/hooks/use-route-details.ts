@@ -8,44 +8,40 @@ import type { SavedRoute, SavedRouteSummary } from "../types";
  * A collection lists from the index alone, so parameters, bodies and responses
  * arrive only for the folder a user actually opens, and stay for the session.
  */
-export function useRouteDetails(
-  projectPath: string,
-  route: SavedRouteSummary | null,
-  scannedAt: string | null
-) {
-  const [loadedFolders, setLoadedFolders] = useState<Record<string, SavedRoute[]>>({});
+export function useRouteDetails(projectPath: string, route: SavedRouteSummary | null, scannedAt: string | null) {
+	const [loadedFolders, setLoadedFolders] = useState<Record<string, SavedRoute[]>>({});
 
-  useEffect(() => {
-    setLoadedFolders({});
-  }, [projectPath, scannedAt]);
+	useEffect(() => {
+		setLoadedFolders({});
+	}, [projectPath, scannedAt]);
 
-  const folder = route?.folder ?? null;
-  const loaded = folder ? loadedFolders[folder] : undefined;
+	const folder = route?.folder ?? null;
+	const loaded = folder ? loadedFolders[folder] : undefined;
 
-  useEffect(() => {
-    if (!projectPath || !folder || loaded) return;
+	useEffect(() => {
+		if (!projectPath || !folder || loaded) return;
 
-    let cancelled = false;
+		let cancelled = false;
 
-    void globalThis.lazify
-      .readRouteDetails(projectPath, folder)
-      .then((details) => {
-        if (cancelled) return;
-        setLoadedFolders((current) => ({
-          ...current,
-          [folder]: details as unknown as SavedRoute[]
-        }));
-      })
-      .catch(() => undefined);
+		void globalThis.lazify
+			.readRouteDetails(projectPath, folder)
+			.then((details) => {
+				if (cancelled) return;
+				setLoadedFolders((current) => ({
+					...current,
+					[folder]: details as unknown as SavedRoute[],
+				}));
+			})
+			.catch(() => undefined);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [projectPath, folder, loaded]);
+		return () => {
+			cancelled = true;
+		};
+	}, [projectPath, folder, loaded, scannedAt]);
 
-  if (!route) return null;
+	if (!route) return null;
 
-  const detail = loaded?.find((entry) => entry.id === route.id);
+	const detail = loaded?.find((entry) => entry.id === route.id);
 
-  return { ...route, ...detail } as SavedRoute;
+	return { ...route, ...detail } as SavedRoute;
 }

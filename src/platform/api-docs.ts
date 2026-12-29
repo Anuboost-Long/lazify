@@ -1,5 +1,8 @@
 import { desktop } from "@chain/sdk";
 
+import { exportPathFor } from "@/platform/api-studio";
+import { errorMessage } from "@/platform/error-message";
+import { execFile } from "@/platform/exec";
 import {
 	collectionDocBrief as docBrief,
 	collectionDocQuestions as docQuestions,
@@ -17,8 +20,6 @@ import {
 	unwatchCollectionDocDraft as unwatch,
 	watchCollectionDocDraft as watch,
 } from "@/shared/lib/api-studio/docs/watch-registry";
-import { execFile } from "@/platform/exec";
-import { exportPathFor } from "@/platform/api-studio";
 
 const LOGO_TYPES: Record<string, string> = {
 	png: "image/png",
@@ -61,16 +62,11 @@ export async function openCollectionDoc(projectPath: string, collectionId: strin
 
 		return null;
 	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
+		return errorMessage(error);
 	}
 }
 
-export async function exportCollectionDoc(
-	projectPath: string,
-	collectionId: string,
-	format: DocFormat,
-	name: string,
-) {
+export async function exportCollectionDoc(projectPath: string, collectionId: string, format: DocFormat, name: string) {
 	const filePath = await exportPathFor(`${name || "api"}.${FORMAT_EXTENSION[format] ?? "html"}`);
 
 	return filePath ? exportDoc(projectPath, collectionId, format, filePath) : null;

@@ -74,7 +74,7 @@ export function RouteList({
 						onClick={() => onToggleFolder(resource)}
 						className={clsx(
 							"group flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left",
-							"text-xs font-medium text-text transition-colors hover:bg-text/5",
+							"text-xs font-semibold text-text transition-colors hover:bg-text/5",
 						)}
 					>
 						<UiIcon
@@ -84,13 +84,14 @@ export function RouteList({
 								(searching || !collapsedFolders.has(resource)) && "rotate-90",
 							)}
 						/>
-						<UiIcon name="folder" filled className="h-4 w-4 shrink-0 text-accent/80" />
-						<span className="min-w-0 flex-1 truncate">{resource || t(translation.ApiStudio.Root)}</span>
-						<span className="text-[10px] tabular-nums text-muted">{resourceRoutes.length}</span>
+						<span title={resource} className="min-w-0 flex-1 truncate">
+							{resource || t(translation.ApiStudio.Root)}
+						</span>
+						<span className="text-[11px] tabular-nums text-muted">{resourceRoutes.length}</span>
 					</button>
 
 					{searching || !collapsedFolders.has(resource) ? (
-						<ul className="flex flex-col gap-0.5 pl-6">
+						<ul className="flex flex-col divide-y divide-border/60 pl-3">
 							{resourceRoutes.map((route) => (
 								<li key={route.id}>
 									<RouteRow

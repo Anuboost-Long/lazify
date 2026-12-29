@@ -62,7 +62,7 @@ function EnvironmentCard({
 		<div
 			className={clsx(
 				"flex max-h-[85vh] w-[min(880px,94vw)] flex-col overflow-hidden",
-				"rounded-2xl border border-border bg-bg shadow-2xl",
+				"rounded-xl border border-border bg-bg shadow-lg",
 			)}
 		>
 			<header className="flex flex-col gap-3 border-b border-border px-6 py-4">
@@ -72,7 +72,7 @@ function EnvironmentCard({
 						type="button"
 						onClick={onClose}
 						aria-label={t(translation.ApiStudio.Close)}
-						className="text-muted transition-colors hover:text-text"
+						className="inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-text/5 hover:text-text pointer-coarse:size-11"
 					>
 						<UiIcon name="xmark" className="h-4 w-4" />
 					</button>
@@ -107,9 +107,9 @@ function EnvironmentCard({
 			<div className="flex min-h-0 flex-1 flex-col">
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					{variables.length > 0 ? (
-						<table className="w-full border-collapse">
+						<table className="w-full table-fixed border-collapse">
 							<thead className="sticky top-0 z-10 bg-bg">
-								<tr className="border-b border-border text-[10px] font-semibold uppercase tracking-wide text-muted">
+								<tr className="border-b border-border text-[11px] font-semibold text-muted">
 									<th className="w-[34%] border-r border-border px-3 py-2.5 text-left">
 										{t(translation.ApiStudio.VariableName)}
 									</th>
@@ -136,7 +136,7 @@ function EnvironmentCard({
 							</tbody>
 						</table>
 					) : (
-						<p className="py-10 text-center text-xs text-muted">{t(translation.ApiStudio.NoVariables)}</p>
+						<p className="px-4 py-3 leading-5 text-xs text-muted">{t(translation.ApiStudio.NoVariables)}</p>
 					)}
 
 					<button

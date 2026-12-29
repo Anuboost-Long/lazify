@@ -39,25 +39,22 @@ function Tool({ label, glyph, onApply }: Readonly<ToolProps>) {
 	);
 }
 
-export function RichTextField({
-	value,
-	placeholder,
-	minHeight = "5rem",
-	onChange,
-}: Readonly<RichTextFieldProps>) {
+export function RichTextField({ value, placeholder, minHeight = "5rem", onChange }: Readonly<RichTextFieldProps>) {
 	const { t } = useTranslation();
 	const field = useRef<HTMLDivElement>(null);
-	const typing = useRef(false);
+	/** The field holds edits its value has yet to catch up with. */
+	const edited = useRef(false);
 	const [linking, setLinking] = useState(false);
 	const [href, setHref] = useState("");
 
 	useEffect(() => {
-		if (typing.current || !field.current) return;
+		if (edited.current || !field.current) return;
 
 		field.current.innerHTML = markdownToHtml(value);
 	}, [value]);
 
 	const read = () => {
+		edited.current = true;
 		if (field.current) onChange(htmlToMarkdown(field.current));
 	};
 
@@ -81,31 +78,11 @@ export function RichTextField({
 			<div className="flex flex-wrap items-center gap-0.5">
 				<Tool label={t(translation.ApiStudio.RichBold)} glyph="B" onApply={() => command("bold")} />
 				<Tool label={t(translation.ApiStudio.RichItalic)} glyph="I" onApply={() => command("italic")} />
-				<Tool
-					label={t(translation.ApiStudio.RichCode)}
-					glyph="‹›"
-					onApply={() => command("formatBlock", "pre")}
-				/>
-				<Tool
-					label={t(translation.ApiStudio.RichHeading)}
-					glyph="H"
-					onApply={() => command("formatBlock", "h4")}
-				/>
-				<Tool
-					label={t(translation.ApiStudio.RichBullets)}
-					glyph="•"
-					onApply={() => command("insertUnorderedList")}
-				/>
-				<Tool
-					label={t(translation.ApiStudio.RichNumbers)}
-					glyph="1."
-					onApply={() => command("insertOrderedList")}
-				/>
-				<Tool
-					label={t(translation.ApiStudio.RichLink)}
-					glyph="↗"
-					onApply={() => setLinking((open) => !open)}
-				/>
+				<Tool label={t(translation.ApiStudio.RichCode)} glyph="‹›" onApply={() => command("formatBlock", "pre")} />
+				<Tool label={t(translation.ApiStudio.RichHeading)} glyph="H" onApply={() => command("formatBlock", "h4")} />
+				<Tool label={t(translation.ApiStudio.RichBullets)} glyph="•" onApply={() => command("insertUnorderedList")} />
+				<Tool label={t(translation.ApiStudio.RichNumbers)} glyph="1." onApply={() => command("insertOrderedList")} />
+				<Tool label={t(translation.ApiStudio.RichLink)} glyph="↗" onApply={() => setLinking((open) => !open)} />
 			</div>
 
 			{linking ? (
@@ -151,12 +128,9 @@ export function RichTextField({
 					contentEditable
 					suppressContentEditableWarning
 					style={{ minHeight }}
-					onFocus={() => {
-						typing.current = true;
-					}}
 					onBlur={() => {
-						typing.current = false;
-						read();
+						if (edited.current) read();
+						edited.current = false;
 					}}
 					onInput={read}
 					onPaste={(event) => {
@@ -170,9 +144,7 @@ export function RichTextField({
 				/>
 
 				{value.trim() ? null : (
-					<span className="pointer-events-none absolute left-3 top-2 text-xs text-muted/70">
-						{placeholder}
-					</span>
+					<span className="pointer-events-none absolute left-3 top-2 text-xs text-muted/70">{placeholder}</span>
 				)}
 			</div>
 		</div>

@@ -1,16 +1,13 @@
-import path from "@/shared/lib/path";
 import { writeTextFile } from "@/platform/folders";
+import path from "@/shared/lib/path";
 
-import {
-	deriveEnvironmentVariables,
-	withCustomVariables,
-	withVariableNames,
-} from "../environment";
+import { deriveEnvironmentVariables, withCustomVariables, withVariableNames } from "../environment";
 import { readEnvironments } from "../environment-store";
-import { readRequests } from "../request-store";
+import { bodyDirectory, readRequests, type ProjectRequests } from "../request-store";
+import { readBody, withBodies } from "../response-bodies";
 import { readRouteDetails, readRouteScan } from "../route-cache";
-import { buildPostmanCollection } from "./postman-collection";
 import type { SavedRoute } from "../types";
+import { buildPostmanCollection } from "./postman-collection";
 
 export interface CollectionExport {
 	filePath: string;
@@ -31,18 +28,28 @@ async function withDetails(projectPath: string, routes: SavedRoute[]): Promise<S
 	return routes.map((route) => ({ ...route, ...details.get(route.id) }));
 }
 
-export async function exportPostmanCollection(
-	projectPath: string,
-	filePath: string,
-): Promise<CollectionExport | null> {
+async function requestsWithBodies(projectPath: string): Promise<ProjectRequests> {
+	const { location, requests } = await readRequests(projectPath);
+	const directory = await bodyDirectory(projectPath, location ?? "app");
+
+	return Object.fromEntries(
+		await Promise.all(
+			Object.entries(requests).map(async ([routeId, request]) => [
+				routeId,
+				{ ...request, examples: await withBodies(request.examples, (file) => readBody(directory, file)) },
+			]),
+		),
+	);
+}
+
+export async function exportPostmanCollection(projectPath: string, filePath: string): Promise<CollectionExport | null> {
 	const saved = await readRouteScan(projectPath);
 	if (!saved) return null;
 
 	const routes = await withDetails(projectPath, saved.routes);
 	const environments = await readEnvironments(projectPath);
 	const active =
-		environments.environments.find((one) => one.id === environments.activeId) ??
-		environments.environments[0];
+		environments.environments.find((one) => one.id === environments.activeId) ?? environments.environments[0];
 
 	const collection = buildPostmanCollection(
 		path.basename(path.resolve(projectPath)),
@@ -52,7 +59,7 @@ export async function exportPostmanCollection(
 			environments.names,
 		),
 		active?.values ?? {},
-		(await readRequests(projectPath)).requests,
+		await requestsWithBodies(projectPath),
 	);
 
 	await writeTextFile(filePath, `${JSON.stringify(collection, null, 2)}\n`);

@@ -1,19 +1,13 @@
+import { restrictToOwner } from "@/platform/exec";
+import { appDataPath, createFolder, deletePath, pathExists, writeTextFile } from "@/platform/folders";
 import { stableDigest } from "@/shared/lib/hash";
 import path from "@/shared/lib/path";
 import { ignoreLazifyDirectory } from "@/shared/lib/projects/lazify-directory";
-import { restrictToOwner } from "@/platform/exec";
-import { appDataPath, createFolder, deletePath, pathExists, readTextFile, writeTextFile } from "@/platform/folders";
 
-import {
-	bodyFileName,
-	hasBody,
-	moveBodies,
-	pruneBodies,
-	readBody,
-	writeBody,
-} from "./response-bodies";
+import { bodyFileName, hasBody, moveBodies, readBody, writeBody } from "./response-bodies";
 import type { ApiRequestDraft, ApiResponseSummary, BodyMode, FormEntry } from "./runner/types";
 import { EMPTY_SCRIPTS, type RouteScripts } from "./scripting/types";
+import { readStored, storeTurns } from "./stored-file";
 import type { SavedRoute } from "./types";
 
 const APP_STORE_FILE = "api-studio-requests.json";
@@ -22,6 +16,8 @@ const STORE_VERSION = 1;
 const MAX_EXAMPLES = 10;
 /** What nobody chose to keep is scaffolding: it goes five minutes after it lands. */
 const RESPONSE_TTL_MS = 5 * 60 * 1000;
+
+const turns = storeTurns();
 
 export type RequestStorage = "app" | "project";
 
@@ -102,19 +98,6 @@ export async function bodyDirectory(projectPath: string, location: RequestStorag
 		: path.join(await appDataPath(), "api-studio-responses", projectKey(projectPath));
 }
 
-async function readJson<T>(filePath: string, fallback: T): Promise<T> {
-	try {
-		const content = await readTextFile(filePath);
-		if (!content) return fallback;
-
-		const parsed = JSON.parse(content) as T;
-
-		return parsed && typeof parsed === "object" ? parsed : fallback;
-	} catch {
-		return fallback;
-	}
-}
-
 /**
  * What is on disk was written by whichever version wrote it. Every read passes
  * through here, so the rest of this file can trust the shape it is given.
@@ -141,12 +124,12 @@ function normalized(requests: ProjectRequests | undefined): ProjectRequests {
 }
 
 async function readAppStore(): Promise<AppStore> {
-	const stored = await readJson<Partial<AppStore>>(await appStorePath(), {});
+	const stored = await readStored<AppStore>(await appStorePath());
 
 	return {
 		version: STORE_VERSION,
-		locations: stored.locations ?? {},
-		projects: stored.projects ?? {},
+		locations: stored?.locations ?? {},
+		projects: stored?.projects ?? {},
 	};
 }
 
@@ -170,9 +153,7 @@ async function writeProjectStore(projectPath: string, requests: ProjectRequests)
 async function readProjectRequests(projectPath: string): Promise<ProjectRequests | null> {
 	if (!(await pathExists(projectStorePath(projectPath)))) return null;
 
-	const stored = await readJson<Partial<ProjectStore>>(projectStorePath(projectPath), {});
-
-	return stored.version === STORE_VERSION ? normalized(stored.requests) : {};
+	return normalized((await readStored<ProjectStore>(projectStorePath(projectPath), STORE_VERSION))?.requests);
 }
 
 /** The index carries what a response was; its body is written beside it. */
@@ -188,16 +169,32 @@ async function detached<T extends SavedResponse>(
 	 * An empty body is not the same as no body. A caller holding the index
 	 * without having read the files yet would otherwise write its emptiness over
 	 * what is already there, and the response would be lost to its own save.
+	 * A response with no file yet is new, and its empty body is its own.
 	 */
-	if (response.body || !(await hasBody(directory, fileName))) {
+	if (response.body || !response.bodyFile || !(await hasBody(directory, fileName))) {
 		await writeBody(directory, fileName, response.body);
 	}
 
 	return { ...response, body: "", bodyFile: fileName };
 }
 
+function bodyFilesOf(request: SavedRequest | undefined): string[] {
+	return [request?.response, ...(request?.examples ?? [])]
+		.map((response) => response?.bodyFile)
+		.filter((file): file is string => Boolean(file));
+}
+
+/** Only what the store used to point at: other files may belong to a store that was set aside. */
+async function dropBodies(directory: string, before: SavedRequest | undefined, after?: SavedRequest) {
+	const keep = new Set(bodyFilesOf(after));
+
+	for (const file of bodyFilesOf(before)) {
+		if (!keep.has(file)) await deletePath(path.join(directory, file));
+	}
+}
+
 /** A file in the project answers the question by itself, however this machine voted. */
-export async function readRequests(projectPath: string): Promise<RequestStore> {
+async function loadRequests(projectPath: string): Promise<RequestStore> {
 	const inProject = await readProjectRequests(projectPath);
 	if (inProject) return { location: "project", requests: inProject };
 
@@ -210,9 +207,13 @@ export async function readRequests(projectPath: string): Promise<RequestStore> {
 	};
 }
 
+export function readRequests(projectPath: string): Promise<RequestStore> {
+	return turns.read(() => loadRequests(projectPath));
+}
+
 /** One body, read when something is about to show it. */
 export async function readResponseBody(projectPath: string, bodyFile: string): Promise<string> {
-	const store = await readRequests(projectPath);
+	const store = await turns.change(() => loadRequests(projectPath));
 
 	return readBody(await bodyDirectory(projectPath, store.location ?? "app"), bodyFile);
 }
@@ -232,47 +233,41 @@ async function write(projectPath: string, requests: ProjectRequests, location: R
 	await writeAppStore(store);
 }
 
-export async function saveRequest(
-	projectPath: string,
-	routeId: string,
-	request: SavedRequest,
-): Promise<RequestStore> {
-	const current = await readRequests(projectPath);
-	const location = current.location ?? "app";
-	const directory = await bodyDirectory(projectPath, location);
-	const examples = await Promise.all(
-		request.examples.slice(-MAX_EXAMPLES).map((example) => detached(example, directory, routeId, example.id)),
-	);
-	const response = request.response ? await detached(request.response, directory, routeId, "response") : null;
+export function saveRequest(projectPath: string, routeId: string, request: SavedRequest): Promise<RequestStore> {
+	return turns.change(async () => {
+		const current = await loadRequests(projectPath);
+		const location = current.location ?? "app";
+		const directory = await bodyDirectory(projectPath, location);
+		const examples = await Promise.all(
+			request.examples.slice(-MAX_EXAMPLES).map((example) => detached(example, directory, routeId, example.id)),
+		);
+		const response = request.response ? await detached(request.response, directory, routeId, "response") : null;
 
-	await pruneBodies(
-		directory,
-		routeId,
-		new Set(
-			[response?.bodyFile, ...examples.map((example) => example.bodyFile)].filter(Boolean) as string[],
-		),
-	);
+		const kept = { ...request, response, examples };
+		const requests = { ...current.requests, [routeId]: kept };
 
-	const requests = { ...current.requests, [routeId]: { ...request, response, examples } };
+		await write(projectPath, requests, location);
+		await dropBodies(directory, current.requests[routeId], kept);
 
-	await write(projectPath, requests, location);
-
-	return { location: current.location, requests };
+		return { location: current.location, requests };
+	});
 }
 
-export async function forgetRequest(projectPath: string, routeId: string): Promise<RequestStore> {
-	const current = await readRequests(projectPath);
-	const { [routeId]: dropped, ...requests } = current.requests;
+export function forgetRequest(projectPath: string, routeId: string): Promise<RequestStore> {
+	return turns.change(async () => {
+		const current = await loadRequests(projectPath);
+		const { [routeId]: dropped, ...requests } = current.requests;
 
-	if (dropped) {
-		await pruneBodies(await bodyDirectory(projectPath, current.location ?? "app"), routeId, new Set());
-		await write(projectPath, requests, current.location ?? "app");
-	}
+		if (dropped) {
+			await write(projectPath, requests, current.location ?? "app");
+			await dropBodies(await bodyDirectory(projectPath, current.location ?? "app"), dropped);
+		}
 
-	return { location: current.location, requests };
+		return { location: current.location, requests };
+	});
 }
 
-function expired(response: SavedResponse, now: number) {
+export function isExpired(response: SavedResponse, now = Date.now()) {
 	const at = Date.parse(response.receivedAt);
 
 	return Number.isFinite(at) && now - at > RESPONSE_TTL_MS;
@@ -283,39 +278,32 @@ function expired(response: SavedResponse, now: number) {
  * to another route does not lose it, not so it lives forever. A response the
  * user saved is an example and is never collected.
  */
-export async function collectExpiredResponses(projectPath: string, now = Date.now()): Promise<RequestStore> {
-	const current = await readRequests(projectPath);
-	const location = current.location ?? "app";
-	const directory = await bodyDirectory(projectPath, location);
-	let collected = false;
+export function collectExpiredResponses(projectPath: string, now = Date.now()): Promise<RequestStore> {
+	return turns.change(async () => {
+		const current = await loadRequests(projectPath);
+		const location = current.location ?? "app";
+		const directory = await bodyDirectory(projectPath, location);
+		const collected = Object.entries(current.requests).filter(
+			([, request]) => request.response && isExpired(request.response, now),
+		);
 
-	const requests = Object.fromEntries(
-		await Promise.all(
-			Object.entries(current.requests).map(async ([routeId, request]) => {
-				if (!request.response || !expired(request.response, now)) return [routeId, request] as const;
+		if (collected.length === 0) return current;
 
-				collected = true;
-				const kept = request.examples
-					.map((example) => example.bodyFile)
-					.filter((file): file is string => Boolean(file));
+		const requests = {
+			...current.requests,
+			...Object.fromEntries(collected.map(([routeId, request]) => [routeId, { ...request, response: null }])),
+		};
 
-				await pruneBodies(directory, routeId, new Set(kept));
+		await write(projectPath, requests, location);
+		for (const [routeId, request] of collected) await dropBodies(directory, request, requests[routeId]);
 
-				return [routeId, { ...request, response: null }] as const;
-			}),
-		),
-	);
-
-	if (!collected) return current;
-
-	await write(projectPath, requests, location);
-
-	return { location: current.location, requests };
+		return { location: current.location, requests };
+	});
 }
 
 /** Every project this machine has kept anything for, swept on a timer. */
 export async function collectEveryProject(now = Date.now()): Promise<void> {
-	for (const projectPath of Object.keys((await readAppStore()).locations)) {
+	for (const projectPath of Object.keys((await turns.change(readAppStore)).locations)) {
 		try {
 			await collectExpiredResponses(projectPath, now);
 		} catch {
@@ -325,21 +313,23 @@ export async function collectEveryProject(now = Date.now()): Promise<void> {
 }
 
 /** Moving them is the point of choosing: what a user typed follows the choice. */
-export async function setRequestStorage(projectPath: string, location: RequestStorage): Promise<RequestStore> {
-	const current = await readRequests(projectPath);
+export function setRequestStorage(projectPath: string, location: RequestStorage): Promise<RequestStore> {
+	return turns.change(async () => {
+		const current = await loadRequests(projectPath);
 
-	if (current.location !== location) {
-		await moveBodies(
-			await bodyDirectory(projectPath, current.location ?? "app"),
-			await bodyDirectory(projectPath, location),
-		);
-	}
+		if (current.location !== location) {
+			await moveBodies(
+				await bodyDirectory(projectPath, current.location ?? "app"),
+				await bodyDirectory(projectPath, location),
+			);
+		}
 
-	if (current.location === "project" && location === "app") {
-		await deletePath(projectStorePath(projectPath));
-	}
+		await write(projectPath, current.requests, location);
 
-	await write(projectPath, current.requests, location);
+		if (current.location === "project" && location === "app") {
+			await deletePath(projectStorePath(projectPath));
+		}
 
-	return { location, requests: current.requests };
+		return { location, requests: current.requests };
+	});
 }

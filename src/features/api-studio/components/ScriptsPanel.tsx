@@ -2,8 +2,8 @@ import clsx from "clsx";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { looksPostman, POSTMAN_GLOBAL } from "@/shared/lib/api-studio/scripting/postman-map";
 import { translation } from "@/i18n/translation";
+import { looksPostman, POSTMAN_GLOBAL } from "@/shared/lib/api-studio/scripting/postman-map";
 
 import type { ScriptEditor } from "../hooks/use-request-draft";
 import { isPostmanDialect, type ScriptPhase, type SuggestionSource } from "../script-api";
@@ -65,9 +65,7 @@ export function ScriptsPanel({
 	};
 
 	const pasted =
-		!ignoredPostman &&
-		!isPostmanDialect(globalName) &&
-		(looksPostman(scripts.pre) || looksPostman(scripts.post));
+		!ignoredPostman && !isPostmanDialect(globalName) && (looksPostman(scripts.pre) || looksPostman(scripts.post));
 
 	return (
 		<div className="flex flex-col gap-3">
@@ -79,16 +77,16 @@ export function ScriptsPanel({
 				/>
 			) : null}
 
-			<div className="flex items-center gap-1">
+			<div className="flex flex-wrap items-center gap-1">
 				{(["pre", "post"] as ScriptPhase[]).map((option) => (
 					<button
 						key={option}
 						type="button"
 						onClick={() => setPhase(option)}
 						className={clsx(
-							"flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium",
+							"flex items-center gap-1.5 min-h-7 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-11 font-medium",
 							"transition-colors",
-							phase === option ? "bg-text/6 text-text" : "text-muted hover:text-text",
+							phase === option ? "bg-text/8 font-semibold text-text" : "text-muted hover:text-text",
 						)}
 					>
 						{t(LABEL[option])}

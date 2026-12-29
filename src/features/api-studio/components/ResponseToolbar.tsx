@@ -7,6 +7,7 @@ export type ResponseTab = "body" | "headers";
 
 interface ResponseToolbarProps {
 	tab: ResponseTab;
+	headerCount: number;
 	raw: boolean;
 	/** A body that is not JSON has nothing to pretty-print, so the choice is off. */
 	formattable: boolean;
@@ -14,10 +15,11 @@ interface ResponseToolbarProps {
 	onTabChange: (tab: ResponseTab) => void;
 }
 
-const BUTTON = "rounded-md px-2 py-1 text-[11px] font-medium transition-colors";
+const BUTTON = "min-h-7 pointer-coarse:min-h-11 rounded-md px-2 py-1 text-[11px] font-medium transition-colors";
 
 export function ResponseToolbar({
 	tab,
+	headerCount,
 	raw,
 	formattable,
 	onRawChange,
@@ -26,9 +28,9 @@ export function ResponseToolbar({
 	const { t } = useTranslation();
 
 	return (
-		<div className="flex items-center gap-1">
+		<div className="flex flex-wrap items-center gap-1 whitespace-nowrap">
 			{tab === "body" ? (
-				<div className="mr-1 flex items-center gap-1">
+				<div className="mr-1 border-r border-border pr-2 flex flex-wrap items-center gap-1 whitespace-nowrap">
 					<button
 						type="button"
 						onClick={() => onRawChange(false)}
@@ -45,10 +47,7 @@ export function ResponseToolbar({
 					<button
 						type="button"
 						onClick={() => onRawChange(true)}
-						className={clsx(
-							BUTTON,
-							raw || !formattable ? "bg-text/6 text-text" : "text-muted hover:text-text",
-						)}
+						className={clsx(BUTTON, raw || !formattable ? "bg-text/6 text-text" : "text-muted hover:text-text")}
 					>
 						{t(translation.ApiStudio.BodyRaw)}
 					</button>
@@ -58,14 +57,17 @@ export function ResponseToolbar({
 			{(["body", "headers"] as ResponseTab[]).map((responseTab) => (
 				<button
 					key={responseTab}
+					aria-pressed={tab === responseTab}
 					type="button"
 					onClick={() => onTabChange(responseTab)}
-					className={clsx(
-						BUTTON,
-						tab === responseTab ? "bg-text/6 text-text" : "text-muted hover:text-text",
-					)}
+					className={clsx(BUTTON, tab === responseTab ? "bg-text/6 text-text" : "text-muted hover:text-text")}
 				>
 					{t(responseTab === "body" ? translation.ApiStudio.Body : translation.ApiStudio.Headers)}
+					{responseTab === "headers" ? (
+						<span aria-hidden className="ml-1 tabular-nums">
+							{headerCount}
+						</span>
+					) : null}
 				</button>
 			))}
 		</div>

@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { BASE_URL_VARIABLE, resolveVariable } from "@/shared/lib/api-studio/environment";
+import { errorMessage } from "@/platform/error-message";
+import { BASE_URL_VARIABLE, baseUrlVariableFor, resolveVariable } from "@/shared/lib/api-studio/environment";
 import {
 	buildRequest,
 	defaultFieldsForRoute,
+	fieldKey,
+	fieldNameOf,
 	hostOf,
 	isLocalUrl,
+	isRepeatOf,
+	renamedKey,
 	repeatKey,
 } from "@/shared/lib/api-studio/runner/build-request";
 import {
@@ -13,6 +18,7 @@ import {
 	MULTIPART_MEDIA_TYPE,
 	URLENCODED_MEDIA_TYPE,
 } from "@/shared/lib/api-studio/runner/encode-body";
+import type { RequestFieldLocation } from "@/shared/lib/api-studio/runner/types";
 
 import { entriesFromJson, formattedJson, isValidJson } from "../body-text";
 import type {
@@ -76,6 +82,7 @@ export function useRequestDraft(
 	route: SavedRoute | null,
 	variables: ApiVariable[],
 	values: Record<string, string>,
+	/** Takes only what a script changed: the rest may have been edited since the send. */
 	onValuesChange: (values: Record<string, string>) => void,
 	scriptGlobal: string,
 	requests: SavedRequestStore,
@@ -92,15 +99,22 @@ export function useRequestDraft(
 	const [outcome, setOutcome] = useState<ApiSendOutcome | null>(null);
 	const [arrivedAt, setArrivedAt] = useState(0);
 	const [restoredAt, setRestoredAt] = useState<string | null>(null);
-	const [sending, setSending] = useState(false);
+	const [running, setRunning] = useState<string[]>([]);
 	const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
 	const [allowedHosts, setAllowedHosts] = useState<string[]>([]);
 	const [sent, setSent] = useState<ExampleRequest | null>(null);
 	const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 	const pendingSave = useRef<(() => void) | null>(null);
+	const openKey = route ? `${projectPath}\n${route.id}` : null;
+	/** Which request the text on screen belongs to: it trails `openKey` by a render. */
+	const [seededKey, setSeededKey] = useState<string | null>(null);
+	const openProjectPath = useRef(projectPath);
+	const sending = openKey !== null && running.includes(openKey);
 
 	useEffect(() => {
+		openProjectPath.current = projectPath;
 		setAllowedHosts([]);
+		setBodies({});
 
 		if (!projectPath) return;
 
@@ -160,7 +174,10 @@ export function useRequestDraft(
 		});
 
 		setSavedSnapshot(seedSnapshot);
+		setSeededKey(openKey);
 		seeded.current = route ? { routeId: route.id, snapshot: seedSnapshot } : null;
+
+		return { mode: seedMode, json: seedJson, entries: seedEntries, fields: seedFields };
 	};
 
 	useEffect(() => {
@@ -186,22 +203,24 @@ export function useRequestDraft(
 			fields,
 			scripts,
 			response: response === undefined ? (existing?.response ?? null) : response,
-			examples: kept ?? existing?.examples ?? [],
+			examples: kept ?? requests.examples(route.id),
 			savedAt: new Date().toISOString(),
 		});
 	};
 
 	const saveExample = () => {
-		if (!outcome?.ok || !route) return;
+		if (!shownResponse || !bodyShown || !route) return;
 
-		const held = requests.saved(route.id)?.examples ?? [];
-		const name = `${outcome.response.status} ${outcome.response.statusText}`.trim();
+		const held = requests.examples(route.id);
+		const name = `${shownResponse.status} ${shownResponse.statusText}`.trim();
 		const taken = held.filter((example) => example.name.startsWith(name)).length;
 
 		store(undefined, [
 			...held,
 			{
-				...outcome.response,
+				...shownResponse,
+				/** The live response keeps its file; an example gets one of its own. */
+				bodyFile: undefined,
 				id: `example-${Date.now()}`,
 				name: taken > 0 ? `${name} (${taken + 1})` : name,
 				request: sent ?? (draft ? exampleRequest(draft) : null),
@@ -216,8 +235,10 @@ export function useRequestDraft(
 	};
 
 	useEffect(() => {
-		if (!route || seeded.current?.routeId !== route.id) return;
-		if (snapshot === seeded.current.snapshot && !requests.saved(route.id)) return;
+		pendingSave.current = null;
+
+		if (!route || seededKey !== openKey) return;
+		if (snapshot === seeded.current?.snapshot && !requests.saved(route.id)) return;
 		if (snapshot === savedSnapshot) return;
 
 		pendingSave.current = save;
@@ -225,25 +246,44 @@ export function useRequestDraft(
 		const timer = setTimeout(save, SAVE_DELAY_MS);
 
 		return () => clearTimeout(timer);
-	}, [projectPath, route?.id, snapshot]);
+	}, [openKey, seededKey, snapshot]);
 
-	useEffect(() => () => pendingSave.current?.(), [route?.id]);
+	useEffect(() => () => pendingSave.current?.(), [openKey]);
 
 	const body: RequestBodyInput =
-		mode === "json"
-			? { mode: "json", text: json }
-			: { mode: "form", mediaType: formMediaType, entries };
+		mode === "json" ? { mode: "json", text: json } : { mode: "form", mediaType: formMediaType, entries };
 
 	const draft = route ? buildRequest({ route, variables, values, fields, body }) : null;
 	const baseUrl = withoutTrailingSlashes(
-		resolveVariable(variables, values, BASE_URL_VARIABLE) ?? "",
+		resolveVariable(variables, values, route ? baseUrlVariableFor(route) : BASE_URL_VARIABLE) ?? "",
 	);
 
 	const exampleRequest = (target: ApiRequestDraft): ExampleRequest | null =>
 		route ? { ...target, route, baseUrl, fields, mode, json, entries, scripts } : null;
 
+	const open = useRef({ key: openKey, store });
+	open.current = { key: openKey, store };
+
+	/** An answer for a request that is no longer open is kept with it, not shown over the one that is. */
+	const storeAnswer = (response: SavedResponse | null) => {
+		if (open.current.key === openKey) {
+			open.current.store(response);
+			return;
+		}
+		if (!route) return;
+
+		requests.persist(route.id, {
+			...(requests.saved(route.id) ?? { mode, json, entries, fields, scripts }),
+			examples: requests.examples(route.id),
+			response,
+			savedAt: new Date().toISOString(),
+		});
+	};
+
 	const run = async (target: ApiRequestDraft) => {
-		setSending(true);
+		if (!openKey) return;
+
+		setRunning((current) => [...current, openKey]);
 
 		try {
 			const result = await globalThis.lazify.runApiRequest({
@@ -254,25 +294,28 @@ export function useRequestDraft(
 				variables,
 			});
 
-			setScriptRuns({ pre: result.pre, post: result.post });
-			setSent(exampleRequest(target));
-			setOutcome(result.outcome);
-			setArrivedAt(Date.now());
-			setRestoredAt(null);
-			if (result.changedValues) onValuesChange({ ...values, ...result.changedValues });
-			store(
-				result.outcome.ok ? { ...result.outcome.response, receivedAt: new Date().toISOString() } : null,
-			);
+			if (open.current.key === openKey) {
+				setScriptRuns({ pre: result.pre, post: result.post });
+				setSent(exampleRequest(target));
+				setOutcome(result.outcome);
+				setArrivedAt(Date.now());
+				setRestoredAt(null);
+			}
+			setBodies({});
+			if (result.changedValues) onValuesChange(result.changedValues);
+			storeAnswer(result.outcome.ok ? { ...result.outcome.response, receivedAt: new Date().toISOString() } : null);
 		} catch (error) {
+			if (open.current.key !== openKey) return;
+
 			setScriptRuns({ pre: null, post: null });
 			setOutcome({
 				ok: false,
-				error: error instanceof Error ? error.message : String(error),
+				error: errorMessage(error),
 				durationMs: 0,
 			});
 			setArrivedAt(Date.now());
 		} finally {
-			setSending(false);
+			setRunning((current) => current.filter((key) => key !== openKey));
 		}
 	};
 
@@ -291,9 +334,7 @@ export function useRequestDraft(
 
 	const shown: (SavedResponse | ApiResponseSummary) | null = outcome?.ok ? outcome.response : null;
 	const bodyFile: string | undefined =
-		shown && !shown.body && "bodyFile" in shown && typeof shown.bodyFile === "string"
-			? shown.bodyFile
-			: undefined;
+		shown && !shown.body && "bodyFile" in shown && typeof shown.bodyFile === "string" ? shown.bodyFile : undefined;
 
 	useEffect(() => {
 		if (!projectPath || !bodyFile || bodies[bodyFile] !== undefined) return;
@@ -312,6 +353,7 @@ export function useRequestDraft(
 		};
 	}, [projectPath, bodyFile]);
 
+	const bodyShown = !bodyFile || bodies[bodyFile] !== undefined;
 	const shownResponse = useMemo(
 		() => (shown && bodyFile ? { ...shown, body: bodies[bodyFile] ?? "" } : shown),
 		[shown, bodyFile, bodies],
@@ -330,7 +372,7 @@ export function useRequestDraft(
 		outcome: shownOutcome,
 		restoredAt,
 		examples: {
-			canSave: Boolean(outcome?.ok),
+			canSave: Boolean(shownResponse) && bodyShown,
 			save: saveExample,
 		},
 		sending,
@@ -355,10 +397,24 @@ export function useRequestDraft(
 				/** The body goes back to what the route declares; the scripts are the
             user's own work, so they are put back after the seeding clears them. */
 				const written = scripts;
+				const examples = route ? requests.examples(route.id) : [];
+				const declared = seed(undefined);
 
-				if (route) requests.forget(route.id);
-				seed(undefined);
 				setScripts(written);
+				if (!route) return;
+
+				if (examples.length === 0) {
+					requests.forget(route.id);
+					return;
+				}
+
+				requests.persist(route.id, {
+					...declared,
+					scripts: written,
+					response: null,
+					examples,
+					savedAt: new Date().toISOString(),
+				});
 			},
 		} satisfies BodyEditor,
 		scripts: {
@@ -390,16 +446,24 @@ export function useRequestDraft(
 			return next;
 		},
 		renameField: (key: string, name: string) => {
-			const location = key.slice(0, key.indexOf(":"));
-			const renamed = `${location}:${name.trim()}`;
+			const location = key.slice(0, key.indexOf(":")) as RequestFieldLocation;
+			const renamed = fieldKey(location, name.trim());
+			const isFirst = key === fieldKey(location, fieldNameOf(key, location));
 
 			if (!name.trim() || renamed === key || fields[renamed] !== undefined) return;
 
-			setFields((current) => {
-				const { [key]: carried, ...rest } = current;
-
-				return { ...rest, [renamed]: carried ?? "" };
-			});
+			/** Every value of a repeated field goes by the same name. */
+			setFields((current) =>
+				Object.fromEntries(
+					Object.entries(current).map(([held, value]) =>
+						held === key
+							? [renamed, value]
+							: isFirst && isRepeatOf(held, key)
+								? [renamedKey(held, location, name.trim()), value]
+								: [held, value],
+					),
+				),
+			);
 		},
 		removeField: (key: string) =>
 			setFields((current) => {
@@ -424,7 +488,9 @@ export function useRequestDraft(
 			if (projectPath) {
 				void globalThis.lazify
 					.allowApiHost(projectPath, target)
-					.then(setAllowedHosts)
+					.then((hosts) => {
+						if (openProjectPath.current === projectPath) setAllowedHosts(hosts);
+					})
 					.catch(() => undefined);
 			}
 

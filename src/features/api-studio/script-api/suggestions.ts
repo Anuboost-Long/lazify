@@ -163,8 +163,7 @@ function readable(value: unknown): string {
 	if (value === null) return "null";
 	if (Array.isArray(value)) return `array of ${value.length}`;
 	if (typeof value === "object") return "object";
-	if (typeof value === "string")
-		return value.length > 40 ? `"${value.slice(0, 40)}…"` : `"${value}"`;
+	if (typeof value === "string") return value.length > 40 ? `"${value.slice(0, 40)}…"` : `"${value}"`;
 	if (typeof value === "number" || typeof value === "boolean") return String(value);
 
 	/** Nothing else survives a JSON parse; a key the body never held reads so. */
@@ -191,11 +190,7 @@ function walkJson(body: string, path: string[]): unknown {
 	return value;
 }
 
-function jsonSuggestions(
-	body: string | null | undefined,
-	path: string[],
-	partial: string,
-): Suggestion[] {
+function jsonSuggestions(body: string | null | undefined, path: string[], partial: string): Suggestion[] {
 	if (!body) return [];
 
 	const value = walkJson(body, path);
@@ -216,8 +211,9 @@ function jsonSuggestions(
 }
 
 function jsonAliases(source: string, globalName: string): Set<string> {
+	const escapedName = globalName.replaceAll("$", String.raw`\$`);
 	const pattern = new RegExp(
-		String.raw`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:${globalName}|lz)\s*\.\s*response\s*\.\s*json\s*\(\s*\)`,
+		String.raw`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:${escapedName}|lz)\s*\.\s*response\s*\.\s*json\s*\(\s*\)`,
 		"g",
 	);
 	const names = new Set<string>();
@@ -335,8 +331,7 @@ function environmentNames(
 	const root = parts.at(-3);
 
 	if (!root || !isApiRoot(root, globalName)) return null;
-	if (!ENV_OWNERS.has(parts[parts.length - 2]) || !ENV_CALLS.has(parts[parts.length - 1]))
-		return null;
+	if (!ENV_OWNERS.has(parts[parts.length - 2]) || !ENV_CALLS.has(parts[parts.length - 1])) return null;
 	if (!ENV_PARTIAL.test(argument.partial)) return null;
 
 	return {
@@ -345,11 +340,7 @@ function environmentNames(
 	};
 }
 
-function headerNames(
-	argument: TypedArgument,
-	globalName: string,
-	known: SuggestionSource,
-): SuggestionContext | null {
+function headerNames(argument: TypedArgument, globalName: string, known: SuggestionSource): SuggestionContext | null {
 	const parts = argument.callee.split(".");
 	const root = parts.at(-4);
 	const side = (parts.at(-3) ?? "").toLowerCase();
@@ -402,16 +393,11 @@ function afterCallSuggestions(
 
 /** Nothing typed yet but a name: the global itself, plus what is in scope. */
 function rootSuggestions(source: string, partial: string, globalName: string): SuggestionContext {
-	const named =
-		globalName.startsWith(partial) && partial !== globalName ? [globalSuggestion(globalName)] : [];
+	const named = globalName.startsWith(partial) && partial !== globalName ? [globalSuggestion(globalName)] : [];
 
 	return {
 		partial,
-		items: [
-			...named,
-			...documentWords(source, partial),
-			...starting(JS_GLOBALS, partial).map(suggestionOf),
-		],
+		items: [...named, ...documentWords(source, partial), ...starting(JS_GLOBALS, partial).map(suggestionOf)],
 	};
 }
 
@@ -450,9 +436,7 @@ function pathSuggestions(
 
 	return {
 		partial,
-		items: starting(membersAt(owner.slice(1), phase, catalogFor(owner[0], globalName)), partial).map(
-			suggestionOf,
-		),
+		items: starting(membersAt(owner.slice(1), phase, catalogFor(owner[0], globalName)), partial).map(suggestionOf),
 	};
 }
 

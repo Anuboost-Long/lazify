@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { heldSessionWatch } from "@/features/agents/lib/swarm/swarm-held";
 import { XTermPanel } from "@/features/workspace/components/XTermPanel";
 import { translation } from "@/i18n/translation";
 import { pasteIntoTerminal } from "@/shared/lib/terminal-paste";
@@ -38,6 +39,7 @@ export function DocAgentRun({
 	const answered = useRef(onAnswered);
 	const ready = useRef(false);
 	const sent = useRef(onSent);
+	const session = useRef(heldSessionWatch());
 
 	answered.current = onAnswered;
 	sent.current = onSent;
@@ -48,6 +50,20 @@ export function DocAgentRun({
 
 		return t(translation.ApiStudio.DocAgentStarting);
 	};
+
+	useEffect(() => {
+		const watch = heldSessionWatch();
+
+		session.current = watch;
+		void globalThis.lazify
+			.ptyBacklog(runId)
+			.then(watch.backlog)
+			.catch(() => undefined);
+
+		return globalThis.lazify.onPtyData((event) => {
+			if (event.runId === runId) watch.output(event);
+		});
+	}, [runId]);
 
 	// The terminal is mounted by this component, so the paste has somewhere to
 	// land — and the return that submits it can only follow, never overtake it.
@@ -72,22 +88,27 @@ export function DocAgentRun({
 		const type = () => {
 			if (cancelled) return;
 
+			// Return would answer it for the user. The next output, such as their answer, looks again.
+			if (session.current.blocker()) {
+				grace = null;
+				return;
+			}
+
 			cancelled = true;
 			ready.current = true;
 			done();
 			pasteIntoTerminal(runId, prompt);
-			setTimeout(() => globalThis.lazify.ptyWrite(runId, "\r"), SUBMIT_DELAY_MS);
+			setTimeout(() => {
+				if (!session.current.blocker(prompt)) globalThis.lazify.ptyWrite(runId, "\r");
+			}, SUBMIT_DELAY_MS);
 			setTyped(true);
 			sent.current();
 		};
 
 		// A session already listening takes the next question straight away; only a
 		// cold start waits for the CLI to print something first.
-		if (ready.current) {
-			type();
-
-			return;
-		}
+		if (ready.current) type();
+		if (cancelled) return;
 
 		stop = globalThis.lazify.onPtyData((event) => {
 			if (event.runId !== runId || grace) return;
@@ -159,7 +180,7 @@ export function DocAgentRun({
 				<XTermPanel runId={runId} isActive autoFocus />
 			</div>
 
-			<p className="border-t border-border px-3 py-2 text-[10px] leading-4 text-muted">
+			<p className="border-t border-border px-3 py-2 text-[11px] leading-4 text-muted">
 				{t(translation.ApiStudio.DocAgentRunHint)}
 			</p>
 		</aside>

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
 
+import { formattedJson, isValidJson } from "../body-text";
 import type { ApiResponseSummary, ApiSendOutcome } from "../types";
 import { ResponseBody } from "./ResponseBody";
 import { ResponseToolbar, type ResponseTab } from "./ResponseToolbar";
@@ -32,14 +33,6 @@ function readableSize(bytes: number) {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatted(body: string): string | null {
-	try {
-		return JSON.stringify(JSON.parse(body), null, 2);
-	} catch {
-		return null;
-	}
-}
-
 interface ResponseMetaProps {
 	response: ApiResponseSummary;
 	restoredAt: string | null;
@@ -49,10 +42,10 @@ function ResponseMeta({ response, restoredAt }: Readonly<ResponseMetaProps>) {
 	const { t } = useTranslation();
 
 	return (
-		<div className="flex flex-wrap items-center gap-2">
+		<div className="flex min-w-0 flex-wrap items-center gap-2 tabular-nums">
 			<span
 				className={clsx(
-					"rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold",
+					"rounded-md px-1.5 py-0.5 max-w-full wrap-anywhere font-mono text-xs font-semibold",
 					statusTone(response.status),
 				)}
 			>
@@ -60,13 +53,16 @@ function ResponseMeta({ response, restoredAt }: Readonly<ResponseMetaProps>) {
 			</span>
 			<span className="font-mono text-[11px] text-muted">{response.durationMs} ms</span>
 			<span className="font-mono text-[11px] text-muted">{readableSize(response.bodyBytes)}</span>
-			{response.truncated ? (
-				<span className="rounded-md bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">
-					{t(translation.ApiStudio.ResponseTruncated)}
+			{response.mediaType && !response.file ? (
+				<span title={response.mediaType} className="max-w-48 truncate font-mono text-[11px] text-muted">
+					{response.mediaType}
 				</span>
 			) : null}
+			{response.truncated ? (
+				<span className="font-medium text-[11px] text-warning">{t(translation.ApiStudio.ResponseTruncated)}</span>
+			) : null}
 			{restoredAt ? (
-				<span className="text-[10px] text-muted">
+				<span className="text-[11px] text-muted">
 					{t(translation.ApiStudio.SavedResponse, {
 						when: new Date(restoredAt).toLocaleString(),
 					})}
@@ -83,13 +79,13 @@ export function ResponsePanel({ outcome, restoredAt, sending }: Readonly<Respons
 	const [showingAll, setShowingAll] = useState(false);
 	/** Both readings are held: switching between them is then a swap, not a parse. */
 	const received = outcome?.ok ? outcome.response.body : "";
-	const pretty = useMemo(() => formatted(received), [received]);
+	const pretty = useMemo(() => (received.trim() && isValidJson(received) ? formattedJson(received) : null), [received]);
 
 	useEffect(() => setShowingAll(false), [received]);
 
 	if (sending) {
 		return (
-			<p className="flex flex-1 items-center justify-center text-xs text-muted">
+			<p role="status" className="px-4 py-3 text-xs leading-5 text-muted">
 				{t(translation.ApiStudio.Sending)}
 			</p>
 		);
@@ -97,21 +93,17 @@ export function ResponsePanel({ outcome, restoredAt, sending }: Readonly<Respons
 
 	if (!outcome) {
 		return (
-			<div className="flex flex-1 items-center justify-center px-6 py-8 text-center">
-				<p className="max-w-sm text-xs leading-5 text-muted">
-					{t(translation.ApiStudio.ResponseEmpty)}
-				</p>
+			<div className="px-4 py-3">
+				<p className="max-w-sm text-xs leading-5 text-muted">{t(translation.ApiStudio.ResponseEmpty)}</p>
 			</div>
 		);
 	}
 
 	if (!outcome.ok) {
 		return (
-			<div className="flex flex-1 flex-col gap-1.5 px-4 py-3">
-				<span className="text-xs font-semibold text-error">
-					{t(translation.ApiStudio.RequestFailed)}
-				</span>
-				<p className="font-mono text-[11px] leading-5 text-muted">{outcome.error}</p>
+			<div role="alert" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 py-3">
+				<span className="text-xs font-semibold text-error">{t(translation.ApiStudio.RequestFailed)}</span>
+				<p className="wrap-anywhere font-mono text-xs leading-5 text-muted">{outcome.error}</p>
 			</div>
 		);
 	}
@@ -124,11 +116,12 @@ export function ResponsePanel({ outcome, restoredAt, sending }: Readonly<Respons
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="flex items-center justify-between gap-3 px-4 py-2.5">
+			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2">
 				<ResponseMeta response={outcome.response} restoredAt={restoredAt} />
 
 				<ResponseToolbar
 					tab={tab}
+					headerCount={outcome.response.headers.length}
 					raw={raw}
 					formattable={formattable}
 					onRawChange={setRaw}
@@ -157,9 +150,7 @@ export function ResponsePanel({ outcome, restoredAt, sending }: Readonly<Respons
 			<div
 				className={clsx(
 					"min-h-0 min-w-0 flex-1",
-					tab === "body" && body && !outcome.response.file
-						? null
-						: "overflow-y-auto overflow-x-hidden px-4 pb-3",
+					tab === "body" && body && !outcome.response.file ? null : "overflow-y-auto overflow-x-hidden px-4 pb-3",
 				)}
 			>
 				<ResponseBody

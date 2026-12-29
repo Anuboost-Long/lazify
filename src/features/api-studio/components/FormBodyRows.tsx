@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
@@ -13,8 +14,8 @@ interface FormBodyRowsProps {
 }
 
 const INPUT_CLASS = clsx(
-	"h-8 min-w-0 rounded-lg border border-border bg-bg/45 px-2.5 font-mono text-xs text-text",
-	"outline-hidden placeholder:text-muted/70 focus:border-accent/50",
+	"h-8 pointer-coarse:min-h-11 min-w-0 rounded-lg border border-border bg-bg/45 px-2.5 font-mono text-xs text-text",
+	"outline-hidden placeholder:text-muted/70 focus:border-accent",
 );
 
 const fileName = (value: string) => value.split(/[\\/]/).pop() ?? value;
@@ -25,11 +26,23 @@ export function FormBodyRows({ entries, readOnly = false, onChange }: Readonly<F
 	const replace = (index: number, entry: Partial<FormEntry>) =>
 		onChange(entries.map((current, at) => (at === index ? { ...current, ...entry } : current)));
 
+	const latest = useRef({ entries, onChange });
+	latest.current = { entries, onChange };
+
+	/** The rows may have changed, or belong to another request, by the time a file is chosen. */
 	const chooseFile = (index: number) => {
+		const asked = entries[index];
+
 		void globalThis.lazify
 			.chooseUploadFile()
 			.then((filePath) => {
-				if (filePath) replace(index, { value: filePath, kind: "file" });
+				if (!filePath || !latest.current.entries.includes(asked)) return;
+
+				latest.current.onChange(
+					latest.current.entries.map((entry) =>
+						entry === asked ? { ...entry, value: filePath, kind: "file" } : entry,
+					),
+				);
 			})
 			.catch(() => undefined);
 	};
@@ -63,7 +76,7 @@ export function FormBodyRows({ entries, readOnly = false, onChange }: Readonly<F
 							)}
 						>
 							<UiIcon name="page" className="h-3.5 w-3.5 shrink-0" />
-							<span className="truncate">
+							<span title={entry.value ? fileName(entry.value) : undefined} className="truncate">
 								{entry.value ? fileName(entry.value) : t(translation.ApiStudio.ChooseFile)}
 							</span>
 						</button>
@@ -86,11 +99,9 @@ export function FormBodyRows({ entries, readOnly = false, onChange }: Readonly<F
 						aria-pressed={entry.kind === "file"}
 						title={t(translation.ApiStudio.SendAsFile)}
 						aria-label={`${t(translation.ApiStudio.SendAsFile)} ${entry.name || index + 1}`}
-						onClick={() =>
-							entry.kind === "file" ? replace(index, { kind: "text", value: "" }) : chooseFile(index)
-						}
+						onClick={() => (entry.kind === "file" ? replace(index, { kind: "text", value: "" }) : chooseFile(index))}
 						className={clsx(
-							"flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors",
+							"flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-lg border transition-colors",
 							entry.kind === "file"
 								? "border-accent/50 bg-accent/8 text-accent"
 								: "border-border text-muted hover:text-text",
@@ -105,7 +116,7 @@ export function FormBodyRows({ entries, readOnly = false, onChange }: Readonly<F
 						title={t(translation.ApiStudio.RemoveField)}
 						aria-label={t(translation.ApiStudio.RemoveField)}
 						onClick={() => onChange(entries.filter((_, at) => at !== index))}
-						className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-text/6 hover:text-text"
+						className="flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-text/6 hover:text-text"
 					>
 						<UiIcon name="xmark" className="h-3.5 w-3.5" />
 					</button>

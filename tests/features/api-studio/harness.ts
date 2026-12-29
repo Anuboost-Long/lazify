@@ -158,6 +158,7 @@ export const collectionDocQuestions = vi.fn();
 export const watchCollectionDocDraft = vi.fn();
 export const unwatchCollectionDocDraft = vi.fn();
 export const ptyWrite = vi.fn();
+export const ptyBacklog = vi.fn();
 export const stopScript = vi.fn();
 export const ptyResize = vi.fn();
 export const saveClipboardImage = vi.fn();
@@ -315,6 +316,8 @@ beforeEach(() => {
 	unwatchCollectionDocDraft.mockReset();
 	unwatchCollectionDocDraft.mockResolvedValue(undefined);
 	ptyWrite.mockReset();
+	ptyBacklog.mockReset();
+	ptyBacklog.mockResolvedValue({ data: "", seq: 0 });
 	stopScript.mockReset();
 	stopScript.mockResolvedValue(undefined);
 	ptyResize.mockReset();
@@ -409,6 +412,7 @@ beforeEach(() => {
 				};
 			},
 			ptyWrite,
+			ptyBacklog,
 			ptyResize,
 			saveClipboardImage,
 			listAgents,
@@ -439,6 +443,38 @@ afterEach(() => cleanup());
 /** The body is syntax-highlighted, so it is read off the surface as a whole. */
 export function responseBody() {
 	return screen.getByLabelText(/api_studio\.response/i).textContent ?? "";
+}
+
+export const OTHER_PROJECT = "/workspace/other";
+
+/** The page with two projects synced, and a way to switch between them. */
+export function renderProjects() {
+	const page = (activeProjectPath: string) =>
+		createElement(
+			MemoryRouter,
+			null,
+			createElement(ApiStudioPage, {
+				projects: [project, { ...project, projectPath: OTHER_PROJECT, projectName: "other" }],
+				activeProjectPath,
+				onActiveProjectChange: vi.fn(),
+				onSyncProject: vi.fn().mockResolvedValue(project),
+			}),
+		);
+	const view = render(page(PROJECT));
+
+	return { switchTo: (projectPath: string) => view.rerender(page(projectPath)) };
+}
+
+/** A promise that settles when the test says so. */
+export function held<T>() {
+	let resolve!: (value: T) => void;
+	let reject!: (reason: unknown) => void;
+	const promise = new Promise<T>((yes, no) => {
+		resolve = yes;
+		reject = no;
+	});
+
+	return { promise, resolve, reject };
 }
 
 export function renderPage() {

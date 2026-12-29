@@ -1,5 +1,3 @@
-import { stableDigest } from "@/shared/lib/hash";
-import path from "@/shared/lib/path";
 import {
 	createFolder,
 	deletePath,
@@ -10,6 +8,8 @@ import {
 	readTextFile,
 	writeTextFile,
 } from "@/platform/folders";
+import { stableDigest } from "@/shared/lib/hash";
+import path from "@/shared/lib/path";
 
 /**
  * A response body is a file, not a field.
@@ -27,6 +27,18 @@ export async function readBody(directory: string, fileName: string): Promise<str
 	return (await readTextFile(path.join(directory, fileName))) ?? "";
 }
 
+/** Examples as the index holds them, with the bodies their files hold. */
+export function withBodies<T extends { body: string; bodyFile?: string }>(
+	examples: T[],
+	read: (bodyFile: string) => Promise<string>,
+): Promise<T[]> {
+	return Promise.all(
+		examples.map(async (example) =>
+			example.body || !example.bodyFile ? example : { ...example, body: await read(example.bodyFile) },
+		),
+	);
+}
+
 export async function hasBody(directory: string, fileName: string): Promise<boolean> {
 	try {
 		return (await fileStat(path.join(directory, fileName))).size > 0;
@@ -38,18 +50,6 @@ export async function hasBody(directory: string, fileName: string): Promise<bool
 export async function writeBody(directory: string, fileName: string, body: string): Promise<void> {
 	await createFolder(directory);
 	await writeTextFile(path.join(directory, fileName), body);
-}
-
-/** Whatever this route no longer references is a file nobody can reach. */
-export async function pruneBodies(directory: string, routeId: string, keep: Set<string>): Promise<void> {
-	const prefix = bodyFileName(routeId, "").split("-")[0];
-	const entries = await listFolderNames(directory);
-
-	for (const entry of entries) {
-		if (!entry.startsWith(prefix) || keep.has(entry)) continue;
-
-		await deletePath(path.join(directory, entry));
-	}
 }
 
 export async function moveBodies(from: string, to: string): Promise<void> {

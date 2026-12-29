@@ -1,30 +1,17 @@
-import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 
 import { translation } from "@/i18n/translation";
-import UiIcon from "@/shared/ui/icons/UiIcon";
+import { SmallText } from "@/shared/typography";
 
 export function SelectRouteEmptyState() {
-  const { t } = useTranslation();
+	const { t } = useTranslation();
 
-  return (
-    <div className="flex flex-1 items-center justify-center px-6 py-10 text-center">
-      <div className="max-w-sm">
-        <span
-          className={clsx(
-            "mx-auto flex h-12 w-12 items-center justify-center rounded-2xl",
-            "bg-accent/8 text-accent"
-          )}
-        >
-          <UiIcon name="globe" className="h-6 w-6" />
-        </span>
-        <p className="mt-4 text-base font-semibold text-text">
-          {t(translation.ApiStudio.SelectRouteTitle)}
-        </p>
-        <p className="mt-1.5 text-sm leading-6 text-muted">
-          {t(translation.ApiStudio.SelectRouteDescription)}
-        </p>
-      </div>
-    </div>
-  );
+	return (
+		<div className="flex-1 border-t border-border px-4 py-4">
+			<div className="max-w-sm">
+				<p className="text-sm font-semibold text-text">{t(translation.ApiStudio.SelectRouteTitle)}</p>
+				<SmallText className="mt-1 leading-5">{t(translation.ApiStudio.SelectRouteDescription)}</SmallText>
+			</div>
+		</div>
+	);
 }

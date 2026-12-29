@@ -1,18 +1,21 @@
+import { restrictToOwner } from "@/platform/exec";
+import { appDataPath, createFolder, deletePath, writeTextFile } from "@/platform/folders";
 import { stableDigest } from "@/shared/lib/hash";
 import path from "@/shared/lib/path";
-import { restrictToOwner } from "@/platform/exec";
-import { appDataPath, createFolder, deletePath, listFolderNames, readTextFile, writeTextFile } from "@/platform/folders";
 
-import { bodyFileName, hasBody, readBody, writeBody } from "./response-bodies";
 import { normalizedExamples, type SavedExample } from "./request-store";
+import { bodyFileName, hasBody, readBody, writeBody } from "./response-bodies";
 import type { BodyMode, FormEntry } from "./runner/types";
 import { EMPTY_SCRIPTS, type RouteScripts } from "./scripting/types";
+import { readStored, storeTurns } from "./stored-file";
 import type { SavedRoute } from "./types";
 
 const STORE_FILE = "api-studio-collections.json";
 const BODY_DIRECTORY = "api-studio-collection-bodies";
 const STORE_VERSION = 1;
 const MAX_EXAMPLES = 10;
+
+const turns = storeTurns();
 
 export interface CustomRequestDraft {
 	mode: BodyMode;
@@ -73,7 +76,7 @@ async function detached(request: CustomRequest, directory: string): Promise<Save
 		request.examples.slice(-MAX_EXAMPLES).map(async (example) => {
 			const fileName = example.bodyFile ?? bodyFileName(request.id, example.id);
 
-			if (example.body || !(await hasBody(directory, fileName))) {
+			if (example.body || !example.bodyFile || !(await hasBody(directory, fileName))) {
 				await writeBody(directory, fileName, example.body);
 			}
 
@@ -82,13 +85,19 @@ async function detached(request: CustomRequest, directory: string): Promise<Save
 	);
 }
 
-async function pruneBodyDirectory(directory: string, keep: Set<string>) {
-	const entries = await listFolderNames(directory);
+function bodyFilesOf(collections: CustomCollection[]): string[] {
+	return collections
+		.flatMap((collection) => [...collection.requests, ...collection.folders.flatMap((folder) => folder.requests)])
+		.flatMap((request) => request.examples.map((example) => example.bodyFile))
+		.filter((file): file is string => Boolean(file));
+}
 
-	for (const entry of entries) {
-		if (keep.has(entry)) continue;
+/** Only what the store used to point at: other files may belong to a store that was set aside. */
+async function dropBodies(directory: string, before: CustomCollection[], after: CustomCollection[]) {
+	const keep = new Set(bodyFilesOf(after));
 
-		await deletePath(path.join(directory, entry));
+	for (const file of bodyFilesOf(before)) {
+		if (!keep.has(file)) await deletePath(path.join(directory, file));
 	}
 }
 
@@ -139,17 +148,9 @@ function normalized(collections: CustomCollection[] | undefined): CustomCollecti
 }
 
 async function readStore(): Promise<CollectionsStore> {
-	try {
-		const content = await readTextFile(await storePath());
-		const parsed = content ? (JSON.parse(content) as Partial<CollectionsStore>) : {};
+	const stored = await readStored<CollectionsStore>(await storePath(), STORE_VERSION);
 
-		return {
-			version: STORE_VERSION,
-			projects: parsed?.version === STORE_VERSION ? (parsed.projects ?? {}) : {},
-		};
-	} catch {
-		return { version: STORE_VERSION, projects: {} };
-	}
+	return { version: STORE_VERSION, projects: stored?.projects ?? {} };
 }
 
 async function writeStore(store: CollectionsStore) {
@@ -161,26 +162,14 @@ async function writeStore(store: CollectionsStore) {
 }
 
 export async function readCustomCollections(projectPath: string): Promise<CustomCollection[]> {
-	return normalized((await readStore()).projects[projectKey(projectPath)]);
+	return turns.read(async () => normalized((await readStore()).projects[projectKey(projectPath)]));
 }
 
-async function withDetachedBodies(projectPath: string, collections: CustomCollection[]) {
-	const directory = await bodyDirectory(projectPath);
-	const files = new Set<string>();
+async function withDetachedBodies(directory: string, collections: CustomCollection[]) {
 	const detachRequests = (requests: CustomRequest[]) =>
-		Promise.all(
-			requests.map(async (request) => {
-				const examples = await detached(request, directory);
+		Promise.all(requests.map(async (request) => ({ ...request, examples: await detached(request, directory) })));
 
-				for (const example of examples) {
-					if (example.bodyFile) files.add(example.bodyFile);
-				}
-
-				return { ...request, examples };
-			}),
-		);
-
-	const kept = await Promise.all(
+	return Promise.all(
 		collections.map(async (collection) => ({
 			...collection,
 			requests: await detachRequests(collection.requests),
@@ -192,23 +181,24 @@ async function withDetachedBodies(projectPath: string, collections: CustomCollec
 			),
 		})),
 	);
-
-	await pruneBodyDirectory(directory, files);
-
-	return kept;
 }
 
 export async function saveCustomCollections(
 	projectPath: string,
 	collections: CustomCollection[],
 ): Promise<CustomCollection[]> {
-	const store = await readStore();
-	const kept = await withDetachedBodies(projectPath, normalized(collections));
+	return turns.change(async () => {
+		const store = await readStore();
+		const before = normalized(store.projects[projectKey(projectPath)]);
+		const directory = await bodyDirectory(projectPath);
+		const kept = await withDetachedBodies(directory, normalized(collections));
 
-	if (kept.length === 0) delete store.projects[projectKey(projectPath)];
-	else store.projects[projectKey(projectPath)] = kept;
+		if (kept.length === 0) delete store.projects[projectKey(projectPath)];
+		else store.projects[projectKey(projectPath)] = kept;
 
-	await writeStore(store);
+		await writeStore(store);
+		await dropBodies(directory, before, kept);
 
-	return kept;
+		return kept;
+	});
 }

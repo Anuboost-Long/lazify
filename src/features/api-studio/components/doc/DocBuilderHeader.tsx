@@ -47,21 +47,23 @@ export function DocBuilderHeader({
 	];
 
 	return (
-		<header className="flex items-center gap-3 border-b border-border px-5 py-3">
-			<UiIcon name="journal-page" className="h-4 w-4 shrink-0 text-accent" />
-			<span className="truncate text-sm font-semibold text-text">
+		<header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-5 py-3">
+			<span
+				title={t(translation.ApiStudio.DocBuilderFor, { collection: collectionName })}
+				className="min-w-0 max-w-full truncate text-sm font-semibold text-text"
+			>
 				{t(translation.ApiStudio.DocBuilderFor, { collection: collectionName })}
 			</span>
 
-			<div className="ml-2 flex items-center gap-0.5">
+			<div className="flex flex-wrap items-center gap-0.5">
 				{tabs.map(([key, label]) => (
 					<button
 						key={key}
 						type="button"
 						onClick={() => onShowTab(key)}
 						className={clsx(
-							"rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
-							tab === key ? "bg-accent/10 text-text" : "text-muted hover:text-text",
+							"min-h-8 pointer-coarse:min-h-11 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+							tab === key ? "bg-accent/10 font-semibold text-text" : "text-muted hover:text-text",
 						)}
 					>
 						{label}
@@ -91,7 +93,7 @@ export function DocBuilderHeader({
 				type="button"
 				onClick={onClose}
 				aria-label={t(translation.ApiStudio.Close)}
-				className="shrink-0 text-muted transition-colors hover:text-text"
+				className="inline-flex size-8 shrink-0 items-center justify-center rounded-md pointer-coarse:size-11 text-muted transition-colors hover:text-text"
 			>
 				<UiIcon name="xmark" className="h-4 w-4" />
 			</button>

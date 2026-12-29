@@ -2,8 +2,8 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { DocFormat } from "@/shared/lib/api-studio/docs/types";
 import { translation } from "@/i18n/translation";
+import type { DocFormat } from "@/shared/lib/api-studio/docs/types";
 import UiIcon from "@/shared/ui/icons/UiIcon";
 
 interface DocPreviewPaneProps {
@@ -19,12 +19,7 @@ const ACTION_CLASS = clsx(
 	"disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border",
 );
 
-export function DocPreviewPane({
-	projectPath,
-	collectionId,
-	title,
-	refreshKey,
-}: Readonly<DocPreviewPaneProps>) {
+export function DocPreviewPane({ projectPath, collectionId, title, refreshKey }: Readonly<DocPreviewPaneProps>) {
 	const { t } = useTranslation();
 	const [html, setHtml] = useState<string | null>(null);
 	const [building, setBuilding] = useState(true);
@@ -148,12 +143,10 @@ export function DocPreviewPane({
 				</p>
 			) : null}
 
-			<div className="min-h-0 flex-1 bg-white">
+			<div className="min-h-0 flex-1 bg-bg">
 				{building || failed || !html ? (
-					<p className="p-6 text-xs text-muted">
-						{failed
-							? t(translation.ApiStudio.DocPreviewFailed)
-							: t(translation.ApiStudio.DocPreviewBuilding)}
+					<p role="status" className={clsx("px-4 py-3 text-xs leading-5", failed ? "text-error" : "text-muted")}>
+						{failed ? t(translation.ApiStudio.DocPreviewFailed) : t(translation.ApiStudio.DocPreviewBuilding)}
 					</p>
 				) : (
 					<iframe

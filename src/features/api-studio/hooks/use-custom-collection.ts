@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 
-import { translation } from "@/i18n/translation";
-import { reportFailure } from "@/shared/ui/toast/failure-toast";
-
 import {
 	addRequestsTo,
 	findRequest,
@@ -18,6 +15,7 @@ import {
 	type CustomRequestDraft,
 } from "../custom-collection";
 import type { SavedExample, SavedRoute } from "../types";
+import { projectStore } from "./project-store";
 
 async function detailsFor(projectPath: string, routes: SavedRoute[]): Promise<SavedRoute[]> {
 	if (!projectPath) return routes;
@@ -31,11 +29,7 @@ async function detailsFor(projectPath: string, routes: SavedRoute[]): Promise<Sa
 	return routes.map((route) => ({ ...route, ...byId.get(route.id) }));
 }
 
-function withoutExample(
-	requests: CustomRequest[],
-	requestId: string,
-	exampleId: string,
-): CustomRequest[] {
+function withoutExample(requests: CustomRequest[], requestId: string, exampleId: string): CustomRequest[] {
 	return requests.map((request) =>
 		request.id === requestId
 			? { ...request, examples: request.examples.filter((example) => example.id !== exampleId) }
@@ -55,11 +49,11 @@ function readOpen(projectPath: string): Set<string> {
 	}
 }
 
+const store = projectStore<CustomCollection[]>([], (projectPath) => globalThis.lazify.readApiCollections(projectPath));
+
 export function useCustomCollection(projectPath: string) {
-	const [collections, setCollections] = useState<CustomCollection[]>([]);
+	const { value: collections, loadedAt } = store.useProject(projectPath);
 	const [expanded, setExpanded] = useState<Set<string>>(new Set());
-	const [loadedAt, setLoadedAt] = useState(0);
-	const current = useRef<CustomCollection[]>([]);
 	const nextId = useRef(0);
 
 	const rememberOpen = (next: Set<string>) => {
@@ -75,45 +69,13 @@ export function useCustomCollection(projectPath: string) {
 	};
 
 	useEffect(() => {
-		current.current = [];
-		setCollections([]);
 		setExpanded(readOpen(projectPath));
-		setLoadedAt(0);
-
-		if (!projectPath) return;
-
-		let cancelled = false;
-
-		void globalThis.lazify
-			.readApiCollections(projectPath)
-			.then((stored) => {
-				if (cancelled) return;
-
-				current.current = stored;
-				setCollections(stored);
-				setLoadedAt(Date.now());
-			})
-			.catch(() => undefined);
-
-		return () => {
-			cancelled = true;
-		};
 	}, [projectPath]);
 
-	const apply = (change: (collections: CustomCollection[]) => CustomCollection[]) => {
-		const next = change(current.current);
-
-		current.current = next;
-		setCollections(next);
-
-		if (projectPath) {
-			void globalThis.lazify
-				.saveApiCollections(projectPath, next)
-				.catch(() =>
-					reportFailure(translation.GlobalTerm.NotSaved, translation.GlobalTerm.NotSavedDesc),
-				);
-		}
-	};
+	const apply = (change: (collections: CustomCollection[]) => CustomCollection[]) =>
+		store.change(projectPath, change, async (next) => {
+			await globalThis.lazify.saveApiCollections(projectPath, next);
+		});
 
 	const idFor = (kind: string) => {
 		nextId.current += 1;
@@ -125,7 +87,7 @@ export function useCustomCollection(projectPath: string) {
 		collections,
 		expanded,
 		loadedAt,
-		requestById: (requestId: string) => findRequest(current.current, requestId),
+		requestById: (requestId: string) => findRequest(store.valueOf(projectPath), requestId),
 		addCollection: (name: string) => {
 			const collection = { id: idFor("collection"), name, folders: [], requests: [] };
 
@@ -139,9 +101,7 @@ export function useCustomCollection(projectPath: string) {
 				withCollection(currentCollections, collectionId, (collection) => ({ ...collection, name })),
 			),
 		removeCollection: (collectionId: string) =>
-			apply((currentCollections) =>
-				currentCollections.filter((collection) => collection.id !== collectionId),
-			),
+			apply((currentCollections) => currentCollections.filter((collection) => collection.id !== collectionId)),
 		addFolder: (collectionId: string, name: string) => {
 			const folder = { id: idFor("folder"), name, requests: [] };
 
@@ -170,14 +130,9 @@ export function useCustomCollection(projectPath: string) {
 			),
 		addRequests: async (target: CollectionTarget, routes: SavedRoute[]) => {
 			const detailed = await detailsFor(projectPath, routes);
+			const requests = detailed.map((route) => requestFromRoute(route, idFor("request")));
 
-			apply((currentCollections) =>
-				addRequestsTo(
-					currentCollections,
-					target,
-					detailed.map((route) => requestFromRoute(route, idFor("request"))),
-				),
-			);
+			apply((currentCollections) => addRequestsTo(currentCollections, target, requests));
 		},
 		renameRequest: (requestId: string, name: string) =>
 			apply((currentCollections) =>
@@ -193,21 +148,17 @@ export function useCustomCollection(projectPath: string) {
 			apply((currentCollections) => movedNode(currentCollections, dragged, target)),
 		removeRequest: (requestId: string) =>
 			apply((currentCollections) =>
-				mapRequests(currentCollections, (requests) =>
-					requests.filter((request) => request.id !== requestId),
-				),
+				mapRequests(currentCollections, (requests) => requests.filter((request) => request.id !== requestId)),
 			),
 		saveDraft: (requestId: string, draft: CustomRequestDraft | null, examples?: SavedExample[]) => {
-			const held = findRequest(current.current, requestId)?.examples.length ?? 0;
+			const held = findRequest(store.valueOf(projectPath), requestId)?.examples.length ?? 0;
 
 			if (examples && examples.length > held) rememberOpen(new Set([...expanded, requestId]));
 
 			apply((currentCollections) =>
 				mapRequests(currentCollections, (requests) =>
 					requests.map((request) =>
-						request.id === requestId
-							? { ...request, draft, examples: examples ?? request.examples }
-							: request,
+						request.id === requestId ? { ...request, draft, examples: examples ?? request.examples } : request,
 					),
 				),
 			);

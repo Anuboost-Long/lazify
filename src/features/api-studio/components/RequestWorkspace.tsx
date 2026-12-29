@@ -3,15 +3,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
+import { getWorkspaceFileRoute } from "@/app/app-routes";
+import { translation } from "@/i18n/translation";
+import { useInterfaceSettings } from "@/shared/hooks/use-interface-settings";
 import {
 	BASE_URL_VARIABLE,
+	baseUrlVariableFor,
 	resolveVariable,
 	suggestableVariableNames,
 } from "@/shared/lib/api-studio/environment";
 import { hostOf } from "@/shared/lib/api-studio/runner/build-request";
-import { getWorkspaceFileRoute } from "@/app/app-routes";
-import { translation } from "@/i18n/translation";
-import { useInterfaceSettings } from "@/shared/hooks/use-interface-settings";
 import { SplitPane } from "@/shared/ui/split/SplitPane";
 
 import { useRequestDraft } from "../hooks/use-request-draft";
@@ -60,11 +61,7 @@ function withoutTrailingSlashes(value: string): string {
 function declaredResponseBody(route: SavedRoute | null): string | null {
 	const declared = (route?.responses ?? []).filter((response) => response.example);
 
-	return (
-		declared.find((response) => response.status.startsWith("2"))?.example ??
-		declared[0]?.example ??
-		null
-	);
+	return declared.find((response) => response.status.startsWith("2"))?.example ?? declared[0]?.example ?? null;
 }
 
 const CONVENTIONAL_HEADERS = ["Authorization", "Accept", "Content-Type", "X-Request-Id"];
@@ -116,7 +113,7 @@ export function RequestWorkspace({
 		store,
 	);
 	const baseUrl = withoutTrailingSlashes(
-		resolveVariable(variables, values, BASE_URL_VARIABLE) ?? "",
+		resolveVariable(variables, values, route ? baseUrlVariableFor(route) : BASE_URL_VARIABLE) ?? "",
 	);
 	const scriptKnowledge = useMemo(
 		() => ({
@@ -124,9 +121,7 @@ export function RequestWorkspace({
 			declaredBody: declaredResponseBody(route),
 			variableNames: suggestableVariableNames(variables, values),
 			requestHeaderNames: requestHeaderNames(route),
-			responseHeaderNames: request.outcome?.ok
-				? request.outcome.response.headers.map((header) => header.name)
-				: [],
+			responseHeaderNames: request.outcome?.ok ? request.outcome.response.headers.map((header) => header.name) : [],
 		}),
 		[request.outcome, route, variables, values],
 	);
@@ -263,11 +258,7 @@ export function RequestWorkspace({
 				onSave={request.examples.save}
 			/>
 			<ScriptResults pre={request.scriptRuns.pre} post={request.scriptRuns.post} />
-			<ResponsePanel
-				outcome={request.outcome}
-				restoredAt={request.restoredAt}
-				sending={request.sending}
-			/>
+			<ResponsePanel outcome={request.outcome} restoredAt={request.restoredAt} sending={request.sending} />
 		</section>
 	);
 

@@ -1,3 +1,4 @@
+import { redactHeaders, withoutSecrets } from "../docs/render/redact";
 import { baseUrlVariableFor, variableNameForHeader, variableNameForSecurity } from "../environment";
 import type { SavedRequest } from "../request-store";
 import { environmentPolicy } from "../rules/environment-policy";
@@ -114,7 +115,7 @@ function variablesFor(route: SavedRoute) {
 
 function bodyFor(route: SavedRoute, saved: SavedRequest | undefined) {
 	const declared = route.requestBody?.variants[0];
-	const raw = saved?.json?.trim() || declared?.example || declared?.defaultBody;
+	const raw = withoutSecrets(saved?.json?.trim() ?? "") || declared?.example || declared?.defaultBody;
 
 	if (!raw) return undefined;
 
@@ -130,8 +131,8 @@ function responsesFor(saved: SavedRequest | undefined) {
 		name: example.name,
 		status: example.statusText,
 		code: example.status,
-		header: example.headers.map((header) => ({ key: header.name, value: header.value })),
-		body: example.body,
+		header: redactHeaders(example.headers).map((header) => ({ key: header.name, value: header.value })),
+		body: withoutSecrets(example.body),
 		_postman_previewlanguage: example.mediaType?.includes("json") ? "json" : "text",
 	}));
 }
@@ -154,9 +155,7 @@ function itemFor(route: SavedRoute, saved: SavedRequest | undefined): PostmanIte
 				host: [baseUrl],
 				path: segments,
 				...(query.length > 0 ? { query } : {}),
-				...(segments.some((segment) => segment.startsWith(":"))
-					? { variable: variablesFor(route) }
-					: {}),
+				...(segments.some((segment) => segment.startsWith(":")) ? { variable: variablesFor(route) } : {}),
 			},
 			body: bodyFor(route, saved),
 			description: route.description ?? undefined,
@@ -185,9 +184,7 @@ export function buildPostmanCollection(
 		/** A secret keeps its name and loses its value: an export is a shareable file. */
 		variable: variables.map((variable) => ({
 			key: variable.key,
-			value: variable.secret
-				? ""
-				: (values[variable.key] ?? values[variable.name] ?? variable.defaultValue ?? ""),
+			value: variable.secret ? "" : (values[variable.key] ?? values[variable.name] ?? variable.defaultValue ?? ""),
 		})),
 		item: Array.from(folders, ([folder, items]) => ({ name: folder, item: items })),
 	};

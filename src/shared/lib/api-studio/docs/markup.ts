@@ -1,25 +1,26 @@
 const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
 export function escapeHtml(text: string): string {
-	return text
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;");
+	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function inline(text: string): string {
-	return escapeHtml(text)
-		.replace(/`([^`]+)`/g, (_match, code: string) => `<code>${code}</code>`)
-		.replace(/\*\*([^*]+)\*\*/g, (_match, bold: string) => `<strong>${bold}</strong>`)
-		.replace(
-			/(^|[^*])\*([^*\n]+)\*/g,
-			(_match, before: string, italic: string) => `${before}<em>${italic}</em>`,
-		)
-		.replace(/_([^_\n]+)_/g, (_match, italic: string) => `<em>${italic}</em>`)
+	/** Code and addresses are held out, so an underscore or star inside one stays itself. */
+	const held: string[] = [];
+	const hold = (html: string) => `\u0000${held.push(html) - 1}\u0000`;
+
+	return escapeHtml(text.replaceAll("\u0000", ""))
+		.replace(/`([^`]+)`/g, (_match, code: string) => hold(`<code>${code}</code>`))
 		.replace(/\[([^[\]]+)\]\(([^)\s]+)\)/g, (match, label: string, href: string) =>
-			SAFE_LINK.test(href) ? `<a href="${href}">${label}</a>` : match,
-		);
+			SAFE_LINK.test(href) ? `${hold(`<a href="${href}">`)}${label}</a>` : match,
+		)
+		.replace(/\*\*([^*]+)\*\*/g, (_match, bold: string) => `<strong>${bold}</strong>`)
+		.replace(/(^|[^*])\*([^*\n]+)\*/g, (_match, before: string, italic: string) => `${before}<em>${italic}</em>`)
+		.replace(
+			/(?<![\p{L}\p{M}\p{N}_])_([^_\n]+)_(?![\p{L}\p{M}\p{N}_])/gu,
+			(_match, italic: string) => `<em>${italic}</em>`,
+		)
+		.replace(/\u0000(\d+)\u0000/g, (_match, index: string) => held[Number(index)]);
 }
 
 function listHtml(items: string[], ordered: boolean): string {
@@ -150,7 +151,8 @@ export function renderMarkup(text: string): string {
 export function plainText(text: string): string {
 	return (text ?? "")
 		.replace(/```[\s\S]*?```/g, " ")
-		.replace(/[*_`>#]/g, "")
+		.replace(/[*`>#]/g, "")
+		.replace(/(?<![\p{L}\p{M}\p{N}_])_|_(?![\p{L}\p{M}\p{N}_])/gu, "")
 		.replace(/\[([^[\]]+)\]\([^)]*\)/g, "$1")
 		.replace(/\s+/g, " ")
 		.trim();

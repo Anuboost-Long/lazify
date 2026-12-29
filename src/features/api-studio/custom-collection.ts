@@ -1,8 +1,4 @@
-import type {
-	CustomCollection,
-	CustomFolder,
-	CustomRequest,
-} from "@/shared/lib/api-studio/custom-collections";
+import type { CustomCollection, CustomFolder, CustomRequest } from "@/shared/lib/api-studio/custom-collections";
 
 import type { SavedRoute } from "./types";
 
@@ -50,10 +46,7 @@ export function heldRouteIds(requests: CustomRequest[]): ReadonlySet<string> {
 	return held;
 }
 
-export function findRequest(
-	collections: CustomCollection[],
-	requestId: string,
-): CustomRequest | null {
+export function findRequest(collections: CustomCollection[], requestId: string): CustomRequest | null {
 	for (const collection of collections) {
 		const found = requestsOf(collection).find((request) => request.id === requestId);
 
@@ -63,10 +56,7 @@ export function findRequest(
 	return null;
 }
 
-export function requestsAt(
-	collections: CustomCollection[],
-	target: CollectionTarget,
-): CustomRequest[] {
+export function requestsAt(collections: CustomCollection[], target: CollectionTarget): CustomRequest[] {
 	const collection = collections.find((entry) => entry.id === target.collectionId);
 
 	if (!collection) return [];
@@ -104,9 +94,7 @@ export function addRequestsTo(
 		return {
 			...collection,
 			folders: collection.folders.map((folder) =>
-				folder.id === target.folderId
-					? { ...folder, requests: [...folder.requests, ...requests] }
-					: folder,
+				folder.id === target.folderId ? { ...folder, requests: [...folder.requests, ...requests] } : folder,
 			),
 		};
 	});
@@ -117,9 +105,7 @@ export function withCollection(
 	collectionId: string,
 	change: (collection: CustomCollection) => CustomCollection,
 ): CustomCollection[] {
-	return collections.map((collection) =>
-		collection.id === collectionId ? change(collection) : collection,
-	);
+	return collections.map((collection) => (collection.id === collectionId ? change(collection) : collection));
 }
 
 export function withFolder(
@@ -148,9 +134,7 @@ function movedWithin<T>(items: T[], fromIndex: number, toIndex: number): T[] {
 }
 
 function folderHolding(collections: CustomCollection[], folderId: string) {
-	return collections.find((collection) =>
-		collection.folders.some((folder) => folder.id === folderId),
-	);
+	return collections.find((collection) => collection.folders.some((folder) => folder.id === folderId));
 }
 
 function requestHolding(collections: CustomCollection[], requestId: string) {
@@ -159,9 +143,7 @@ function requestHolding(collections: CustomCollection[], requestId: string) {
 			return { collection, folder: null };
 		}
 
-		const folder = collection.folders.find((entry) =>
-			entry.requests.some((request) => request.id === requestId),
-		);
+		const folder = collection.folders.find((entry) => entry.requests.some((request) => request.id === requestId));
 
 		if (folder) return { collection, folder };
 	}
@@ -196,17 +178,14 @@ function movedRequest(
 ): CustomCollection[] {
 	const held = requestHolding(collections, requestId);
 	const carried = held
-		? [
-				...held.collection.requests,
-				...held.collection.folders.flatMap((folder) => folder.requests),
-			].find((request) => request.id === requestId)
+		? [...held.collection.requests, ...held.collection.folders.flatMap((folder) => folder.requests)].find(
+				(request) => request.id === requestId,
+			)
 		: null;
 
 	if (!carried) return collections;
 
-	const without = mapRequests(collections, (requests) =>
-		requests.filter((request) => request.id !== requestId),
-	);
+	const without = mapRequests(collections, (requests) => requests.filter((request) => request.id !== requestId));
 
 	return withRequests(without, target, (requests) => {
 		const at = beforeRequestId ? requests.findIndex((request) => request.id === beforeRequestId) : -1;
@@ -241,16 +220,11 @@ function movedFolder(
 	}
 
 	return collections.map((collection) => {
-		if (collection.id === from.id) {
-			return {
-				...collection,
-				folders: collection.folders.filter((folder) => folder.id !== folderId),
-			};
-		}
+		if (collection.id !== from.id && collection.id !== toCollectionId) return collection;
 
-		if (collection.id !== toCollectionId) return collection;
+		const others = collection.folders.filter((folder) => folder.id !== folderId);
 
-		return { ...collection, folders: [...collection.folders, carried] };
+		return { ...collection, folders: collection.id === toCollectionId ? [...others, carried] : others };
 	});
 }
 
@@ -267,11 +241,7 @@ function reorderedCollections(
 	return movedWithin(collections, fromIndex, toIndex);
 }
 
-function droppedFolder(
-	collections: CustomCollection[],
-	folderId: string,
-	target: DragNode,
-): CustomCollection[] {
+function droppedFolder(collections: CustomCollection[], folderId: string, target: DragNode): CustomCollection[] {
 	if (target.kind === "folder") {
 		const into = folderHolding(collections, target.id);
 
@@ -283,11 +253,7 @@ function droppedFolder(
 	return collections;
 }
 
-function droppedRequest(
-	collections: CustomCollection[],
-	requestId: string,
-	target: DragNode,
-): CustomCollection[] {
+function droppedRequest(collections: CustomCollection[], requestId: string, target: DragNode): CustomCollection[] {
 	if (target.kind === "request") {
 		const into = requestHolding(collections, target.id);
 
@@ -317,11 +283,7 @@ function droppedRequest(
 }
 
 /** Same kinds reorder; a request or folder dropped on a container joins it. */
-export function movedNode(
-	collections: CustomCollection[],
-	dragged: DragNode,
-	target: DragNode,
-): CustomCollection[] {
+export function movedNode(collections: CustomCollection[], dragged: DragNode, target: DragNode): CustomCollection[] {
 	if (dragged.id === target.id) return collections;
 
 	if (dragged.kind === "collection" && target.kind === "collection") {

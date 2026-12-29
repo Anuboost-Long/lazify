@@ -1,18 +1,15 @@
 import { restrictToOwner } from "@/platform/exec";
-import { appDataPath, createFolder, readTextFile, writeTextFile } from "@/platform/folders";
+import { appDataPath, createFolder, writeTextFile } from "@/platform/folders";
 import path from "@/shared/lib/path";
 
+import { readStored, storeTurns } from "../stored-file";
 import { sectionsFor } from "./sections";
-import type {
-	CollectionDoc,
-	DocFolderEntry,
-	DocRouteEntry,
-	DocSectionScope,
-	DocTheme,
-} from "./types";
+import type { CollectionDoc, DocFolderEntry, DocRouteEntry, DocSectionScope, DocTheme } from "./types";
 
 const STORE_FILE = "api-studio-docs.json";
 const STORE_VERSION = 1;
+
+const turns = storeTurns();
 
 const LOGO_URI = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -41,10 +38,7 @@ function projectKey(projectPath: string) {
 	return path.resolve(projectPath);
 }
 
-function knownSections(
-	scope: DocSectionScope,
-	sections: Record<string, string> | undefined,
-): Record<string, string> {
+function knownSections(scope: DocSectionScope, sections: Record<string, string> | undefined): Record<string, string> {
 	const kept: Record<string, string> = {};
 
 	for (const spec of sectionsFor(scope)) {
@@ -111,17 +105,9 @@ export function normalizedDoc(doc: Partial<CollectionDoc>, collectionId: string)
 }
 
 async function readStore(): Promise<DocsStore> {
-	try {
-		const content = await readTextFile(await storePath());
-		const parsed = content ? (JSON.parse(content) as Partial<DocsStore>) : {};
+	const stored = await readStored<DocsStore>(await storePath(), STORE_VERSION);
 
-		return {
-			version: STORE_VERSION,
-			projects: parsed?.version === STORE_VERSION ? (parsed.projects ?? {}) : {},
-		};
-	} catch {
-		return { version: STORE_VERSION, projects: {} };
-	}
+	return { version: STORE_VERSION, projects: stored?.projects ?? {} };
 }
 
 async function writeStore(store: DocsStore) {
@@ -133,37 +119,41 @@ async function writeStore(store: DocsStore) {
 }
 
 export async function readStoredDoc(projectPath: string, collectionId: string): Promise<CollectionDoc | null> {
-	const held = (await readStore()).projects[projectKey(projectPath)]?.[collectionId];
+	const held = (await turns.read(readStore)).projects[projectKey(projectPath)]?.[collectionId];
 
 	return held ? normalizedDoc(held, collectionId) : null;
 }
 
 export async function writeStoredDoc(projectPath: string, doc: CollectionDoc): Promise<CollectionDoc> {
-	const store = await readStore();
-	const key = projectKey(projectPath);
-	const kept = normalizedDoc(doc, doc.collectionId);
+	return turns.change(async () => {
+		const store = await readStore();
+		const key = projectKey(projectPath);
+		const kept = normalizedDoc(doc, doc.collectionId);
 
-	store.projects[key] = { ...store.projects[key], [doc.collectionId]: kept };
-	await writeStore(store);
+		store.projects[key] = { ...store.projects[key], [doc.collectionId]: kept };
+		await writeStore(store);
 
-	return kept;
+		return kept;
+	});
 }
 
 export async function pruneStoredDocs(projectPath: string, keptIds: string[]): Promise<void> {
-	const store = await readStore();
-	const key = projectKey(projectPath);
-	const held = store.projects[key];
+	return turns.change(async () => {
+		const store = await readStore();
+		const key = projectKey(projectPath);
+		const held = store.projects[key];
 
-	if (!held) return;
+		if (!held) return;
 
-	const keep = new Set(keptIds);
-	const dropped = Object.keys(held).filter((collectionId) => !keep.has(collectionId));
+		const keep = new Set(keptIds);
+		const dropped = Object.keys(held).filter((collectionId) => !keep.has(collectionId));
 
-	if (dropped.length === 0) return;
+		if (dropped.length === 0) return;
 
-	for (const collectionId of dropped) delete held[collectionId];
+		for (const collectionId of dropped) delete held[collectionId];
 
-	if (Object.keys(held).length === 0) delete store.projects[key];
+		if (Object.keys(held).length === 0) delete store.projects[key];
 
-	await writeStore(store);
+		await writeStore(store);
+	});
 }

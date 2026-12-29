@@ -31,6 +31,7 @@ import {
 	sendApiRequest,
 	setApiRequestStorage,
 } from "./harness";
+import { pickOption } from "../../shared/ui/form/pick-option";
 
 describe("the fields a request carries", () => {
 	it("adds a query parameter the scan never saw, names it, and sends it", async () => {
@@ -96,12 +97,8 @@ describe("the fields a request carries", () => {
 
 		await userEvent.click(await screen.findByText("/packages"));
 		await userEvent.type(screen.getByLabelText("filterValues"), "RTGI001");
-		await userEvent.click(
-			screen.getByRole("button", { name: /api_studio\.row_options filterValues/i }),
-		);
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /api_studio\.add_another_value/i }),
-		);
+		await userEvent.click(screen.getByRole("button", { name: /api_studio\.row_options filterValues/i }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: /api_studio\.add_another_value/i }));
 
 		const rows = screen.getAllByLabelText("filterValues");
 
@@ -128,9 +125,7 @@ describe("the fields a request carries", () => {
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.row_options id/i }));
 
 		expect(screen.queryByRole("menuitem", { name: /api_studio\.remove_field/i })).toBeNull();
-		expect(
-			await screen.findByRole("menuitem", { name: /api_studio\.add_another_value/i }),
-		).toBeTruthy();
+		expect(await screen.findByRole("menuitem", { name: /api_studio\.add_another_value/i })).toBeTruthy();
 	});
 });
 
@@ -142,7 +137,7 @@ describe("building and sending a request", () => {
 		await userEvent.click(await screen.findByText("/users/{id}"));
 		expect(await screen.findByText("http://localhost:5000")).toBeTruthy();
 
-		await userEvent.selectOptions(screen.getByRole("combobox"), "staging");
+		pickOption(screen.getByRole("combobox"), "staging");
 
 		expect(await screen.findByText("https://staging.example.com")).toBeTruthy();
 		await waitFor(() =>
@@ -176,7 +171,7 @@ describe("building and sending a request", () => {
 		renderPage();
 
 		await userEvent.click(await screen.findByText("/users/{id}"));
-		await userEvent.selectOptions(screen.getByRole("combobox"), "staging");
+		pickOption(screen.getByRole("combobox"), "staging");
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.send$/i }));
 
 		expect(sendApiRequest).not.toHaveBeenCalled();
@@ -220,9 +215,7 @@ describe("building and sending a request", () => {
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.body_form/i }));
 
 		expect(
-			screen
-				.getAllByLabelText(/api_studio\.field_name/i)
-				.map((input) => (input as HTMLInputElement).value),
+			screen.getAllByLabelText(/api_studio\.field_name/i).map((input) => (input as HTMLInputElement).value),
 		).toEqual(["name", "age"]);
 
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.send$/i }));
@@ -231,9 +224,7 @@ describe("building and sending a request", () => {
 			expect(sendApiRequest).toHaveBeenCalledWith(
 				expect.objectContaining({
 					body: "name=string&age=0",
-					headers: expect.arrayContaining([
-						{ name: "Content-Type", value: "application/x-www-form-urlencoded" },
-					]),
+					headers: expect.arrayContaining([{ name: "Content-Type", value: "application/x-www-form-urlencoded" }]),
 				}),
 			),
 		);
@@ -271,9 +262,7 @@ describe("building and sending a request", () => {
 		await userEvent.click(await screen.findByText("/users"));
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.body/i }));
 
-		await waitFor(() =>
-			expect(screen.getByLabelText(/api_studio\.body/i)).toHaveProperty("value", '{"name":"Ada"}'),
-		);
+		await waitFor(() => expect(screen.getByLabelText(/api_studio\.body/i)).toHaveProperty("value", '{"name":"Ada"}'));
 
 		await userEvent.click(screen.getByRole("button", { name: /scan_routes/i }));
 
@@ -352,9 +341,7 @@ describe("building and sending a request", () => {
 			expect(sendApiRequest).toHaveBeenCalledWith(
 				expect.objectContaining({
 					body: null,
-					multipart: expect.arrayContaining([
-						{ name: "name", filePath: "/Users/ada/Pictures/avatar.png" },
-					]),
+					multipart: expect.arrayContaining([{ name: "name", filePath: "/Users/ada/Pictures/avatar.png" }]),
 				}),
 			),
 		);
@@ -402,12 +389,8 @@ describe("building and sending a request", () => {
 
 		await userEvent.click(await screen.findByText("/users/{id}"));
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.environment$/i }));
-		await userEvent.click(
-			await screen.findByRole("button", { name: /api_studio\.variable_options clientKey/i }),
-		);
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /api_studio\.remove_variable/i }),
-		);
+		await userEvent.click(await screen.findByRole("button", { name: /api_studio\.variable_options clientKey/i }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: /api_studio\.remove_variable/i }));
 
 		await waitFor(() =>
 			expect(saveApiEnvironments).toHaveBeenCalledWith(
@@ -455,7 +438,7 @@ describe("building and sending a request", () => {
 		renderPage();
 
 		await userEvent.click(await screen.findByText("/users/{id}"));
-		await userEvent.selectOptions(screen.getByRole("combobox"), "staging");
+		pickOption(screen.getByRole("combobox"), "staging");
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.send$/i }));
 
 		expect(sendApiRequest).not.toHaveBeenCalled();
@@ -463,9 +446,7 @@ describe("building and sending a request", () => {
 		await userEvent.click(screen.getByRole("button", { name: /always_allow_host/i }));
 
 		await waitFor(() => expect(sendApiRequest).toHaveBeenCalledTimes(1));
-		await waitFor(() =>
-			expect(allowApiHost).toHaveBeenCalledWith(PROJECT, "https://staging.example.com/users/{id}"),
-		);
+		await waitFor(() => expect(allowApiHost).toHaveBeenCalledWith(PROJECT, "https://staging.example.com/users/{id}"));
 
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.send$/i }));
 
@@ -478,7 +459,7 @@ describe("building and sending a request", () => {
 		renderPage();
 
 		await userEvent.click(await screen.findByText("/users/{id}"));
-		await userEvent.selectOptions(screen.getByRole("combobox"), "staging");
+		pickOption(screen.getByRole("combobox"), "staging");
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.send$/i }));
 		await userEvent.click(screen.getByRole("button", { name: /send_remote_confirm/i }));
 
@@ -496,7 +477,7 @@ describe("building and sending a request", () => {
 		renderPage();
 
 		await userEvent.click(await screen.findByText("/users/{id}"));
-		await userEvent.selectOptions(screen.getByRole("combobox"), "staging");
+		pickOption(screen.getByRole("combobox"), "staging");
 		await userEvent.click(screen.getByRole("button", { name: /api_studio\.send$/i }));
 
 		await waitFor(() => expect(sendApiRequest).toHaveBeenCalledTimes(1));

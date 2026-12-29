@@ -3,12 +3,7 @@ import { environmentPolicy } from "../rules/environment-policy";
 import type { ApiHeader, ApiVariable, SavedRoute } from "../types";
 import { encodeBody, MULTIPART_MEDIA_TYPE } from "./encode-body";
 import { interpolate } from "./interpolate";
-import type {
-	ApiRequestDraft,
-	RequestBodyInput,
-	RequestFieldLocation,
-	RequestHeader,
-} from "./types";
+import type { ApiRequestDraft, RequestBodyInput, RequestFieldLocation, RequestHeader } from "./types";
 
 export type RequestRoute = Pick<SavedRoute, "method" | "path" | "headers" | "security"> &
 	Partial<Pick<SavedRoute, "parameters" | "requestBody" | "workspace">>;
@@ -32,18 +27,36 @@ const PATH_PLACEHOLDER = /\{([^{}]+)\}/g;
 const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1"]);
 
+/**
+ * A field may be given more than once: the repeats carry `#2`, `#3`, … A name
+ * that ends that way itself carries `#1` after it, so it isn't read as a repeat.
+ */
+const REPEAT_MARK = /#(?:[2-9]|[1-9]\d+)$|(?<=#\d+)#1$/;
+
 export function fieldKey(location: RequestFieldLocation, name: string): string {
-	return `${location}:${name}`;
+	return `${location}:${name}${REPEAT_MARK.test(name) ? "#1" : ""}`;
 }
 
-/** A field may be given more than once: the repeats carry `#2`, `#3`, … */
+const withoutMark = (key: string) => key.replace(REPEAT_MARK, "");
+
+export function isRepeatOf(key: string, first: string): boolean {
+	return key !== first && withoutMark(key) === withoutMark(first);
+}
+
+/** The keys a field and its repeats have under a new name. */
+export function renamedKey(key: string, location: RequestFieldLocation, name: string): string {
+	const mark = key.slice(withoutMark(key).length);
+
+	return mark && mark !== "#1" ? `${location}:${name}${mark}` : fieldKey(location, name);
+}
+
 export function fieldNameOf(key: string, location: RequestFieldLocation): string {
-	return key.slice(location.length + 1).replace(/#\d+$/, "");
+	return withoutMark(key.slice(location.length + 1));
 }
 
 export function repeatKey(key: string, taken: Iterable<string>): string {
 	const held = new Set(taken);
-	const base = key.replace(/#\d+$/, "");
+	const base = withoutMark(key);
 
 	for (let index = 2; ; index += 1) {
 		const next = `${base}#${index}`;
@@ -86,15 +99,11 @@ export function defaultFieldsForRoute(route: Pick<SavedRoute, "headers" | "secur
 	return fields;
 }
 
-function keysFor(
-	fields: Record<string, string>,
-	location: RequestFieldLocation,
-	name: string,
-): string[] {
+function keysFor(fields: Record<string, string>, location: RequestFieldLocation, name: string): string[] {
 	const base = fieldKey(location, name);
 
 	return Object.keys(fields)
-		.filter((key) => key === base || key.startsWith(`${base}#`))
+		.filter((key) => key === base || isRepeatOf(key, base))
 		.sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
 }
 
@@ -103,11 +112,7 @@ function entered(input: RequestDraftInput, location: RequestFieldLocation, name:
 }
 
 /** Every value given for one field, in the order the rows were added. */
-function enteredAll(
-	input: RequestDraftInput,
-	location: RequestFieldLocation,
-	name: string,
-): string[] {
+function enteredAll(input: RequestDraftInput, location: RequestFieldLocation, name: string): string[] {
 	return keysFor(input.fields, location, name)
 		.map((key) => input.fields[key]?.trim())
 		.filter((value): value is string => Boolean(value))
@@ -222,9 +227,7 @@ function cookieHeader(input: RequestDraftInput, security: AppliedValue[]): strin
 		.filter((item) => item.location === "cookie")
 		.map((item) => [item.parameterName, item.value] as const);
 
-	return [...cookies, ...fromSecurity]
-		.map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
-		.join("; ");
+	return [...cookies, ...fromSecurity].map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; ");
 }
 
 function pathWithValues(input: RequestDraftInput): string {
@@ -281,8 +284,7 @@ export function buildRequest(input: RequestDraftInput): ApiRequestDraft {
 	const security = securityValues(input);
 	const headers = requestHeaders(input, security);
 	const body = encodedBody(input);
-	const baseUrl =
-		resolveVariable(input.variables, input.values, baseUrlVariableFor(input.route)) ?? "";
+	const baseUrl = resolveVariable(input.variables, input.values, baseUrlVariableFor(input.route)) ?? "";
 	const declared = body ? contentTypeHeader(headers) : undefined;
 
 	if (body && !declared) headers.push({ name: "Content-Type", value: body.mediaType });

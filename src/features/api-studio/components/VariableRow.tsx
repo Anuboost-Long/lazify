@@ -28,12 +28,7 @@ interface VariableNameProps {
 	onRenamingChange: (renaming: boolean) => void;
 }
 
-function VariableName({
-	variable,
-	renaming,
-	onRename,
-	onRenamingChange,
-}: Readonly<VariableNameProps>) {
+function VariableName({ variable, renaming, onRename, onRenamingChange }: Readonly<VariableNameProps>) {
 	const { t } = useTranslation();
 
 	if (renaming) {
@@ -68,7 +63,7 @@ function VariableName({
 			{variable.parameterName ? (
 				<span
 					title={`${variable.location} · ${variable.parameterName}`}
-					className="shrink-0 rounded-sm bg-text/6 px-1.5 py-0.5 text-[10px] text-muted"
+					className="shrink-0 rounded-sm bg-text/6 px-1.5 py-0.5 text-[11px] text-muted"
 				>
 					{variable.location}
 				</span>
@@ -100,8 +95,8 @@ function VariableValue({ variable, value, missing, onChange }: Readonly<Variable
 				placeholder={variable.defaultValue ?? t(translation.ApiStudio.VariableValue)}
 				onChange={(event) => onChange(event.target.value)}
 				className={clsx(
-					"h-9 w-full rounded-lg border bg-transparent pl-2.5 font-mono text-xs text-text",
-					"outline-hidden placeholder:text-muted/60 focus:border-accent/50 focus:bg-bg/45",
+					"h-9 w-full pointer-coarse:min-h-11 rounded-lg border bg-transparent pl-2.5 font-mono text-xs text-text",
+					"outline-hidden placeholder:text-muted/60 focus:border-accent focus:bg-bg/45",
 					variable.secret ? "pr-8" : "pr-2.5",
 					missing && !variable.custom ? "border-warning/40" : "border-transparent hover:border-border",
 				)}
@@ -166,13 +161,11 @@ export function VariableRow({
 			<td className="w-10 border-l border-border px-1 py-1.5 text-center align-middle">
 				<button
 					type="button"
-					onClick={(event) =>
-						setMenuAt({ x: event.currentTarget.getBoundingClientRect().left, y: event.clientY })
-					}
+					onClick={(event) => setMenuAt({ x: event.currentTarget.getBoundingClientRect().left, y: event.clientY })}
 					aria-label={`${t(translation.ApiStudio.VariableOptions)} ${variable.name}`}
 					className={clsx(
 						"mx-auto flex h-6 w-6 items-center justify-center rounded-md text-muted",
-						"opacity-0 transition-opacity group-hover/variable:opacity-100 focus:opacity-100",
+						"opacity-0 pointer-coarse:opacity-100 transition-opacity group-hover/variable:opacity-100 focus:opacity-100",
 						"hover:bg-text/6 hover:text-text",
 					)}
 				>
@@ -197,11 +190,7 @@ export function VariableRow({
 						},
 						{
 							key: "secret",
-							label: t(
-								variable.secret
-									? translation.ApiStudio.StopKeepingSecret
-									: translation.ApiStudio.KeepSecret,
-							),
+							label: t(variable.secret ? translation.ApiStudio.StopKeepingSecret : translation.ApiStudio.KeepSecret),
 							onSelect: () => onKeepSecret(!variable.secret),
 						},
 						...(onRemove

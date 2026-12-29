@@ -1,8 +1,9 @@
 import { restrictToOwner } from "@/platform/exec";
-import { appDataPath, createFolder, readTextFile, writeTextFile } from "@/platform/folders";
+import { appDataPath, createFolder, writeTextFile } from "@/platform/folders";
 import path from "@/shared/lib/path";
 import { ignoreLazifyDirectory } from "@/shared/lib/projects/lazify-directory";
 
+import { readStored, storeTurns } from "./stored-file";
 import type { ApiEnvironment, ApiEnvironmentSet, CustomVariable } from "./types";
 
 /**
@@ -17,6 +18,8 @@ import type { ApiEnvironment, ApiEnvironmentSet, CustomVariable } from "./types"
 const PRESET_FILE = ".lazify/api-studio/environments.json";
 const PRESET_VERSION = 1;
 const DEFAULT_ENVIRONMENT: ApiEnvironment = { id: "local", name: "Local", values: {} };
+
+const turns = storeTurns();
 
 interface StoredPresets {
 	version: number;
@@ -36,19 +39,6 @@ async function secretFilePath() {
 	return path.join(await appDataPath(), "api-studio-environments.json");
 }
 
-async function readJson<T>(filePath: string, fallback: T): Promise<T> {
-	try {
-		const content = await readTextFile(filePath);
-		if (!content) return fallback;
-
-		const parsed = JSON.parse(content) as T;
-
-		return parsed && typeof parsed === "object" ? parsed : fallback;
-	} catch {
-		return fallback;
-	}
-}
-
 /** An earlier build stored one flat set of values per project. */
 function migrateSecrets(stored: unknown): Record<string, Record<string, string>> {
 	const entries = Object.entries((stored ?? {}) as Record<string, unknown>);
@@ -60,9 +50,9 @@ function migrateSecrets(stored: unknown): Record<string, Record<string, string>>
 }
 
 async function readSecrets(projectPath: string) {
-	const all = await readJson<StoredSecrets>(await secretFilePath(), {});
+	const all = await readStored<StoredSecrets>(await secretFilePath());
 
-	return migrateSecrets(all[path.resolve(projectPath)]);
+	return migrateSecrets(all?.[path.resolve(projectPath)]);
 }
 
 /** What the policy called these before variables took the header's own name. */
@@ -103,13 +93,11 @@ function withoutEmpty(values: Record<string, string>) {
 	);
 }
 
-export async function readEnvironments(projectPath: string): Promise<ApiEnvironmentSet> {
-	const presets = await readJson<StoredPresets | null>(presetFilePath(projectPath), null);
+async function loadEnvironments(projectPath: string): Promise<ApiEnvironmentSet> {
+	const presets = await readStored<StoredPresets>(presetFilePath(projectPath), PRESET_VERSION);
 	const secrets = await readSecrets(projectPath);
 	const environments =
-		presets?.version === PRESET_VERSION &&
-		Array.isArray(presets.environments) &&
-		presets.environments.length > 0
+		Array.isArray(presets?.environments) && presets.environments.length > 0
 			? presets.environments
 			: [DEFAULT_ENVIRONMENT];
 
@@ -120,16 +108,11 @@ export async function readEnvironments(projectPath: string): Promise<ApiEnvironm
 
 	const merged = environments.map((environment) => ({
 		...environment,
-		values: withCustomKeys(
-			withRenamedKeys({ ...environment.values, ...secrets[environment.id] }),
-			declared,
-		),
+		values: withCustomKeys(withRenamedKeys({ ...environment.values, ...secrets[environment.id] }), declared),
 	}));
 
 	return {
-		activeId: merged.some((environment) => environment.id === presets?.activeId)
-			? presets!.activeId
-			: merged[0].id,
+		activeId: merged.some((environment) => environment.id === presets?.activeId) ? presets!.activeId! : merged[0].id,
 		environments: merged,
 		variables: (presets?.variables ?? []).map((variable) => ({
 			...variable,
@@ -139,53 +122,59 @@ export async function readEnvironments(projectPath: string): Promise<ApiEnvironm
 	};
 }
 
-export async function saveEnvironments(
+export function readEnvironments(projectPath: string): Promise<ApiEnvironmentSet> {
+	return turns.read(() => loadEnvironments(projectPath));
+}
+
+export function saveEnvironments(
 	projectPath: string,
 	set: ApiEnvironmentSet,
 	secretNames: string[],
 ): Promise<ApiEnvironmentSet> {
-	const isSecret = new Set(secretNames);
+	return turns.change(async () => {
+		const isSecret = new Set(secretNames);
 
-	const presets: StoredPresets = {
-		version: PRESET_VERSION,
-		activeId: set.activeId,
-		variables: set.variables,
-		names: set.names,
-		environments: set.environments.map((environment) => ({
-			id: environment.id,
-			name: environment.name,
-			values: withoutEmpty(
-				Object.fromEntries(Object.entries(environment.values).filter(([name]) => !isSecret.has(name))),
-			),
-		})),
-	};
+		const presets: StoredPresets = {
+			version: PRESET_VERSION,
+			activeId: set.activeId,
+			variables: set.variables,
+			names: set.names,
+			environments: set.environments.map((environment) => ({
+				id: environment.id,
+				name: environment.name,
+				values: withoutEmpty(
+					Object.fromEntries(Object.entries(environment.values).filter(([name]) => !isSecret.has(name))),
+				),
+			})),
+		};
 
-	const presetPath = presetFilePath(projectPath);
+		const presetPath = presetFilePath(projectPath);
 
-	await createFolder(path.dirname(presetPath));
-	await ignoreLazifyDirectory(projectPath);
-	await writeTextFile(presetPath, `${JSON.stringify(presets, null, 2)}\n`);
+		await createFolder(path.dirname(presetPath));
+		await ignoreLazifyDirectory(projectPath);
+		await writeTextFile(presetPath, `${JSON.stringify(presets, null, 2)}\n`);
 
-	const secretPath = await secretFilePath();
-	const all = await readJson<StoredSecrets>(secretPath, {});
-	const kept: Record<string, Record<string, string>> = {};
+		const secretPath = await secretFilePath();
+		const all = (await readStored<StoredSecrets>(secretPath)) ?? {};
+		const kept: Record<string, Record<string, string>> = {};
 
-	for (const environment of set.environments) {
-		const secrets = withoutEmpty(
-			Object.fromEntries(Object.entries(environment.values).filter(([name]) => isSecret.has(name))),
-		);
+		for (const environment of set.environments) {
+			const secrets = withoutEmpty(
+				Object.fromEntries(Object.entries(environment.values).filter(([name]) => isSecret.has(name))),
+			);
 
-		if (Object.keys(secrets).length > 0) kept[environment.id] = secrets;
-	}
+			if (Object.keys(secrets).length > 0) kept[environment.id] = secrets;
+		}
 
-	const resolvedProjectPath = path.resolve(projectPath);
+		const resolvedProjectPath = path.resolve(projectPath);
 
-	if (Object.keys(kept).length > 0) all[resolvedProjectPath] = kept;
-	else delete all[resolvedProjectPath];
+		if (Object.keys(kept).length > 0) all[resolvedProjectPath] = kept;
+		else delete all[resolvedProjectPath];
 
-	await createFolder(path.dirname(secretPath));
-	await writeTextFile(secretPath, JSON.stringify(all, null, 2));
-	await restrictToOwner(secretPath);
+		await createFolder(path.dirname(secretPath));
+		await writeTextFile(secretPath, JSON.stringify(all, null, 2));
+		await restrictToOwner(secretPath);
 
-	return readEnvironments(projectPath);
+		return loadEnvironments(projectPath);
+	});
 }

@@ -6,6 +6,7 @@ import { translation } from "@/i18n/translation";
 import type { SyncedWorkspaceProject } from "@/shared/types/lazify";
 import { SearchInput } from "@/shared/ui/form/SearchInput";
 import UiIcon from "@/shared/ui/icons/UiIcon";
+import { reportFailure } from "@/shared/ui/toast/failure-toast";
 
 import { requestCount, type CollectionMode, type OpenExample } from "../custom-collection";
 import type { CustomCollectionApi } from "../hooks/use-custom-collection";
@@ -65,14 +66,10 @@ export function RouteCollectionPane({
 	const [exporting, setExporting] = useState(false);
 	const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
 	const normalizedQuery = query.trim().toLowerCase();
-	const visibleRoutes = normalizedQuery
-		? routes.filter((route) => matchesQuery(route, normalizedQuery))
-		: routes;
+	const visibleRoutes = normalizedQuery ? routes.filter((route) => matchesQuery(route, normalizedQuery)) : routes;
 	const folderNames = Array.from(new Set(routes.map((route) => folderNameOf(route.path))));
-	const allCollapsed =
-		folderNames.length > 0 && folderNames.every((folder) => collapsedFolders.has(folder));
-	const nothingToCollapse =
-		mode === "custom" ? custom.expanded.size === 0 : routes.length === 0 || allCollapsed;
+	const allCollapsed = folderNames.length > 0 && folderNames.every((folder) => collapsedFolders.has(folder));
+	const nothingToCollapse = mode === "custom" ? custom.expanded.size === 0 : routes.length === 0 || allCollapsed;
 
 	const toggleFolder = (folder: string) => {
 		setCollapsedFolders((current) => {
@@ -143,9 +140,7 @@ export function RouteCollectionPane({
 						disabled={nothingToCollapse}
 						title={t(translation.ProjectTree.CollapseAll)}
 						aria-label={t(translation.ProjectTree.CollapseAll)}
-						onClick={() =>
-							mode === "custom" ? custom.collapseAll() : setCollapsedFolders(new Set(folderNames))
-						}
+						onClick={() => (mode === "custom" ? custom.collapseAll() : setCollapsedFolders(new Set(folderNames)))}
 						className={clsx(
 							"flex h-7 w-7 items-center justify-center rounded-md text-muted",
 							"transition-colors hover:bg-text/5 hover:text-text",
@@ -176,7 +171,7 @@ export function RouteCollectionPane({
 							setExporting(true);
 							void globalThis.lazify
 								.exportPostmanCollection(projectPath)
-								.catch(() => null)
+								.catch(() => reportFailure(translation.GlobalTerm.NotSaved, translation.ApiStudio.DocExportFailed))
 								.finally(() => setExporting(false));
 						}}
 						className={clsx(

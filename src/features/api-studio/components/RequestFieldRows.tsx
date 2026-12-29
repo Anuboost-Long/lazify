@@ -90,14 +90,14 @@ function FieldRow({
 		}
 
 		return (
-			<span className="min-w-0 truncate font-mono text-xs font-semibold text-text">{field.label}</span>
+			<span title={field.label} className="min-w-0 truncate font-mono text-xs font-semibold text-text">
+				{field.label}
+			</span>
 		);
 	};
 
 	const menuItems = () => [
-		...(onRepeat
-			? [{ key: "repeat", label: t(translation.ApiStudio.AddAnotherValue), onSelect: onRepeat }]
-			: []),
+		...(onRepeat ? [{ key: "repeat", label: t(translation.ApiStudio.AddAnotherValue), onSelect: onRepeat }] : []),
 		...(field.added && !field.repeat
 			? [
 					{
@@ -131,7 +131,7 @@ function FieldRow({
 		>
 			<td className="w-[34%] border-r border-border px-3 py-1.5 align-middle">
 				<div className="flex min-w-0 flex-col gap-0.5">
-					<div className="flex min-w-0 items-center gap-2">
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
 						{field.repeat ? <span className="w-3 shrink-0" /> : null}
 						{name()}
 
@@ -140,7 +140,8 @@ function FieldRow({
 							: field.meta.map((entry) => (
 									<span
 										key={entry}
-										className="shrink-0 rounded-sm bg-text/6 px-1.5 py-0.5 text-[10px] text-muted"
+										title={entry}
+										className="max-w-full truncate rounded-sm bg-text/6 px-1.5 py-0.5 text-[11px] text-muted"
 									>
 										{entry}
 									</span>
@@ -148,7 +149,7 @@ function FieldRow({
 					</div>
 
 					{field.detail ? (
-						<span className="truncate text-[10px] leading-4 text-muted" title={field.detail}>
+						<span className="truncate text-[11px] leading-4 text-muted" title={field.detail}>
 							{field.detail}
 						</span>
 					) : null}
@@ -170,11 +171,9 @@ function FieldRow({
 					}}
 					onKeyDown={suggestions.onKeyDown}
 					className={clsx(
-						"h-9 w-full rounded-lg border border-transparent bg-transparent px-2.5",
+						"h-9 w-full pointer-coarse:min-h-11 rounded-lg border border-transparent bg-transparent px-2.5",
 						"font-mono text-xs text-text outline-hidden placeholder:text-muted/60",
-						readOnly
-							? "cursor-default text-muted"
-							: "hover:border-border focus:border-accent/50 focus:bg-bg/45",
+						readOnly ? "cursor-default text-muted" : "hover:border-border focus:border-accent focus:bg-bg/45",
 					)}
 				/>
 
@@ -189,13 +188,8 @@ function FieldRow({
 
 			<td className="w-10 border-l border-border px-1 py-1.5 text-center align-middle">
 				{(onRemove || onRepeat) && !readOnly ? (
-					<span className="opacity-0 transition-opacity group-hover/field:opacity-100 focus-within:opacity-100">
-						<RowMenuButton
-							label={field.label}
-							openAt={menuAt}
-							onOpenAtChange={setMenuAt}
-							items={menuItems()}
-						/>
+					<span className="opacity-0 pointer-coarse:opacity-100 transition-opacity group-hover/field:opacity-100 focus-within:opacity-100">
+						<RowMenuButton label={field.label} openAt={menuAt} onOpenAtChange={setMenuAt} items={menuItems()} />
 					</span>
 				) : null}
 			</td>
@@ -219,12 +213,10 @@ export function RequestFieldRows({
 
 	return (
 		<div className="-mx-4 -mt-3 flex flex-col">
-			<table className="w-full border-collapse">
-				<thead>
-					<tr className="border-b border-border text-[10px] font-semibold uppercase tracking-wide text-muted">
-						<th className="w-[34%] border-r border-border px-3 py-2 text-left">
-							{t(translation.ApiStudio.FieldName)}
-						</th>
+			<table className="w-full table-fixed border-collapse">
+				<thead className="sticky top-0 z-10 bg-bg">
+					<tr className="border-b border-border text-[11px] font-semibold text-muted">
+						<th className="w-[34%] border-r border-border px-3 py-2 text-left">{t(translation.ApiStudio.FieldName)}</th>
 						<th className="px-3 py-2 text-left">{t(translation.ApiStudio.FieldValue)}</th>
 						<th className="w-10 border-l border-border" />
 					</tr>

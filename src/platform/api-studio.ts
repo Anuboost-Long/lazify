@@ -1,5 +1,8 @@
 import { desktop } from "@chain/sdk";
 
+import { errorMessage } from "@/platform/error-message";
+import { execFile } from "@/platform/exec";
+import { readFileBytes, writeFileBytes } from "@/platform/folders";
 import { allowHost, forgetHost, readAllowedHosts as readHosts } from "@/shared/lib/api-studio/allowed-hosts";
 import {
 	readCollectionBody,
@@ -8,12 +11,10 @@ import {
 	type CustomCollection,
 } from "@/shared/lib/api-studio/custom-collections";
 import { readEnvironments, saveEnvironments } from "@/shared/lib/api-studio/environment-store";
-import { exportCustomCollection as exportCustom } from "@/shared/lib/api-studio/export/write-custom-collection";
 import { exportPostmanCollection as exportPostman } from "@/shared/lib/api-studio/export/write-collection";
-import { execFile } from "@/platform/exec";
-import { readFileBytes, writeFileBytes } from "@/platform/folders";
-import path from "@/shared/lib/path";
+import { exportCustomCollection as exportCustom } from "@/shared/lib/api-studio/export/write-custom-collection";
 import {
+	collectEveryProject,
 	forgetRequest,
 	readRequests,
 	readResponseBody,
@@ -34,6 +35,8 @@ import {
 } from "@/shared/lib/api-studio/script-settings";
 import type { ScriptedRunInput } from "@/shared/lib/api-studio/scripting/types";
 import type { ApiEnvironmentSet } from "@/shared/lib/api-studio/types";
+import { logError } from "@/shared/lib/diagnostics/logger";
+import path from "@/shared/lib/path";
 
 export async function scanProjectRoutes(projectPath: string) {
 	return saveRouteScan(await scanRoutes(projectPath));
@@ -95,6 +98,16 @@ export function forgetApiRequest(projectPath: string, routeId: string) {
 	return forgetRequest(projectPath, routeId);
 }
 
+const RESPONSE_CLEANUP_MS = 60_000;
+
+/** Deletes the responses nobody saved, now and for as long as the app is open. */
+export function startResponseCleanup() {
+	const clean = () => void collectEveryProject().catch((error) => logError("api-studio", "Old responses stay", error));
+
+	clean();
+	setInterval(clean, RESPONSE_CLEANUP_MS);
+}
+
 export function readApiResponseBody(projectPath: string, bodyFile: string) {
 	return readResponseBody(projectPath, bodyFile);
 }
@@ -115,6 +128,13 @@ export function readApiCollectionBody(projectPath: string, bodyFile: string) {
 	return readCollectionBody(projectPath, bodyFile);
 }
 
+/** A collection's or a server's name as one file name: a slash or `..` in it must not leave the chosen folder. */
+function fileNameFrom(suggestedName: string): string {
+	const name = suggestedName.replaceAll("/", "-");
+
+	return ["", ".", ".."].includes(name) ? "export" : name;
+}
+
 /**
  * No save dialog exists to ask for a new filename in a chosen folder — same
  * limitation `saveResponseFile` and ticket 033's DMG destination picker hit.
@@ -123,7 +143,7 @@ export function readApiCollectionBody(projectPath: string, bodyFile: string) {
 export async function exportPathFor(suggestedName: string): Promise<string | null> {
 	const [grant] = await desktop.folders.pick({ files: false });
 
-	return grant ? path.join(grant.path, suggestedName) : null;
+	return grant ? path.join(grant.path, fileNameFrom(suggestedName)) : null;
 }
 
 export async function chooseUploadFile(): Promise<string | null> {
@@ -159,6 +179,6 @@ export async function openResponseFile(filePath: string): Promise<string | null>
 
 		return null;
 	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
+		return errorMessage(error);
 	}
 }

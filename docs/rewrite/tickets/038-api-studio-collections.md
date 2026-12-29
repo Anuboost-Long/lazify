@@ -143,7 +143,8 @@ Revert the commits; the five members go back to
   whichever ticket adds the Request/Response screens, since without
   a caller it simply never runs (not a regression on its own — an
   unswept response just stays on disk longer than Electron would
-  have kept it, nothing breaks).
+  have kept it, nothing breaks). Done 2026-12-28: `startResponseCleanup` in
+  `src/platform/api-studio.ts`, called from `src/main.tsx`.
 - Same as every prior ticket this phase: not yet clicked through the
   actual screen, only driven through the bridge directly.
 
